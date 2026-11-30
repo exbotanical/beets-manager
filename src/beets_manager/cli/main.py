@@ -44,7 +44,7 @@ def launch(
     config
         The configuration file; defaults to config.toml in the XDG config directory.
     verbose
-        Print a line for each file done.
+        Print a line for each file done, and one for each warning or error logged.
     quiet
         Print only warnings and errors: no progress, heartbeat, or other notices.
 
@@ -70,9 +70,10 @@ def launch(
         redactor=redactor,
     )
     register_stack_dump()
+    echo = partial(write_notice, notices) if verbose else None
     with (
         context.shutdown.installed(),
-        LoggingSession(settings.logging, dirs.log_file, redactor),
+        LoggingSession(settings.logging, dirs.log_file, redactor, echo),
         context,
     ):
         injected = {CONTEXT_PARAMETER: context} if CONTEXT_PARAMETER in ignored else {}

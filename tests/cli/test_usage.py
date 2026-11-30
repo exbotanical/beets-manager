@@ -318,7 +318,7 @@ def test_import_proposes_the_folder_as_written(
     argument = _argument(folder, absolute=absolute)
     code = _exit_code(["--config", config, "import", argument])
     lines = capfd.readouterr().out.splitlines()
-    assert (code, str(folder) in lines) == (ExitCode.FAILURE, True)
+    assert (code, f"FAIL {folder}" in lines) == (ExitCode.FAILURE, True)
 
 
 @WRITTEN_AS

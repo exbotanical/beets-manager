@@ -20,6 +20,8 @@ from beets_manager.runtime.progress import (
 if TYPE_CHECKING:
     from types import TracebackType
 
+    from rich.text import Text
+
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
     from beets_manager.importing.questions import Prompter
@@ -63,8 +65,18 @@ class AppContext:
     ) -> None:
         self.resources.close()
 
-    def emit(self, line: str) -> None:
-        self.output.out(line, highlight=False)
+    def emit(self, line: str | Text) -> None:
+        """Print a result; a styled ``Text`` keeps its colour only on a terminal.
+
+        When progress is shown live and stdout is a terminal as well, the line goes
+        through the progress console, which prints it above a live display.
+        """
+        console = (
+            self.notices
+            if self._live_progress() and self.output.is_terminal
+            else self.output
+        )
+        console.print(line, markup=False, highlight=False, emoji=False)
 
     def notify(self, message: str) -> None:
         """Print an informational notice, unless ``quiet``."""
@@ -91,7 +103,7 @@ class AppContext:
     def progress(self) -> ProgressSink:
         if self.quiet:
             return ProgressState()
-        if self.notices.is_terminal:
+        if self._live_progress():
             return RichProgress(self.notices, prefix=APP_NAME, verbose=self.verbose)
         return HeartbeatProgress(
             self.notices.out,
@@ -99,3 +111,8 @@ class AppContext:
             prefix=APP_NAME,
             verbose=self.verbose,
         )
+
+    def _live_progress(self) -> bool:
+        # A dumb terminal cannot move the cursor, so it gets heartbeat lines.
+        notices = self.notices
+        return not self.quiet and notices.is_terminal and not notices.is_dumb_terminal

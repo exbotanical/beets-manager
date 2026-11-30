@@ -2,6 +2,7 @@ from collections import Counter
 from typing import TYPE_CHECKING
 
 from rich.filesize import decimal
+from rich.text import Text
 
 from beets_manager.doctor.probes import Status
 from beets_manager.importing.proposals import missing_note
@@ -9,6 +10,8 @@ from beets_manager.importing.proposals import missing_note
 PERCENT = 100
 # The number of runner-up candidates printed after the best match.
 ALTERNATIVES = 2
+PASSED = Text("PASS", style="bold green")
+FAILED = Text("FAIL", style="bold red")
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -115,15 +118,30 @@ def candidate(match: Candidate) -> str:
     )
 
 
-def proposal(proposed: FolderProposal) -> list[str]:
-    lines = [str(proposed.folder)]
+def outcome(*, passed: bool, subject: str) -> Text:
+    return Text.assemble(PASSED if passed else FAILED, " ", subject)
+
+
+def proposal(proposed: FolderProposal) -> list[str | Text]:
+    """Return the folder's outcome line, the reason it failed, then its match."""
+    folder = str(proposed.folder)
+    lines: list[str | Text] = [
+        outcome(passed=proposed.plan is not None, subject=folder)
+    ]
+    if proposed.reason is not None:
+        lines.append(f"  reason    {proposed.reason}")
     if (matched := proposed.matched) is not None:
         lines.extend(_matched_lines(matched))
-    result = "pass" if proposed.reason is None else f"FAIL: {proposed.reason}"
-    return [*lines, f"  result    {result}"]
+    return lines
 
 
-def propose_summary(folders: int, proposed: int, failed: Sequence[Path]) -> str:
+def failed_folder(proposed: FolderProposal) -> str:
+    return f"  {proposed.folder}: {proposed.reason}"
+
+
+def propose_summary(
+    folders: int, proposed: int, failed: Sequence[FolderProposal]
+) -> str:
     if failed:
         return (
             f"{len(failed)} of {plural(folders, 'folder')} failed; fix or remove them,"
@@ -172,6 +190,10 @@ def apply_start(plans: Sequence[ImportPlan], files: Sequence[ScannedFile]) -> st
 
 def skipped(decision: Skipped) -> str:
     return f"skipped {decision.plan.folder}: {decision.reason}"
+
+
+def skipped_folder(decision: Skipped) -> str:
+    return f"  {decision.plan.folder}: {decision.reason}"
 
 
 def apply_summary(report: ApplyReport, *, dry_run: bool) -> str:

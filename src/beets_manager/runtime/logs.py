@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Protocol, Self, override
 from concurrent_log_handler import ConcurrentRotatingFileHandler
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
     from types import TracebackType
 
@@ -46,6 +46,26 @@ class RedactingFilter(logging.Filter):
         return text
 
 
+class NoticeHandler(logging.Handler):
+    """Writes one line per warning or error record: its level, logger, and first line.
+
+    The full record, with its traceback, goes to the log file only.
+    """
+
+    def __init__(self, notify: Callable[[str], None], log_file: Path) -> None:
+        super().__init__(logging.WARNING)
+        self._notify: Callable[[str], None] = notify
+        self._log_file: Path = log_file
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        first, more, _ = record.getMessage().partition("\n")
+        line = f"{record.levelname.lower()} from {record.name}: {first}"
+        if more or record.exc_info is not None:
+            line += f"; the rest is in {self._log_file}"
+        self._notify(line)
+
+
 class LoggingSettings(Protocol):
     @property
     def level(self) -> str: ...
@@ -56,10 +76,17 @@ class LoggingSettings(Protocol):
 
 
 class LoggingSession:
-    """Routes records from every thread through one queue to the rotating log file."""
+    """Routes records from every thread through one queue to the rotating log file.
+
+    With ``echo``, each warning and error also reaches ``echo`` as one line.
+    """
 
     def __init__(
-        self, settings: LoggingSettings, log_file: Path, redactor: RedactingFilter
+        self,
+        settings: LoggingSettings,
+        log_file: Path,
+        redactor: RedactingFilter,
+        echo: Callable[[str], None] | None = None,
     ) -> None:
         log_file.parent.mkdir(parents=True, exist_ok=True)
         file_handler = ConcurrentRotatingFileHandler(
@@ -75,12 +102,18 @@ class LoggingSession:
         self._listener: QueueListener = QueueListener(queue, file_handler)
         self._file_handler: ConcurrentRotatingFileHandler = file_handler
         self._level: str = settings.level
+        self._handlers: list[logging.Handler] = [self._queue_handler]
+        if echo is not None:
+            notices = NoticeHandler(echo, log_file)
+            notices.addFilter(redactor)
+            self._handlers.append(notices)
 
     def __enter__(self) -> Self:
         self._listener.start()
         root = logging.getLogger()
         root.setLevel(self._level)
-        root.addHandler(self._queue_handler)
+        for handler in self._handlers:
+            root.addHandler(handler)
         return self
 
     def __exit__(
@@ -89,6 +122,8 @@ class LoggingSession:
         _exc: BaseException | None,
         _traceback: TracebackType | None,
     ) -> None:
-        logging.getLogger().removeHandler(self._queue_handler)
+        root = logging.getLogger()
+        for handler in self._handlers:
+            root.removeHandler(handler)
         self._listener.stop()
         self._file_handler.close()

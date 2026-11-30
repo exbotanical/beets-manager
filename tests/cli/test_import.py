@@ -1,7 +1,7 @@
 import re
 from typing import TYPE_CHECKING
 
-from beets_manager.cli.commands.importing import import_folders
+from beets_manager.cli.commands.importing import ApplyOptions, import_folders
 from beets_manager.importing.plan import PlanStore
 from beets_manager.runtime.errors import ExitCode
 from tests.audio import write_flac
@@ -70,7 +70,7 @@ def test_propose_prints_the_plan_and_saves_it(
     ) == (
         ExitCode.OK,
         [
-            str(folder),
+            f"PASS {folder}",
             (
                 "  match     100.0%  Steve Reich - Drumming (1974), 2 tracks,"
                 " FakeSource rel-drumming"
@@ -81,7 +81,6 @@ def test_propose_prints_the_plan_and_saves_it(
             "  missing   none",
             "  category  ? (from 0 albums by Steve Reich)",
             "  genres    ? (from albums by Steve Reich)",
-            "  result    pass",
         ],
         [
             "beets-manager: proposing 1 folder (3 files, B bytes)",
@@ -99,7 +98,7 @@ def test_propose_prints_the_plan_and_saves_it(
     )
 
 
-def test_failed_folders_are_listed_and_exit_1(
+def test_failed_folders_are_listed_with_their_reasons_and_exit_1(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     beets_env.write_releases(FakeCatalog())
@@ -109,12 +108,67 @@ def test_failed_folders_are_listed_and_exit_1(
     code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
     assert (code, harness.output_lines(), harness.notice_lines()[-2:]) == (
         ExitCode.FAILURE,
-        [str(folder), "  result    FAIL: no candidates"],
+        [f"FAIL {folder}", "  reason    no candidates"],
         [
             (
                 "beets-manager: 1 of 1 folder failed; fix or remove them,"
                 " then run beets-manager import again:"
             ),
-            f"  {folder}",
+            f"  {folder}: no candidates",
+        ],
+    )
+
+
+def test_a_folder_with_a_match_prints_its_reason_beneath_the_folder(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    other = FakeRelease(
+        album_id="rel-glassworks",
+        artist="Philip Glass",
+        album="Glassworks",
+        year=1982,
+        tracks=[
+            FakeTrack(title=title, medium_index=index, length=400)
+            for index, title in enumerate(("Opening", "Floe", "Island"), start=1)
+        ],
+    )
+    beets_env.write_releases(FakeCatalog(releases=[other]))
+    folder = tmp_path / "downloads/drumming"
+    recordings = _album(folder)
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    lines = harness.output_lines()
+    reason = lines[1].removeprefix("  reason    ")
+    assert (
+        code,
+        lines[0],
+        reason.startswith("best match "),
+        lines[2].startswith("  match "),
+        harness.notice_lines()[-1],
+    ) == (ExitCode.FAILURE, f"FAIL {folder}", True, True, f"  {folder}: {reason}")
+
+
+def test_apply_lists_each_skipped_folder_with_its_reason(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    longer = [*RELEASE.tracks, FakeTrack(title="Part III", medium_index=3)]
+    release = RELEASE.model_copy(update={"tracks": longer})
+    beets_env.write_releases(FakeCatalog(releases=[release]))
+    folder = tmp_path / "downloads/drumming"
+    recordings = _album(folder)
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    proposed = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    options = ApplyOptions(apply=True, dry_run=True)
+    code = harness.run(
+        lambda ctx: import_folders([folder], options=options, ctx=ctx),
+        recordings,
+        answers=["n"],
+    )
+    assert (proposed, code, harness.notice_lines()[-2:]) == (
+        ExitCode.OK,
+        ExitCode.OK,
+        [
+            "beets-manager: would import 0 albums; skipped 1 in 0.0 s",
+            f"  {folder}: it is incomplete",
         ],
     )

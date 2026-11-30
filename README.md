@@ -59,16 +59,31 @@ them. An invalid file stops every command with exit code 2.
 | `[import]`    | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                 |
 | `[resources]` | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                           |
 | `[logging]`   | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                    |
-| `[output]`    | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal)                                                                                                                                                                      |
+| `[output]`    | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                  |
 
 Paths may start with `~`; every other path must be absolute.
 
 ## Commands
 
-Results go to stdout; progress and notices go to stderr. `-q` prints no progress
-and no informational notices, only warnings and errors; `-v` prints a line for each
-file done. `beets-manager COMMAND --help` lists
-each command's options.
+Results go to stdout; progress and notices go to stderr. On a terminal, each phase
+of a command has one progress display, redrawn in place until the phase ends: the
+files or folders done, the bytes done, the rate, the elapsed time, and the ETA,
+then one row per item in progress with a spinner and that item's elapsed time.
+When stderr is not a terminal or `TERM` is `dumb`, a progress line is printed
+every `heartbeat_seconds` instead. When stdout is a terminal as well, results are
+written through the progress display's console on stderr, which prints them above
+the display.
+
+`import` starts the result of each folder with `PASS` or `FAIL` and prints the
+reason for a failure on the next line; its last notice lists each failed folder
+with its reason. `import --apply` lists each skipped folder with its reason after
+its summary. Colour is used on a terminal only, and `NO_COLOR` turns it off.
+
+Every warning and error logged, including those of beets and its libraries, goes
+to the log file with its traceback. `-v` also prints one line for each of them on
+stderr, and a line for each file done. `-q` prints no progress and no
+informational notices, only warnings and errors. `beets-manager COMMAND --help`
+lists each command's options.
 
 ```bash
 # Check files for malware, damage, and lossy transcodes.

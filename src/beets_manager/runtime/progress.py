@@ -3,11 +3,14 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from rich.console import Group
 from rich.filesize import decimal
+from rich.live import Live
 from rich.progress import (
     BarColumn,
     DownloadColumn,
     Progress,
+    SpinnerColumn,
     TaskID,
     TextColumn,
     TimeElapsedColumn,
@@ -20,6 +23,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from rich.console import Console
+
+
+REFRESHES_PER_SECOND = 8
 
 
 class ProgressSink(Protocol):
@@ -168,25 +174,22 @@ class HeartbeatProgress:
 
 
 class RichProgress:
-    """Shows bytes and files done, rate, elapsed time, ETA, and each worker's file."""
+    """Shows one live region per phase, redrawn in place until the phase ends.
+
+    The first row counts the files and bytes done, with the rate, elapsed time, and
+    ETA; below it, each item in progress has a spinner and its own elapsed time.
+    """
 
     def __init__(self, console: Console, *, prefix: str, verbose: bool) -> None:
+        self._console: Console = console
         self._prefix: str = prefix
         self._verbose: bool = verbose
-        self._progress: Progress = Progress(
-            TextColumn("{task.description}"),
-            BarColumn(),
-            TextColumn("{task.fields[files]}"),
-            DownloadColumn(),
-            TransferSpeedColumn(),
-            TimeElapsedColumn(),
-            TimeRemainingColumn(),
-            console=console,
-            transient=True,
-        )
         self._lock: threading.Lock = threading.Lock()
-        self._overall: TaskID | None = None
-        self._workers: dict[int, TaskID] = {}
+        self._live: Live | None = None
+        self._overall: Progress = _overall_progress()
+        self._items: Progress = _item_progress()
+        self._phase: TaskID | None = None
+        self._in_flight: dict[Path, TaskID] = {}
         self._files_total: int = 0
         self._files_done: int = 0
         self._unit: str = "files"
@@ -197,36 +200,69 @@ class RichProgress:
         self._files_total = files
         self._files_done = 0
         self._unit = unit
-        self._workers.clear()
-        self._overall = self._progress.add_task(
-            phase, total=total_bytes, files=self._files_label()
+        self._in_flight.clear()
+        # Each phase gets a new live region: a restarted one first erases as many
+        # lines as it last drew, which by then are the notices printed after it.
+        self._overall = _overall_progress()
+        self._items = _item_progress()
+        self._phase = self._overall.add_task(
+            phase, total=total_bytes or None, files=self._files_label()
         )
-        self._progress.start()
+        self._live = Live(
+            Group(self._overall, self._items),
+            console=self._console,
+            transient=True,
+            refresh_per_second=REFRESHES_PER_SECOND,
+            redirect_stdout=False,
+        )
+        self._live.start()
 
     def started(self, path: Path) -> None:
-        worker = threading.get_ident()
+        task = self._items.add_task(path.name)
         with self._lock:
-            task = self._workers.get(worker)
-            if task is None:
-                task = self._progress.add_task("", total=None, files="", start=False)
-                self._workers[worker] = task
-        self._progress.update(task, description=f"  {path.name}")
+            self._in_flight[path] = task
 
     def advanced(self, path: Path, size: int) -> None:
-        self._files_done += 1
-        if self._overall is not None:
-            self._progress.update(
-                self._overall, advance=size, files=self._files_label()
-            )
+        with self._lock:
+            task = self._in_flight.pop(path, None)
+            self._files_done += 1
+            label = self._files_label()
+        if task is not None:
+            self._items.remove_task(task)
+        if self._phase is not None:
+            self._overall.update(self._phase, advance=size, files=label)
         if self._verbose:
             line = f"{self._prefix}: done {path}"
-            self._progress.console.print(line, highlight=False)
+            self._console.print(line, markup=False, highlight=False, emoji=False)
 
     def end(self) -> None:
-        self._progress.stop()
-        for task in self._progress.task_ids:
-            self._progress.remove_task(task)
-        self._overall = None
+        if self._live is not None:
+            self._live.stop()
+            self._live = None
+        self._phase = None
 
     def _files_label(self) -> str:
         return f"{self._files_done}/{self._files_total} {self._unit}"
+
+
+def _overall_progress() -> Progress:
+    return Progress(
+        SpinnerColumn(),
+        TextColumn("[bold]{task.description}"),
+        BarColumn(),
+        TextColumn("{task.fields[files]}"),
+        DownloadColumn(),
+        TransferSpeedColumn(),
+        TimeElapsedColumn(),
+        TextColumn("ETA"),
+        TimeRemainingColumn(),
+    )
+
+
+def _item_progress() -> Progress:
+    return Progress(
+        TextColumn("  "),
+        SpinnerColumn(),
+        TimeElapsedColumn(),
+        TextColumn("{task.description}", markup=False),
+    )

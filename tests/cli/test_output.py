@@ -1,0 +1,113 @@
+import time
+from io import StringIO
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from rich.console import Console
+
+from beets_manager.cli import render
+from beets_manager.cli.context import AppContext
+from beets_manager.dirs import BeetsManagerDirs
+from beets_manager.importing.propose import FolderProposal
+from beets_manager.runtime.processes import ChildRegistry
+from beets_manager.runtime.signals import ShutdownController
+from tests.fakes import RecordedRunner
+from tests.settings import isolated_settings
+from tests.terminal import Screen
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+FILE = Path("/music/a.flac")
+RED_BOLD = "\x1b[1;31m"
+
+
+def _context(tmp_path: Path, output: Console, notices: Console) -> AppContext:
+    state = tmp_path / "state"
+    return AppContext(
+        settings=isolated_settings(tmp_path, "output.heartbeat_seconds = 0.01"),
+        dirs=BeetsManagerDirs(state, state, state, state, state),
+        runner=RecordedRunner([]),
+        children=ChildRegistry(),
+        shutdown=ShutdownController(lambda _: None),
+        output=output,
+        notices=notices,
+    )
+
+
+def _failed() -> FolderProposal:
+    return FolderProposal(Path("/downloads/x"), None, "no candidates", None)
+
+
+def _wait(condition: Callable[[], bool], seconds: float = 2) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+def test_results_printed_during_a_phase_stay_above_the_live_region(
+    tmp_path: Path,
+) -> None:
+    # Two consoles on one terminal, as stdout and stderr are.
+    screen = StringIO()
+    output, notices = (
+        Console(file=screen, force_terminal=True, width=120) for _ in range(2)
+    )
+    context = _context(tmp_path, output, notices)
+    progress = context.progress()
+    progress.begin("looking up releases", 1, 10, unit="folders")
+    progress.started(FILE)
+    _wait(lambda: "a.flac" in screen.getvalue())
+    for line in render.proposal(_failed()):
+        context.emit(line)
+    drawn = len(screen.getvalue())
+    # The display redraws itself at least once more before the phase ends.
+    _wait(lambda: "a.flac" in screen.getvalue()[drawn:])
+    progress.advanced(FILE, 10)
+    progress.end()
+    assert Screen(screen.getvalue()).lines() == [
+        "FAIL /downloads/x",
+        "  reason    no candidates",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("terminal", "term", "heartbeat"),
+    [(False, "xterm-256color", True), (True, "dumb", True), (True, "xterm", False)],
+)
+def test_heartbeat_lines_only_where_the_cursor_cannot_move(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    terminal: bool,
+    term: str,
+    heartbeat: bool,
+) -> None:
+    monkeypatch.setenv("TERM", term)
+    stream = StringIO()
+    notices = Console(file=stream, force_terminal=terminal, width=120)
+    context = _context(tmp_path, Console(file=StringIO()), notices)
+    progress = context.progress()
+    progress.begin("checking", 1, 10)
+    _wait(lambda: "checking 0 of 1 files" in stream.getvalue(), 0.3)
+    progress.end()
+    assert ("beets-manager: checking 0 of 1 files" in stream.getvalue()) is heartbeat
+
+
+@pytest.mark.parametrize(
+    ("terminal", "no_color", "coloured"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+)
+def test_outcome_markers_are_coloured_only_on_a_colour_terminal(
+    tmp_path: Path, *, terminal: bool, no_color: bool, coloured: bool
+) -> None:
+    stream = StringIO()
+    output = Console(file=stream, force_terminal=terminal, no_color=no_color)
+    context = _context(tmp_path, output, Console(file=StringIO()))
+    context.emit(render.proposal(_failed())[0])
+    text = stream.getvalue()
+    assert (RED_BOLD in text, Screen(text).lines()) == (
+        coloured,
+        ["FAIL /downloads/x"],
+    )

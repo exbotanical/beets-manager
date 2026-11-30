@@ -153,11 +153,11 @@ def _propose(
             proposals.append(proposal)
             for line in render.proposal(proposal):
                 ctx.emit(line)
-    failed = [proposal.folder for proposal in proposals if proposal.plan is None]
+    failed = [proposal for proposal in proposals if proposal.plan is None]
     summary = render.propose_summary(len(folders), len(proposals), failed)
     (ctx.warn if failed else ctx.notify)(summary)
-    for folder in failed:
-        ctx.notify_detail(f"  {folder}")
+    for proposal in failed:
+        ctx.notify_detail(render.failed_folder(proposal))
     if (signal_code := ctx.shutdown.exit_code()) is not None:
         return signal_code
     return ExitCode.FAILURE if failed else ExitCode.OK
@@ -170,7 +170,8 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
     if dry_run:
         with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
             library, matcher = scratch_library(ctx, Path(scratch_dir))
-            report = _preview(ctx, library, matcher, request)
+            decisions = _decisions(ctx, library, request)
+            report = _preview(ctx, library, matcher, decisions)
     else:
         runtime = beets_runtime(ctx, IMPORT_OVERLAY)
         library, importer = runtime.open_importer()
@@ -188,15 +189,21 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
                 decisions
             )
     ctx.notify(render.apply_summary(report, dry_run=dry_run))
+    if not ctx.quiet:
+        for decision in decisions:
+            if isinstance(decision, Skipped):
+                ctx.notify_detail(render.skipped_folder(decision))
     if (signal_code := ctx.shutdown.exit_code()) is not None:
         return signal_code
     return ExitCode.OK
 
 
 def _preview(
-    ctx: AppContext, library: LibraryBackend, matcher: Matcher, request: _Request
+    ctx: AppContext,
+    library: LibraryBackend,
+    matcher: Matcher,
+    decisions: Sequence[Decision | Skipped],
 ) -> ApplyReport:
-    decisions = _decisions(ctx, library, request)
     rules = folder_rules(ctx)
     previewed = 0
     for decision in decisions:
