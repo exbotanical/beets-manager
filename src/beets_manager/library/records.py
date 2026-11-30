@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from beets_manager.config.model import FrozenModel
+from music_manager_runtime.config import FrozenModel
 
 
 class ItemRecord(FrozenModel):

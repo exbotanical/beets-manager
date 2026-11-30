@@ -3,11 +3,11 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Self
 
+from music_manager_runtime.config import FrozenModel
 from music_manager_runtime.fs import atomic_write, sha256_file
 from pydantic import ValidationError
 
 from beets_manager.checks.analyzers import FileSubject
-from beets_manager.config.model import FrozenModel
 from beets_manager.errors import PlanError
 from beets_manager.library.backend import PlannedFile
 

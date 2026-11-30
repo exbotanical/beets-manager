@@ -1,6 +1,7 @@
 from enum import IntEnum
 from typing import TYPE_CHECKING
 
+from cyclopts import CycloptsError
 from music_manager_runtime.cli import ExitCodes
 from music_manager_runtime.errors import (
     AbortedError,
@@ -38,17 +39,15 @@ EXIT_CODES = ExitCodes(
         BeetsVersionError: ExitCode.USAGE,
         ToolError: ExitCode.USAGE,
         OSError: ExitCode.USAGE,
+        CycloptsError: ExitCode.USAGE,
         AbortedError: ExitCode.INTERRUPTED,
         TerminatedError: ExitCode.TERMINATED,
+        KeyboardInterrupt: ExitCode.INTERRUPTED,
     },
 )
-
-
-def exit_code_for(error: BaseException) -> ExitCode:
-    return ExitCode(EXIT_CODES.code_for(error))
 
 
 def stopped_code(shutdown: ShutdownController) -> ExitCode | None:
     """Return the exit code of the first shutdown signal received, if any."""
     stopped = shutdown.stop_error()
-    return None if stopped is None else exit_code_for(stopped)
+    return None if stopped is None else ExitCode(EXIT_CODES.code_for(stopped))

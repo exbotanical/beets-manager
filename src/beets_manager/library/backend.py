@@ -2,9 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
+from music_manager_runtime.config import FrozenModel
 from pydantic import Field
-
-from beets_manager.config.model import FrozenModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

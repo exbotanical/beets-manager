@@ -76,7 +76,7 @@ ignore = [
 # pydantic and cyclopts read these annotations at runtime.
 runtime-evaluated-base-classes = [
   "pydantic.BaseModel",
-  "beets_manager.config.model.FrozenModel",
+  "music_manager_runtime.config.FrozenModel",
   "beets_manager.checks.measurements.Measurement",
 ]
 runtime-evaluated-decorators = [

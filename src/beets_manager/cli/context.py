@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Self
 
+from music_manager_runtime.cli import write_notice
 from music_manager_runtime.logs import RedactingFilter
 from music_manager_runtime.progress import (
     HeartbeatProgress,
@@ -30,10 +31,6 @@ if TYPE_CHECKING:
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
     from beets_manager.importing.questions import Prompter
-
-
-def write_notice(console: Console, message: str) -> None:
-    console.out(f"{APP_NAME}: {message}", highlight=False)
 
 
 @dataclass
@@ -82,11 +79,11 @@ class AppContext:
     def notify(self, message: str) -> None:
         """Print an informational notice, unless ``quiet``."""
         if not self.quiet:
-            write_notice(self.notices, message)
+            write_notice(self.notices, APP_NAME, message)
 
     def warn(self, message: str) -> None:
         """Print a warning or an error, which ``quiet`` keeps."""
-        write_notice(self.notices, message)
+        write_notice(self.notices, APP_NAME, message)
 
     def notify_detail(self, line: str) -> None:
         self.notices.out(line, highlight=False)

@@ -1,19 +1,17 @@
 import re
 from itertools import pairwise
 from pathlib import Path
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated
 
-from music_manager_runtime.priority import IoClass
+from music_manager_runtime.config import (
+    AbsolutePath,
+    FrozenModel,
+    LoggingSettings,
+    OutputSettings,
+    ResourceSettings,
+)
 from music_manager_runtime.scan import GLOB_CHARACTERS
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-
-
-def _expand_absolute(path: Path) -> Path:
-    expanded = path.expanduser()
-    if not expanded.is_absolute():
-        message = "must be an absolute path"
-        raise ValueError(message)
-    return expanded
+from pydantic import AfterValidator, Field
 
 
 def _expand_pattern(pattern: str) -> str:
@@ -35,7 +33,6 @@ def _lowercase(values: frozenset[str]) -> frozenset[str]:
     return frozenset(value.lower() for value in values)
 
 
-type AbsolutePath = Annotated[Path, AfterValidator(_expand_absolute)]
 type PathPattern = Annotated[str, AfterValidator(_expand_pattern)]
 type Extensions = Annotated[frozenset[str], AfterValidator(_lowercase)]
 type BandEdges = Annotated[
@@ -43,10 +40,6 @@ type BandEdges = Annotated[
     Field(min_length=2),
     AfterValidator(_strictly_increasing),
 ]
-
-
-class FrozenModel(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid")
 
 
 class PathSettings(FrozenModel):
@@ -81,22 +74,6 @@ class CheckSettings(FrozenModel):
 
 class ImportSettings(FrozenModel):
     image_types: dict[str, str]
-
-
-class ResourceSettings(FrozenModel):
-    workers: Annotated[int, Field(ge=0)]
-    nice: Annotated[int, Field(ge=-20, le=19)]
-    io_class: IoClass
-
-
-class LoggingSettings(FrozenModel):
-    level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
-    max_bytes: Annotated[int, Field(gt=0)]
-    backup_count: Annotated[int, Field(ge=0)]
-
-
-class OutputSettings(FrozenModel):
-    heartbeat_seconds: Annotated[float, Field(gt=0)]
 
 
 class Settings(FrozenModel):

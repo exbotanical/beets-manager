@@ -1,9 +1,13 @@
-from cyclopts import App, Parameter
+from typing import TYPE_CHECKING
+
+from music_manager_runtime.cli import command_app
 
 from beets_manager.dirs import APP_NAME
 
-# (name, import path, help): each command module is imported only when it runs.
-COMMANDS: tuple[tuple[str, str, str], ...] = (
+if TYPE_CHECKING:
+    from music_manager_runtime.cli import CommandEntry
+
+COMMANDS: tuple[CommandEntry, ...] = (
     (
         "check",
         "beets_manager.cli.commands.check:app",
@@ -36,14 +40,6 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ),
 )
 
-app = App(
-    name=APP_NAME,
-    help="Checks, imports, and shares music in a beets library.",
-    version_flags=(),
-    # Every command inherits this; otherwise cyclopts decodes a value that starts
-    # with [ or { as JSON when its parameter is a collection, such as a folder
-    # named "[2001] Album" for list[Path].
-    default_parameter=Parameter(json_dict=False, json_list=False),
+app = command_app(
+    APP_NAME, "Checks, imports, and shares music in a beets library.", COMMANDS
 )
-for name, import_path, summary in COMMANDS:
-    app.command(import_path, name=name, help=summary)

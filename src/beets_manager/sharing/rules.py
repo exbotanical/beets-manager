@@ -2,9 +2,9 @@ import shlex
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Annotated, Literal, override
 
+from music_manager_runtime.config import AbsolutePath, FrozenModel
 from pydantic import Field
 
-from beets_manager.config.model import AbsolutePath, FrozenModel
 from beets_manager.library.selectors import AllOf, FieldEquals, ItemsUnder
 
 if TYPE_CHECKING:

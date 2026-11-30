@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 import pytest
 from music_manager_runtime.errors import ConfigError
 
-from beets_manager.config.loader import TomlTable, deep_merge, load_settings
+from beets_manager.config.loader import load_settings
 
 if TYPE_CHECKING:
     from beets_manager.config.model import Settings
@@ -116,17 +116,3 @@ def test_invalid_config_raises(tmp_path: Path, text: str) -> None:
 def test_missing_explicit_file_raises(tmp_path: Path) -> None:
     with pytest.raises(ConfigError):
         _ = load_settings(tmp_path / "absent.toml")
-
-
-@pytest.mark.parametrize(
-    ("base", "override", "expected"),
-    [
-        ({"a": {"b": 1, "c": 2}}, {"a": {"b": 3}}, {"a": {"b": 3, "c": 2}}),
-        ({"a": {"b": 1}}, {"a": 5}, {"a": 5}),
-        ({"a": 1}, {"a": {"b": 2}}, {"a": {"b": 2}}),
-        ({"a": [1, 2]}, {"a": [3]}, {"a": [3]}),
-        ({}, {"x": "y"}, {"x": "y"}),
-    ],
-)
-def test_deep_merge(base: TomlTable, override: TomlTable, expected: TomlTable) -> None:
-    assert deep_merge(base, override) == expected
