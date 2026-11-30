@@ -1,4 +1,4 @@
-from cyclopts import App
+from cyclopts import App, Parameter
 
 from beets_manager.dirs import APP_NAME
 
@@ -40,6 +40,10 @@ app = App(
     name=APP_NAME,
     help="Checks, imports, and shares music in a beets library.",
     version_flags=(),
+    # Every command inherits this; otherwise cyclopts decodes a value that starts
+    # with [ or { as JSON when its parameter is a collection, such as a folder
+    # named "[2001] Album" for list[Path].
+    default_parameter=Parameter(json_dict=False, json_list=False),
 )
 for name, import_path, summary in COMMANDS:
     app.command(import_path, name=name, help=summary)

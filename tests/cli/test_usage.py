@@ -10,6 +10,7 @@ from beets_manager.cli.main import main
 from beets_manager.runtime.errors import ExitCode
 from beets_manager.runtime.logs import REDACTED
 from beets_manager.runtime.processes import ChildRegistry, SubprocessRunner, capture
+from tests.beets_env import AlbumSpec, BeetsEnv
 
 SENTINEL = "sentinel-discogs-5b9e"
 
@@ -192,3 +193,145 @@ def test_import_usage_errors_exit_2(
     config = str(_config(environment))
     monkeypatch.chdir(environment)
     assert _exit_code(["--config", config, *arguments]) == ExitCode.USAGE
+
+
+# Folder names that start with, or contain, JSON brackets; "Album" is the control.
+FOLDER_NAMES = [
+    "Album",
+    "{Artist} - Album",
+    "[2001] Album",
+    "{}",
+    "[]",
+    '{"a": 1}',
+    "a {b} c",
+]
+WRITTEN_AS = pytest.mark.parametrize(
+    "absolute", [False, True], ids=["relative", "absolute"]
+)
+
+
+@pytest.fixture
+def working_directory(environment: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(environment)
+    return environment
+
+
+def _album(root: Path, name: str) -> Path:
+    folder = root / name
+    folder.mkdir()
+    _ = (folder / "01.mp3").write_text("ok\n")
+    return folder
+
+
+def _argument(path: Path, *, absolute: bool) -> str:
+    return str(path) if absolute else path.name
+
+
+@WRITTEN_AS
+@pytest.mark.parametrize("name", FOLDER_NAMES)
+def test_check_takes_the_folder_as_written(
+    working_directory: Path,
+    capfd: pytest.CaptureFixture[str],
+    name: str,
+    *,
+    absolute: bool,
+) -> None:
+    folder = _album(working_directory, name)
+    config = str(_config(working_directory))
+    argument = _argument(folder, absolute=absolute)
+    code = _exit_code(["--config", config, "-v", "check", argument])
+    lines = capfd.readouterr().err.splitlines()
+    assert (code, f"beets-manager: done {folder / '01.mp3'}" in lines) == (
+        ExitCode.OK,
+        True,
+    )
+
+
+@WRITTEN_AS
+@pytest.mark.parametrize("name", FOLDER_NAMES)
+def test_config_is_read_from_the_folder_as_written(
+    working_directory: Path,
+    capfd: pytest.CaptureFixture[str],
+    name: str,
+    *,
+    absolute: bool,
+) -> None:
+    folder = working_directory / name
+    folder.mkdir()
+    # _config writes its root unescaped into TOML strings, which quotes would end.
+    config = _config(working_directory, "resources.workers = 3").rename(
+        folder / "config.toml"
+    )
+    album = _album(working_directory, "tracks")
+    argument = f"{_argument(folder, absolute=absolute)}/{config.name}"
+    code = _exit_code(["--config", argument, "check", str(album)])
+    lines = capfd.readouterr().err.splitlines()
+    assert (
+        code,
+        "beets-manager: checking 1 file (3 bytes) with 3 workers" in lines,
+    ) == (
+        ExitCode.OK,
+        True,
+    )
+
+
+@WRITTEN_AS
+@pytest.mark.parametrize("name", FOLDER_NAMES)
+def test_import_proposes_the_folder_as_written(
+    working_directory: Path,
+    beets_env: BeetsEnv,
+    capfd: pytest.CaptureFixture[str],
+    name: str,
+    *,
+    absolute: bool,
+) -> None:
+    # The fake ffprobe passes the check; beets cannot read the tags of "ok".
+    folder = _album(working_directory, name)
+    beets = f'beets.config_dir = "{beets_env.root}"'
+    config = str(_config(working_directory, beets))
+    argument = _argument(folder, absolute=absolute)
+    code = _exit_code(["--config", config, "import", argument])
+    lines = capfd.readouterr().out.splitlines()
+    assert (code, str(folder) in lines) == (ExitCode.FAILURE, True)
+
+
+@WRITTEN_AS
+@pytest.mark.parametrize("name", FOLDER_NAMES)
+def test_import_apply_looks_up_the_plan_of_the_folder_as_written(
+    working_directory: Path,
+    beets_env: BeetsEnv,
+    capfd: pytest.CaptureFixture[str],
+    name: str,
+    *,
+    absolute: bool,
+) -> None:
+    folder = _album(working_directory, name)
+    beets = f'beets.config_dir = "{beets_env.root}"'
+    config = str(_config(working_directory, beets))
+    argument = _argument(folder, absolute=absolute)
+    code = _exit_code(["--config", config, "import", "--apply", argument])
+    notices = capfd.readouterr().err
+    assert (code, str(folder) in notices) == (ExitCode.FAILURE, True)
+
+
+@WRITTEN_AS
+@pytest.mark.parametrize("name", FOLDER_NAMES)
+def test_share_add_selects_the_path_as_written(
+    working_directory: Path,
+    beets_env: BeetsEnv,
+    capfd: pytest.CaptureFixture[str],
+    name: str,
+    *,
+    absolute: bool,
+) -> None:
+    folder = working_directory / name / "Album"
+    folder.mkdir(parents=True)
+    _ = beets_env.add_album(AlbumSpec("Artist", "Album", folder))
+    beets = f'beets.config_dir = "{beets_env.root}"'
+    config = str(_config(working_directory, beets))
+    argument = _argument(folder.parent, absolute=absolute)
+    code = _exit_code(
+        ["--config", config, "share", "add", "--no-sync", "--path", argument]
+    )
+    lines = capfd.readouterr().out.splitlines()
+    assert (code, f"  {folder}" in lines) == (ExitCode.OK, True)
