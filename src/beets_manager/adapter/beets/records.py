@@ -12,6 +12,15 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import FieldValue
 
 
+def release_id_text(album_id: object) -> str:
+    """Return a beets ``AlbumInfo.album_id`` as text, or an empty string when unset.
+
+    beets annotates ``album_id`` as ``str | None``, but its Discogs source stores the
+    integer Discogs release ID there (``beetsplug/discogs/__init__.py:464``).
+    """
+    return "" if album_id is None else str(album_id)
+
+
 def album_record(album: Album) -> AlbumRecord:
     try:
         folder = album.item_dir()

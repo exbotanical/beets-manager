@@ -14,7 +14,7 @@ from beets.library import Album, Item
 from beets.library.exceptions import ReadError
 
 from beets_manager.adapter.beets.gateway import BeetsLibrary
-from beets_manager.adapter.beets.records import album_record
+from beets_manager.adapter.beets.records import album_record, release_id_text
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
     Candidate,
@@ -99,7 +99,9 @@ class BeetsMatcher:
             tracks=_tracks(best),
             unmatched_files=len(best.extra_items),
             tag_genres=tag_genres,
-            existing=self._albums(MatchQuery("mb_albumid", info.album_id)),
+            existing=self._albums(
+                MatchQuery("mb_albumid", release_id_text(info.album_id))
+            ),
             duplicates=self._albums(release_album.duplicates_query(keys)),
             duplicate_key=tuple(str(release_album.get(key)) for key in keys),
             minimum_similarity=1 - float(threshold),
@@ -168,7 +170,7 @@ def _source_errors() -> Generator[_SourceErrors]:
 def _candidate(match: AlbumMatch) -> Candidate:
     info = match.info
     return Candidate(
-        release_id=info.album_id or "",
+        release_id=release_id_text(info.album_id),
         artist=info.artist or "",
         album=info.album or "",
         year=info.year or None,

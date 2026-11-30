@@ -12,7 +12,7 @@ from beets.plugins import BeetsPlugin
 from beets.util import unique_path
 from beetsplug.fetchart import IMAGE_EXTENSIONS
 
-from beets_manager.adapter.beets.records import assign_fields
+from beets_manager.adapter.beets.records import assign_fields, release_id_text
 from beets_manager.adapter.beets.views import config_view
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
@@ -164,7 +164,7 @@ class PlannedImportSession(ImportSession):
                 match
                 for match in candidates
                 if isinstance(match, AlbumMatch)
-                and match.info.album_id == self._release_id
+                and release_id_text(match.info.album_id) == self._release_id
             ),
             Action.SKIP,
         )
