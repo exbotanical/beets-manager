@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.dependencies import ensure_programs
 from music_manager_runtime.priority import worker_count
-from music_manager_runtime.processes import ToolSet
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 
 from beets_manager.checks.analyzers import AnalyzerContext
@@ -14,7 +14,7 @@ from beets_manager.checks.facts import (
 )
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
-from beets_manager.tools import Tool
+from beets_manager.tools import programs
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -32,8 +32,10 @@ def check_engine(context: AppContext, suite: CheckSuite) -> CheckEngine:
     # Command modules import this one, after main has lowered the priority: numpy
     # starts its BLAS threads when it is imported.
     kinds = analyzer_types(suite.measurements())
-    tools = ToolSet[Tool].resolve(
-        required_tools(kinds), optional_tools(kinds), context.search_path
+    tools = ensure_programs(
+        programs(required_tools(kinds), optional_tools(kinds)),
+        context.runner,
+        context.search_path,
     )
     settings = context.settings
     # The analyzers report only warnings: an old signature set, the clamscan fallback.

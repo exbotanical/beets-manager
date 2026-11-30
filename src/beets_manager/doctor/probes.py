@@ -10,16 +10,17 @@ from music_manager_runtime.errors import AppError, LockHeldError
 from music_manager_runtime.lock import Flock
 from music_manager_runtime.processes import capture
 
-from beets_manager.adapter.beets.compatibility import BeetsCompatibility
+from beets_manager.adapter.beets.compatibility import BeetsVersions
 from beets_manager.checks.analyzers import old_signatures_notice, signature_age_days
 from beets_manager.journal.journal import album_journals
-from beets_manager.tools import Tool
+from beets_manager.tools import Tool, programs, status_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
-    from music_manager_runtime.processes import CommandRunner, ToolSet
+    from music_manager_runtime.dependencies import DependencyReport, ExternalProgram
+    from music_manager_runtime.processes import CommandRunner
 
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
@@ -71,7 +72,7 @@ class DoctorServices:
     settings: Settings
     dirs: BeetsManagerDirs
     runner: CommandRunner
-    tools: ToolSet[Tool]
+    programs: DependencyReport[Tool]
     tested: tuple[PassingRun, ...]
     # Opens the beets library, so a probe that needs none never opens it.
     share: Callable[[], ShareService]
@@ -86,9 +87,8 @@ class Probe(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class VersionQuery:
-    """How a tool reports its version, and the part of the line that names it."""
+    """The part of a tool's version line that names it, and whether doctor needs it."""
 
-    flag: str
     # Keeps the text before this separator; ClamAV appends its signature date.
     cut_at: str | None = None
     required: bool = True
@@ -98,13 +98,20 @@ class VersionQuery:
 
 
 VERSION_QUERIES: Mapping[Tool, VersionQuery] = {
-    Tool.FFMPEG: VersionQuery("-version"),
-    Tool.FFPROBE: VersionQuery("-version"),
-    Tool.FLAC: VersionQuery("--version"),
-    Tool.FILE: VersionQuery("--version"),
-    Tool.CLAMSCAN: VersionQuery("--version", cut_at="/"),
-    Tool.CLAMDSCAN: VersionQuery("--version", cut_at="/", required=False),
+    Tool.FFMPEG: VersionQuery(),
+    Tool.FFPROBE: VersionQuery(),
+    Tool.FLAC: VersionQuery(),
+    Tool.FILE: VersionQuery(),
+    Tool.CLAMSCAN: VersionQuery(cut_at="/"),
+    Tool.CLAMDSCAN: VersionQuery(cut_at="/", required=False),
 }
+
+
+def doctor_programs() -> list[ExternalProgram[Tool]]:
+    """Return the programs doctor inspects; the beet on PATH is optional."""
+    required = [tool for tool, query in VERSION_QUERIES.items() if query.required]
+    optional = [tool for tool, query in VERSION_QUERIES.items() if not query.required]
+    return programs(required, [*optional, Tool.BEET])
 
 
 class ToolVersionsProbe:
@@ -115,12 +122,12 @@ class ToolVersionsProbe:
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
         yield self._judge(services, BEETS, f"{BEETS} {version(BEETS)}")
         for tool, query in VERSION_QUERIES.items():
-            if not services.tools.has(tool):
-                status = Status.FAILURE if query.required else Status.WARNING
-                yield ProbeResult(tool, status, "not installed")
-                continue
-            line = _first_line(services, [services.tools.path(tool), query.flag])
-            yield self._judge(services, tool, query.name(line))
+            status = status_of(services.programs, tool)
+            if status.problem is not None:
+                yield ProbeResult(tool, Status(status.severity), status.problem)
+            elif status.path is not None:
+                line = _first_line(services, [status.path, *status.program.arguments])
+                yield self._judge(services, tool, query.name(line))
 
     @staticmethod
     def _judge(services: DoctorServices, tool: str, current: str) -> ProbeResult:
@@ -138,13 +145,8 @@ class BeetsCompatibilityProbe:
     name: ClassVar[str] = "compatibility"
 
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
-        compatibility = BeetsCompatibility(services.runner, services.tools)
-        try:
-            versions = compatibility.versions()
-        except AppError as error:
-            yield ProbeResult(self.name, Status.FAILURE, str(error))
-            return
-        if versions.unsupported():
+        versions = BeetsVersions.of(services.programs)
+        if versions.system.severity == "failure" or not versions.bundled_supported():
             status = Status.FAILURE
         elif versions.differ():
             status = Status.WARNING
@@ -157,7 +159,7 @@ class ClamdProbe:
     name: ClassVar[str] = "clamd"
 
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
-        tools = services.tools
+        tools = services.programs.tools
         if tools.has(Tool.CLAMDSCAN):
             ping = capture(services.runner, [tools.path(Tool.CLAMDSCAN), "--ping", "1"])
             if ping.returncode == 0:
@@ -172,9 +174,10 @@ class SignaturesProbe:
     name: ClassVar[str] = "signatures"
 
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
-        if not services.tools.has(Tool.CLAMSCAN):
+        tools = services.programs.tools
+        if not tools.has(Tool.CLAMSCAN):
             return
-        line = _first_line(services, [services.tools.path(Tool.CLAMSCAN), "--version"])
+        line = _first_line(services, [tools.path(Tool.CLAMSCAN), "--version"])
         age = signature_age_days(line, services.clock())
         if age is None:
             yield ProbeResult(self.name, Status.WARNING, f"no date in {line!r}")

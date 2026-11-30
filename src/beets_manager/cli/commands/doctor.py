@@ -4,9 +4,8 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 from music_manager_runtime.actions import ActionRunner
-from music_manager_runtime.processes import ToolSet
+from music_manager_runtime.dependencies import inspect_programs
 
-from beets_manager.adapter.beets.compatibility import COMPATIBILITY_TOOLS
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.context import AppContext
@@ -14,15 +13,14 @@ from beets_manager.cli.engines import album_checker
 from beets_manager.cli.library import live_library
 from beets_manager.doctor.probes import (
     PROBES,
-    VERSION_QUERIES,
     DoctorServices,
     Status,
+    doctor_programs,
     passing_runs,
 )
 from beets_manager.sharing.links import LinkTree
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
-from beets_manager.tools import Tool
 
 app = App(name="doctor")
 
@@ -41,9 +39,7 @@ def doctor(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
         settings=ctx.settings,
         dirs=ctx.dirs,
         runner=ctx.runner,
-        tools=ToolSet[Tool].resolve(
-            (), (*VERSION_QUERIES, *COMPATIBILITY_TOOLS), ctx.search_path
-        ),
+        programs=inspect_programs(doctor_programs(), ctx.runner, ctx.search_path),
         tested=passing_runs(),
         share=partial(_share, ctx),
         clock=time.time,

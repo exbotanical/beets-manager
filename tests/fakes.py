@@ -81,7 +81,7 @@ def version_recordings(
         (("*/ffmpeg", "-version"), Recording(stdout=f"{ffmpeg}\nbuilt\n".encode())),
         (("*/flac", "--version"), Recording(stdout=b"flac 1.5.0\n")),
         (
-            ("*/clamscan", "--version"),
+            ("*/clam*scan", "--version"),
             Recording(stdout=f"ClamAV 1.5.4/28194/{clamav_date}\n".encode()),
         ),
     ]

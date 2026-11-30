@@ -16,10 +16,17 @@ SENTINEL = "sentinel-discogs-5b9e"
 
 PROBE = '{"streams": [{"codec_name": "mp3", "sample_rate": "44100"}]}'
 
-# Each fake answers every invocation with fixed output, as a file of recorded data.
+
+def _versioned(version: str, output: str) -> str:
+    """Return a fake that prints ``version`` for its version option, else ``output``."""
+    on_version = f"-version|--version) printf '{version}\\n';;"
+    return f"case $1 in {on_version} *) printf '{output}';; esac"
+
+
+# Each fake answers with fixed output, as a file of recorded data.
 FAKE_TOOLS = {
-    "file": "printf 'Audio file with ID3 version 2.4.0\\n'",
-    "ffprobe": f"printf '{PROBE}'",
+    "file": _versioned("file-5.45", "Audio file with ID3 version 2.4.0\\n"),
+    "ffprobe": _versioned("ffprobe version 8.0", PROBE),
     "ffmpeg": "printf 'ffmpeg version 8.0\\n'",
     "flac": "printf 'flac 1.5.0\\n'",
     "clamscan": "printf 'ClamAV 1.5.4\\n'",

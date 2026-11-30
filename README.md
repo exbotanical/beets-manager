@@ -9,8 +9,8 @@ package manager installs, provides the `beet` command.
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), and `ffmpeg`, `ffprobe`, `flac`,
 `file`, and `clamscan` on `PATH`; `clamdscan` is used when clamd answers. Each
-command checks only for the programs it runs, and stops with exit code 2 when one
-of them is missing.
+command checks only the programs it runs, and stops with exit code 2 when one of
+them is missing or its version option prints no version number.
 
 Install the newest commit of the default branch on GitHub with:
 

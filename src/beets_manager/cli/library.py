@@ -2,20 +2,14 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.lock import Flock
-from music_manager_runtime.processes import ToolSet
 
-from beets_manager.adapter.beets.compatibility import (
-    COMPATIBILITY_TOOLS,
-    BeetsCompatibility,
-    BeetsGuard,
-)
+from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import NO_OVERLAY, BeetsRuntime
 from beets_manager.importing.mime import mime_type_reader
 from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
 from beets_manager.importing.plan import PlanStore
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
-from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -31,8 +25,7 @@ COPYING = "copying the beets library"
 def beets_runtime(
     context: AppContext, overlay: Mapping[str, OverlayValue] = NO_OVERLAY
 ) -> BeetsRuntime:
-    tools = ToolSet[Tool].resolve((), COMPATIBILITY_TOOLS, context.search_path)
-    guard = BeetsGuard(BeetsCompatibility(context.runner, tools), context.warn)
+    guard = BeetsGuard(context.runner, context.search_path, context.warn)
     return BeetsRuntime.start(context.settings.beets, context.redactor, guard, overlay)
 
 

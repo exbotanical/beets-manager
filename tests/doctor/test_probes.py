@@ -4,8 +4,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 from beets import __version__ as beets_version
+from music_manager_runtime.dependencies import inspect_programs
 from music_manager_runtime.lock import Flock
-from music_manager_runtime.processes import ToolSet
+from music_manager_runtime.testing import fake_tools
 
 from beets_manager.checks.analyzers import old_signatures_notice
 from beets_manager.dirs import BeetsManagerDirs
@@ -22,11 +23,12 @@ from beets_manager.doctor.probes import (
     SignaturesProbe,
     Status,
     ToolVersionsProbe,
+    doctor_programs,
     passing_runs,
 )
 from beets_manager.sharing.rules import ArtistRule
 from beets_manager.tools import Tool
-from tests.fakes import TOOL_PATHS, RecordedRunner, Recording
+from tests.fakes import RecordedRunner, Recording
 from tests.settings import isolated_settings
 from tests.sharing.scenario import Scenario
 
@@ -52,6 +54,10 @@ VERSIONS = [
     (("*/flac", "--version"), Recording(stdout=b"flac 1.5.0\n")),
     (("*/file", "--version"), Recording(stdout=b"file-5.46\n")),
     (
+        ("*/beet", "version"),
+        Recording(stdout=f"beets version {beets_version}".encode()),
+    ),
+    (
         ("*/clam*scan", "--version"),
         Recording(stdout=b"ClamAV 1.5.4/28194/Tue Nov 24 22:26:59 2026\n"),
     ),
@@ -66,11 +72,13 @@ def _services(
 ) -> DoctorServices:
     state = tmp_path / "state"
     scenario = Scenario(tmp_path)
+    runner = RecordedRunner([*(recordings or []), *VERSIONS])
+    search_path = fake_tools(tmp_path / "bin", tools)
     return DoctorServices(
         settings=isolated_settings(tmp_path),
         dirs=BeetsManagerDirs(state, state, state, state, state),
-        runner=RecordedRunner(recordings if recordings is not None else VERSIONS),
-        tools=ToolSet({tool: TOOL_PATHS[tool] for tool in tools}),
+        runner=runner,
+        programs=inspect_programs(doctor_programs(), runner, search_path),
         tested=TESTED,
         share=share or scenario.service,
         clock=lambda: NOW,

@@ -7,12 +7,10 @@ from typing import TYPE_CHECKING
 
 from beets.library import Item, Library
 from music_manager_runtime.logs import RedactingFilter
-from music_manager_runtime.processes import ToolSet
 
-from beets_manager.adapter.beets.compatibility import BeetsCompatibility, BeetsGuard
+from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
-from beets_manager.tools import Tool
 from tests.fakes import RecordedRunner
 
 if TYPE_CHECKING:
@@ -26,10 +24,9 @@ if TYPE_CHECKING:
 PLUGINS = Path(__file__).parent / "plugins"
 ARCHIVE_FORMAT = "music_archive/$albumartist/$album%aunique{}/$track $title"
 DEFAULT_FORMAT = "$albumartist/$album%aunique{}/$track $title"
-# Checks the bundled beets alone: PATH has no beet.
-BUNDLED_ONLY = BeetsGuard(
-    BeetsCompatibility(RecordedRunner(()), ToolSet[Tool]()), list[str]().append
-)
+# Checks the bundled beets alone: no program resolves on a search path that names
+# no directory.
+BUNDLED_ONLY = BeetsGuard(RecordedRunner(()), os.devnull, list[str]().append)
 
 
 @dataclass(frozen=True, slots=True)

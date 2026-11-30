@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from music_manager_runtime.errors import MissingToolError
+from music_manager_runtime.errors import DependencyError
 from music_manager_runtime.scan import PathPatterns
 
 from beets_manager.cli.codes import ExitCode
@@ -9,7 +9,6 @@ from beets_manager.cli.commands.audit import AUDIT_CHECKS, audit
 from beets_manager.cli.commands.check import check
 from beets_manager.cli.commands.doctor import doctor
 from beets_manager.cli.engines import run_checks
-from beets_manager.errors import BeetsVersionError
 from beets_manager.tools import Tool
 from tests.cli.harness import Harness
 from tests.fakes import Recording
@@ -49,7 +48,7 @@ def _outcome(
 ) -> ExitCode | type[Exception]:
     try:
         return harness.run(lambda ctx: command(ctx, folder), recordings)
-    except (BeetsVersionError, MissingToolError) as error:
+    except DependencyError as error:
         return type(error)
 
 
@@ -60,12 +59,12 @@ def _outcome(
         (
             {"content"},
             {Tool.FFMPEG, Tool.FFPROBE, Tool.FLAC, Tool.CLAMSCAN},
-            MissingToolError,
+            DependencyError,
         ),
         (AUDIT_CHECKS, {Tool.FFMPEG, Tool.FFPROBE, Tool.FLAC}, ExitCode.OK),
         ({"malware"}, {Tool.CLAMSCAN}, ExitCode.OK),
-        ({"malware"}, {Tool.FILE, Tool.CLAMDSCAN}, MissingToolError),
-        (None, {Tool.FILE}, MissingToolError),
+        ({"malware"}, {Tool.FILE, Tool.CLAMDSCAN}, DependencyError),
+        (None, {Tool.FILE}, DependencyError),
     ],
 )
 def test_checks_require_only_the_programs_they_run(
@@ -84,7 +83,7 @@ def test_checks_require_only_the_programs_they_run(
     ("command", "expected"),
     [
         ("check", ExitCode.OK),
-        ("audit", BeetsVersionError),
+        ("audit", DependencyError),
         ("doctor", ExitCode.FAILURE),
     ],
 )

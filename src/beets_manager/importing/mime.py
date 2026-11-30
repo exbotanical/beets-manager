@@ -1,10 +1,11 @@
 from functools import cache
 from typing import TYPE_CHECKING
 
-from music_manager_runtime.processes import ToolSet, capture
+from music_manager_runtime.dependencies import ensure_programs
+from music_manager_runtime.processes import capture
 
 from beets_manager.errors import ToolError
-from beets_manager.tools import Tool
+from beets_manager.tools import Tool, programs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -18,14 +19,13 @@ def mime_type_reader(
 ) -> Callable[[Path], str]:
     """Return a reader of each file's MIME type, as soulseek_import judged images.
 
-    It runs ``file --mime-type``, which it looks up on the first read.
+    It runs ``file --mime-type``, which it looks up and checks on the first read.
     """
 
     @cache
     def file_tool() -> str:
-        return (
-            ToolSet[Tool].resolve([Tool.FILE], search_path=search_path).path(Tool.FILE)
-        )
+        tools = ensure_programs(programs([Tool.FILE]), runner, search_path)
+        return tools.path(Tool.FILE)
 
     @cache
     def mime_type(path: Path) -> str:

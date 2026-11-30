@@ -1,115 +1,84 @@
-import re
-import tempfile
 from dataclasses import dataclass
-from importlib.metadata import requires
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beets import __version__ as beets_version
-from music_manager_runtime.processes import capture
-from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
+from music_manager_runtime.dependencies import inspect_programs
+from packaging.version import Version
 
-from beets_manager.errors import BeetsVersionError, ToolError
-from beets_manager.tools import Tool
+from beets_manager.errors import BeetsVersionError
+from beets_manager.tools import DISTRIBUTION, Tool, programs, status_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from music_manager_runtime.processes import CommandRunner, ToolSet
+    from music_manager_runtime.dependencies import DependencyReport, ProgramStatus
+    from music_manager_runtime.processes import CommandRunner
     from packaging.specifiers import SpecifierSet
 
-DISTRIBUTION = "beets-manager"
-BEETS = "beets"
-COMPATIBILITY_TOOLS: frozenset[Tool] = frozenset({Tool.BEET})
-VERSION_LINE = re.compile(r"^beets version (?P<version>\S+)$", re.MULTILINE)
-VERSION_LIBRARY = "version.db"
-
-
-def supported_beets() -> SpecifierSet:
-    """Return the beets versions that the installed distribution requires."""
-    for line in requires(DISTRIBUTION) or ():
-        requirement = Requirement(line)
-        if canonicalize_name(requirement.name) == BEETS:
-            return requirement.specifier
-    message = f"{DISTRIBUTION} declares no {BEETS} requirement"
-    raise BeetsVersionError(message)
+ABSENT = "absent"
 
 
 @dataclass(frozen=True, slots=True)
 class BeetsVersions:
+    """The bundled beets, the beet on PATH as inspected, and the versions supported."""
+
     supported: SpecifierSet
     bundled: str
-    # The version of the beet on PATH; None when PATH has none.
-    system: str | None
+    system: ProgramStatus[Tool]
 
-    def unsupported(self) -> list[str]:
-        """Name each installation whose version ``supported`` excludes."""
-        installations = {"bundled": self.bundled, "system": self.system}
-        return [
-            f"the {name} beets {found}"
-            for name, found in installations.items()
-            if found is not None and not self.supported.contains(found)
-        ]
+    @classmethod
+    def of(cls, report: DependencyReport[Tool]) -> BeetsVersions:
+        system = status_of(report, Tool.BEET)
+        return cls(system.program.supported, beets_version, system)
+
+    def bundled_supported(self) -> bool:
+        return self.supported.contains(self.bundled)
 
     def differ(self) -> bool:
-        return self.system is not None and self.system != self.bundled
+        found = self.system.version
+        return found is not None and found != Version(self.bundled)
 
     def describe(self) -> str:
-        system = self.system or "absent"
         return (
-            f"bundled beets {self.bundled}, system beets {system}, "
+            f"bundled beets {self.bundled}, system beets {self._system()}, "
             f"supported {self.supported}"
         )
 
-
-@dataclass(frozen=True, slots=True)
-class BeetsCompatibility:
-    """Reads the versions of the bundled beets and of the beet on PATH."""
-
-    runner: CommandRunner
-    tools: ToolSet[Tool]
-
-    def versions(self) -> BeetsVersions:
-        return BeetsVersions(supported_beets(), beets_version, self._system_version())
-
-    def _system_version(self) -> str | None:
-        if not self.tools.has(Tool.BEET):
-            return None
-        beet = self.tools.path(Tool.BEET)
-        # beet opens its library, and migrates it, before it runs any command, so
-        # this command opens an empty library of its own.
-        with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch:
-            library = Path(scratch) / VERSION_LIBRARY
-            completed = capture(
-                self.runner, [beet, "--library", str(library), "version"]
-            )
-        found = VERSION_LINE.search(completed.stdout.decode(errors="replace"))
-        if completed.returncode != 0 or found is None:
-            message = f"{beet} version printed no beets version"
-            raise ToolError(message)
-        return found["version"]
+    def _system(self) -> str:
+        if self.system.version is not None:
+            return str(self.system.version)
+        if self.system.path is None:
+            return ABSENT
+        return self.system.problem or ABSENT
 
 
 @dataclass(frozen=True, slots=True)
 class BeetsGuard:
-    """Refuses to open a library while either beets is outside the supported range."""
+    """Refuses to open a library while either beets is outside the supported range.
 
-    compatibility: BeetsCompatibility
+    The system beet is the one ``search_path`` resolves.
+    """
+
+    runner: CommandRunner
+    search_path: str | None
     warn: Callable[[str], None]
 
     def ensure(self) -> None:
-        versions = self.compatibility.versions()
-        if unsupported := versions.unsupported():
+        report = inspect_programs(
+            programs((), [Tool.BEET]), self.runner, self.search_path
+        )
+        _ = report.ensure()
+        versions = BeetsVersions.of(report)
+        if not versions.bundled_supported():
             message = (
                 f"outside the beets versions {DISTRIBUTION} supports "
-                f"({versions.supported}): {', '.join(unsupported)}; "
+                f"({versions.supported}): the bundled beets {versions.bundled}; "
                 "the library stays closed"
             )
             raise BeetsVersionError(message)
         if versions.differ():
             notice = (
-                f"the system beets {versions.system} differs from the bundled "
+                f"the system beets {versions.system.version} differs from the bundled "
                 f"beets {versions.bundled}"
             )
             self.warn(notice)

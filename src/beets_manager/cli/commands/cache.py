@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import App, Parameter
 from music_manager_runtime.actions import ActionRunner
-from music_manager_runtime.processes import ToolSet
+from music_manager_runtime.dependencies import ensure_programs
 
 from beets_manager.cache.maintenance import (
     ClearRows,
@@ -19,7 +19,7 @@ from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.library import live_library, mutating
-from beets_manager.tools import Tool
+from beets_manager.tools import programs
 
 if TYPE_CHECKING:
     from music_manager_runtime.actions import Action
@@ -84,7 +84,9 @@ def clear(*, dry_run: DryRun = False, ctx: Context) -> ExitCode:
 def _versions(context: AppContext) -> AnalyzerVersions:
     measurements = CheckSuite.from_settings(context.settings.check).measurements()
     kinds = analyzer_types(measurements)
-    tools = ToolSet[Tool].resolve((), version_tools(kinds), context.search_path)
+    tools = ensure_programs(
+        programs((), version_tools(kinds)), context.runner, context.search_path
+    )
     analyzers = AnalyzerContext(
         context.runner, tools, context.settings.check, context.warn
     )
