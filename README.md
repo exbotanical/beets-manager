@@ -12,15 +12,16 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), and `ffmpeg`, `ffprobe`, `flac`
 command checks only for the programs it runs, and stops with exit code 2 when one
 of them is missing.
 
-On a checkout of this repository, install or update with:
+Install the newest commit of the default branch on GitHub with:
 
 ```bash
-scripts/install.bash
+uv tool install --python 3.14 git+https://github.com/exbotanical/beets-manager
 ```
 
-The script installs `beets-manager` into `~/.local/bin` from a uv tool environment,
-at the versions that `uv.lock` pins. Run it again after each update of the
-checkout.
+The command installs `beets-manager` into `~/.local/bin` from a uv tool environment,
+with the newest dependency versions that `pyproject.toml` allows. To update, run the
+same command with `--reinstall`, which fetches the newest commit. When
+`~/.local/bin` is not on `PATH`, `uv tool update-shell` adds it.
 
 ## beets versions
 
@@ -36,10 +37,12 @@ prints both versions and the range.
 When the system beets is updated to a version outside the range:
 
 1. Widen the beets range in `pyproject.toml` to include the new version, and run
-   `uv lock --upgrade-package beets` so that the bundled beets has that version.
+   `uv lock --upgrade-package beets` so that the tests run against that version.
 2. Run `scripts/check.bash` and `uv run pytest -m integration`.
 3. Record the passing run in `src/beets_manager/doctor/tested.toml`, as the
-   Development section describes, and run `scripts/install.bash`.
+   Development section describes.
+4. After the change reaches GitHub, update the installation as the Install and
+   update section describes.
 
 ## Configuration
 
