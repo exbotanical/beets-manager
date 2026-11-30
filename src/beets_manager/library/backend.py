@@ -1,0 +1,152 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
+
+from pydantic import Field
+
+from beets_manager.config.model import FrozenModel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from beets_manager.library.records import AlbumRecord, ItemRecord
+    from beets_manager.library.selectors import QueryWords, Selector
+
+type FieldValue = str | int | tuple[str, ...]
+
+
+class LibraryBackend(Protocol):
+    """The library operations that every service uses; no operation deletes a file."""
+
+    @property
+    def directory(self) -> Path: ...
+
+    def albums(self, selector: Selector | None = None) -> list[AlbumRecord]: ...
+
+    def album(self, album_id: int) -> AlbumRecord | None: ...
+
+    def album_items(self, album_id: int) -> list[ItemRecord]: ...
+
+    def items_under(self, path: Path) -> list[ItemRecord]: ...
+
+    def set_fields(self, album_id: int, fields: Mapping[str, FieldValue]) -> None: ...
+
+    def remove_album(self, album_id: int) -> None: ...
+
+    def move_album(self, album_id: int) -> AlbumRecord: ...
+
+    def parse_query(self, text: str) -> QueryWords: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    release_id: str
+    artist: str
+    album: str
+    year: int | None
+    source: str
+    tracks: int
+    similarity: float
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseTrack:
+    disc: int
+    number: int
+    title: str
+    matched: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MatchReport:
+    candidates: tuple[Candidate, ...]
+    tracks: tuple[ReleaseTrack, ...]
+    unmatched_files: int
+    tag_genres: tuple[str, ...]
+    # Library albums of the same release, and albums an import would skip as duplicates.
+    existing: tuple[AlbumRecord, ...]
+    duplicates: tuple[AlbumRecord, ...]
+    duplicate_key: tuple[str, ...]
+    minimum_similarity: float
+
+    @property
+    def best(self) -> Candidate:
+        return self.candidates[0]
+
+
+@dataclass(frozen=True, slots=True)
+class NoMatch:
+    reason: str
+
+
+type MatchOutcome = MatchReport | NoMatch
+
+
+class PlannedFile(FrozenModel):
+    source: Path
+    destination: Path
+
+
+class Matcher(Protocol):
+    def match(self, files: Sequence[Path], release_id: str | None) -> MatchOutcome: ...
+
+    def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
+        """Return the library paths the files of the last match would get.
+
+        ``replacing`` names a library album that the import removes first.
+        """
+        ...
+
+
+class AlbumAdded(FrozenModel):
+    kind: Literal["album_added"] = "album_added"
+    album_id: int
+    item_ids: tuple[int, ...]
+    planned_destinations: tuple[Path, ...]
+    created_dirs: tuple[Path, ...]
+
+
+class ItemCopied(FrozenModel):
+    kind: Literal["item_copied"] = "item_copied"
+    item_id: int
+    destination: Path
+
+
+class ItemWritten(FrozenModel):
+    kind: Literal["item_written"] = "item_written"
+    item_id: int
+
+
+class ArtSet(FrozenModel):
+    kind: Literal["art_set"] = "art_set"
+    path: Path
+
+
+class AlbumImported(FrozenModel):
+    kind: Literal["album_imported"] = "album_imported"
+    album_id: int
+
+
+type ImportEvent = Annotated[
+    AlbumAdded | ItemCopied | ItemWritten | ArtSet | AlbumImported,
+    Field(discriminator="kind"),
+]
+
+
+@dataclass(frozen=True, slots=True)
+class ImportRequest:
+    folder: Path
+    release_id: str
+    fields: Mapping[str, FieldValue]
+    replacing: int | None
+
+
+class AlbumImporter(Protocol):
+    def import_album(
+        self, request: ImportRequest, observe: Callable[[ImportEvent], None]
+    ) -> None:
+        """Import one album and pass each event to ``observe`` as it happens.
+
+        ``observe`` receives ``AlbumAdded`` before the backend commits the rows.
+        """
+        ...

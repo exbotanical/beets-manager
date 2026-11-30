@@ -1,10 +1,15 @@
+import json
 import os
+import sqlite3
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
 
 from beets_manager.cli.main import main
 from beets_manager.runtime.errors import ExitCode
+from beets_manager.runtime.logs import REDACTED
+from beets_manager.runtime.processes import ChildRegistry, SubprocessRunner, capture
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -105,3 +110,84 @@ def test_no_config_value_reaches_the_log(environment: Path) -> None:
         True,
         False,
     )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["share", "add", "-x"],
+        ["share", "sync", "--skip"],
+        ["share", "add"],
+        ["share", "add", "--artist", "A", "--query", "q"],
+        ["share", "add", "--path", "/a", "--album", "B"],
+        ["share", "remove", "--artist", ""],
+        ["share", "bogus"],
+    ],
+)
+def test_share_usage_errors_exit_2(environment: Path, arguments: list[str]) -> None:
+    config = str(_config(environment))
+    assert _exit_code(["--config", config, *arguments]) == ExitCode.USAGE
+
+
+def test_beets_secrets_never_reach_the_log(
+    environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A subprocess, so that beets loads the discogs plugin and marks its token secret.
+    monkeypatch.setenv("HOME", str(environment))
+    monkeypatch.setenv("XDG_DATA_HOME", str(environment / "xdg_data_home"))
+    beets = environment / "beets"
+    music = environment / f"music-{SENTINEL}"
+    beets.mkdir()
+    music.mkdir()
+    library = beets / "library.db"
+    sqlite3.connect(library).close()
+    beets_config = {
+        "library": str(library),
+        "directory": str(music),
+        "plugins": ["discogs"],
+        "discogs": {"user_token": SENTINEL},
+    }
+    _ = (beets / "config.yaml").write_text(json.dumps(beets_config))
+    rules = environment / "xdg_data_home/beets-manager/share.toml"
+    rules.parent.mkdir(parents=True)
+    _ = rules.write_text('[[rule]]\nkind = "artist"\nartist = "A"\n')
+    config = _config(
+        environment,
+        'logging.level = "DEBUG"',
+        f'beets.config_dir = "{beets}"',
+        f'paths.share = "{environment / "share"}"',
+    )
+    argv = [sys.executable, "-m", "beets_manager", "--config", str(config)]
+    completed = capture(
+        SubprocessRunner(ChildRegistry()), [*argv, "-v", "share", "list"]
+    )
+    text = (
+        environment / "xdg_state_home/beets-manager/log/beets-manager.log"
+    ).read_text()
+    assert (completed.returncode, SENTINEL in text, REDACTED in text) == (
+        0,
+        False,
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["import", "--id", "x", "one", "two"],
+        ["import", "-x", "one"],
+        ["import", "--id"],
+        ["import"],
+        ["import", "absent"],
+        ["import", "one/01.mp3"],
+    ],
+)
+def test_import_usage_errors_exit_2(
+    environment: Path, monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    for name in ("one", "two"):
+        (environment / name).mkdir()
+    _ = (environment / "one/01.mp3").write_text("ok\n")
+    config = str(_config(environment))
+    monkeypatch.chdir(environment)
+    assert _exit_code(["--config", config, *arguments]) == ExitCode.USAGE

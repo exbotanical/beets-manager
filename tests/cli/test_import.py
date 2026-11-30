@@ -1,0 +1,120 @@
+import re
+from typing import TYPE_CHECKING
+
+from beets_manager.cli.commands.importing import propose
+from beets_manager.importing.plan import PlanStore
+from beets_manager.runtime.errors import ExitCode
+from tests.audio import write_flac
+from tests.cli.harness import Harness
+from tests.fakes import Recording
+from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tests.beets_env import BeetsEnv
+
+PROBE = b'{"streams": [{"codec_name": "mp3", "sample_rate": "44100"}]}'
+RELEASE = FakeRelease(
+    album_id="rel-drumming",
+    artist="Steve Reich",
+    album="Drumming",
+    year=1974,
+    tracks=[
+        FakeTrack(title="Part I", medium_index=1),
+        FakeTrack(title="Part II", medium_index=2),
+    ],
+)
+
+
+def _album(folder: Path) -> list[tuple[tuple[str, ...], Recording]]:
+    recordings: list[tuple[tuple[str, ...], Recording]] = [
+        (("*/clamdscan", "--ping"), Recording()),
+        (("*/clamdscan", "--file-list=*"), Recording()),
+        (("*/file", "*.jpg"), Recording(stdout=b"JPEG image data\n")),
+    ]
+    for number, title in enumerate(("Part I", "Part II"), start=1):
+        path = folder / f"0{number}.flac"
+        tags = {
+            "TITLE": title,
+            "TRACKNUMBER": str(number),
+            "ARTIST": "Steve Reich",
+            "ALBUM": "Drumming",
+            "DATE": "1974",
+        }
+        write_flac(path, tags)
+        recordings += [
+            (("*/file", str(path)), Recording(stdout=b"FLAC audio bitstream data\n")),
+            (("*/ffprobe", str(path)), Recording(stdout=PROBE)),
+            (("*/ffmpeg", str(path), "null"), Recording()),
+            (("*/flac", "-t", str(path)), Recording()),
+        ]
+    _ = (folder / "cover.jpg").write_text("jpeg\n")
+    return recordings
+
+
+def test_propose_prints_the_plan_and_saves_it(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
+    folder = tmp_path / "downloads/drumming"
+    recordings = _album(folder)
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    code = harness.run(lambda ctx: propose([folder], ctx=ctx), recordings)
+    notices = [re.sub(r"\d+ bytes", "B bytes", line) for line in harness.notice_lines()]
+    assert (
+        code,
+        harness.output_lines(),
+        notices,
+        PlanStore(harness.dirs.plans).load(folder).release_id,
+    ) == (
+        ExitCode.OK,
+        [
+            str(folder),
+            (
+                "  match     100.0%  Steve Reich - Drumming (1974), 2 tracks,"
+                " FakeSource rel-drumming"
+            ),
+            "  folder    music_archive/Steve Reich/Drumming",
+            "  file      01.flac -> 01 Part I.flac",
+            "  file      02.flac -> 02 Part II.flac",
+            "  missing   none",
+            "  category  ? (from 0 albums by Steve Reich)",
+            "  genres    ? (from albums by Steve Reich)",
+            "  result    pass",
+        ],
+        [
+            "beets-manager: proposing 1 folder (3 files, B bytes)",
+            "beets-manager: checking 3 files (B bytes) with 2 workers",
+            (
+                "beets-manager: checked 3 files in T s; 0 failures, 0 warnings;"
+                " cache 0 hits, 12 misses"
+            ),
+            (
+                "beets-manager: every folder of 1 passed;"
+                " import them with beets-manager import --apply"
+            ),
+        ],
+        "rel-drumming",
+    )
+
+
+def test_failed_folders_are_listed_and_exit_1(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog())
+    folder = tmp_path / "downloads/drumming"
+    recordings = _album(folder)
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    code = harness.run(lambda ctx: propose([folder], ctx=ctx), recordings)
+    assert (code, harness.output_lines(), harness.notice_lines()[-2:]) == (
+        ExitCode.FAILURE,
+        [str(folder), "  result    FAIL: no candidates"],
+        [
+            (
+                "beets-manager: 1 of 1 folder failed; fix or remove them,"
+                " then run beets-manager import again:"
+            ),
+            f"  {folder}",
+        ],
+    )

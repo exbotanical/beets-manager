@@ -57,6 +57,7 @@ def launch(
     command, bound, ignored = app.parse_args(tokens, exit_on_error=False)
     children = ChildRegistry()
     notices = Console(stderr=True, soft_wrap=True)
+    redactor = RedactingFilter()
     context = AppContext(
         settings=settings,
         dirs=dirs,
@@ -66,11 +67,12 @@ def launch(
         verbose=verbose,
         quiet=quiet,
         notices=notices,
+        redactor=redactor,
     )
     register_stack_dump()
     with (
         context.shutdown.installed(),
-        LoggingSession(settings.logging, dirs.log_file, RedactingFilter()),
+        LoggingSession(settings.logging, dirs.log_file, redactor),
         context,
     ):
         injected = {CONTEXT_PARAMETER: context} if CONTEXT_PARAMETER in ignored else {}

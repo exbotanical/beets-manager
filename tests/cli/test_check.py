@@ -1,24 +1,15 @@
 import re
-from functools import partial
-from io import StringIO
 from typing import TYPE_CHECKING
 
 import pytest
-from rich.console import Console
 
 from beets_manager.cli.commands.check import check
-from beets_manager.cli.context import AppContext, write_notice
-from beets_manager.config.loader import load_settings
-from beets_manager.runtime.dirs import AppDirs
 from beets_manager.runtime.errors import ExitCode
-from beets_manager.runtime.processes import ChildRegistry, Tool
-from beets_manager.runtime.signals import ShutdownController
-from tests.fakes import RecordedRunner, Recording, version_recordings
+from tests.cli.harness import Harness
+from tests.fakes import Recording
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from beets_manager.config.model import Settings
 
 type Recordings = list[tuple[tuple[str, ...], Recording]]
 
@@ -61,45 +52,9 @@ def _write(folder: Path, **files: str) -> None:
         _ = (folder / name.replace("_", ".")).write_text(content)
 
 
-class Run:
-    def __init__(self, tmp_path: Path, *config: str) -> None:
-        self.output: StringIO = StringIO()
-        self.notices: StringIO = StringIO()
-        state = tmp_path / "state"
-        config_file = tmp_path / "config.toml"
-        lines = [
-            f'paths.legacy_check_cache = "{tmp_path / "check.tsv"}"',
-            "resources.workers = 2",
-            *config,
-        ]
-        _ = config_file.write_text("\n".join(lines))
-        self._settings: Settings = load_settings(config_file)
-        self._dirs: AppDirs = AppDirs(state, state, state, state, state)
-        self._bin: Path = tmp_path / "bin"
-        self._bin.mkdir()
-        for tool in Tool:
-            (self._bin / tool).touch(mode=0o755)
-
+class Run(Harness):
     def __call__(self, recordings: Recordings, paths: list[Path]) -> ExitCode:
-        notices = Console(file=self.notices, soft_wrap=True)
-        children = ChildRegistry()
-        context = AppContext(
-            settings=self._settings,
-            dirs=self._dirs,
-            runner=RecordedRunner([*version_recordings(), *recordings]),
-            children=children,
-            shutdown=ShutdownController(partial(write_notice, notices)),
-            search_path=str(self._bin),
-            output=Console(file=self.output, soft_wrap=True),
-            notices=notices,
-        )
-        with context:
-            return check(paths, ctx=context)
-
-    def notice_lines(self) -> list[str]:
-        return re.sub(
-            r" in \d+\.\d s;", " in T s;", self.notices.getvalue()
-        ).splitlines()
+        return self.run(lambda context: check(paths, ctx=context), recordings)
 
 
 def test_sorted_output_and_exit(tmp_path: Path) -> None:

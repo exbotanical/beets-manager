@@ -7,6 +7,7 @@ from rich.console import Console
 
 from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
+from beets_manager.runtime.logs import RedactingFilter
 from beets_manager.runtime.progress import (
     PREFIX,
     HeartbeatProgress,
@@ -40,6 +41,7 @@ class AppContext:
     verbose: bool = False
     quiet: bool = False
     search_path: str | None = None
+    redactor: RedactingFilter = field(default_factory=RedactingFilter)
     output: Console = field(default_factory=lambda: Console(soft_wrap=True))
     notices: Console = field(
         default_factory=lambda: Console(stderr=True, soft_wrap=True)
@@ -62,6 +64,9 @@ class AppContext:
 
     def notify(self, message: str) -> None:
         write_notice(self.notices, message)
+
+    def notify_detail(self, line: str) -> None:
+        self.notices.out(line, highlight=False)
 
     @cached_property
     def cache(self) -> MeasurementCache:

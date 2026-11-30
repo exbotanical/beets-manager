@@ -39,3 +39,19 @@ class AppDirs:
     @property
     def log_file(self) -> Path:
         return self.log / f"{APP_NAME}.log"
+
+    @property
+    def lock_file(self) -> Path:
+        return self.state / "mutate.lock"
+
+    @property
+    def plans(self) -> Path:
+        return self.state / "plans"
+
+    @property
+    def journals(self) -> Path:
+        return self.state / "journal"
+
+    @property
+    def share_rules(self) -> Path:
+        return self.data / "share.toml"

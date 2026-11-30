@@ -15,6 +15,13 @@ if TYPE_CHECKING:
 Digest = NewType("Digest", bytes)
 
 
+def file_extension(path: Path) -> str:
+    # As in soulseek_check: the text after the last dot of a name that contains
+    # one, so that ".hidden" has the extension "hidden".
+    name = path.name
+    return name.rpartition(".")[2].lower() if "." in name else ""
+
+
 def sha256_file(path: Path) -> Digest:
     with path.open("rb") as handle:
         return Digest(hashlib.file_digest(handle, "sha256").digest())
@@ -44,6 +51,11 @@ def atomic_write(path: Path, data: bytes) -> None:
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+    fsync_directory(path)
+
+
+def fsync_directory(path: Path) -> None:
+    """Make the entry of ``path`` in its directory durable."""
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(directory)

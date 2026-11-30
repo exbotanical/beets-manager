@@ -14,6 +14,7 @@ DEFAULT_DRAIN_NOTICE = "finishing the work in progress; press Ctrl+C again to ab
 ABORT_NOTICE = "aborting"
 WAIT_NOTICE = "aborting; wait"
 SIGNALS_TO_ABORT = 2
+STOPPED_MESSAGE = "stopped by a signal"
 
 
 class ShutdownController:
@@ -62,11 +63,12 @@ class ShutdownController:
         return len(self._received) >= SIGNALS_TO_ABORT
 
     def checkpoint(self) -> None:
-        if not self.aborting:
-            return
-        if self._received[0] == signal.SIGTERM:
-            raise TerminatedError
-        raise AbortedError
+        if self.aborting:
+            self._stop()
+
+    def stop_if_draining(self) -> None:
+        if self.draining:
+            self._stop()
 
     def exit_code(self) -> ExitCode | None:
         if not self._received:
@@ -77,6 +79,11 @@ class ShutdownController:
 
     def _handle(self, signum: int, _frame: FrameType | None) -> None:
         self.receive(signal.Signals(signum))
+
+    def _stop(self) -> None:
+        if self._received[0] == signal.SIGTERM:
+            raise TerminatedError(STOPPED_MESSAGE)
+        raise AbortedError(STOPPED_MESSAGE)
 
 
 def register_stack_dump() -> None:

@@ -10,6 +10,7 @@ from rich.progress import (
     Progress,
     TaskID,
     TextColumn,
+    TimeElapsedColumn,
     TimeRemainingColumn,
     TransferSpeedColumn,
 )
@@ -24,7 +25,9 @@ PREFIX = "beets-manager"
 
 
 class ProgressSink(Protocol):
-    def begin(self, phase: str, files: int, total_bytes: int) -> None: ...
+    def begin(
+        self, phase: str, files: int, total_bytes: int, unit: str = "files"
+    ) -> None: ...
 
     def started(self, path: Path) -> None: ...
 
@@ -36,6 +39,7 @@ class ProgressSink(Protocol):
 @dataclass(frozen=True, slots=True)
 class ProgressSnapshot:
     phase: str
+    unit: str
     files_done: int
     files_total: int
     bytes_done: int
@@ -51,15 +55,19 @@ class ProgressState:
         self._clock: Callable[[], float] = clock
         self._lock: threading.Lock = threading.Lock()
         self._phase: str = ""
+        self._unit: str = "files"
         self._files_total: int = 0
         self._bytes_total: int = 0
         self._files_done: int = 0
         self._bytes_done: int = 0
         self._in_flight: dict[Path, float] = {}
 
-    def begin(self, phase: str, files: int, total_bytes: int) -> None:
+    def begin(
+        self, phase: str, files: int, total_bytes: int, unit: str = "files"
+    ) -> None:
         with self._lock:
             self._phase = phase
+            self._unit = unit
             self._files_total = files
             self._bytes_total = total_bytes
             self._files_done = 0
@@ -87,6 +95,7 @@ class ProgressState:
             )
             return ProgressSnapshot(
                 phase=self._phase,
+                unit=self._unit,
                 files_done=self._files_done,
                 files_total=self._files_total,
                 bytes_done=self._bytes_done,
@@ -99,7 +108,8 @@ class ProgressState:
 def render_heartbeat(snapshot: ProgressSnapshot) -> str:
     line = (
         f"{PREFIX}: {snapshot.phase} {snapshot.files_done} of {snapshot.files_total}"
-        f" files, {decimal(snapshot.bytes_done)} of {decimal(snapshot.bytes_total)}"
+        f" {snapshot.unit}, {decimal(snapshot.bytes_done)} of"
+        f" {decimal(snapshot.bytes_total)}"
     )
     if snapshot.oldest is None:
         return line
@@ -125,8 +135,10 @@ class HeartbeatProgress:
         self._stop: threading.Event = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def begin(self, phase: str, files: int, total_bytes: int) -> None:
-        self._state.begin(phase, files, total_bytes)
+    def begin(
+        self, phase: str, files: int, total_bytes: int, unit: str = "files"
+    ) -> None:
+        self._state.begin(phase, files, total_bytes, unit)
         self._stop.clear()
         self._thread = threading.Thread(
             target=self._beat, name="heartbeat", daemon=True
@@ -156,7 +168,7 @@ class HeartbeatProgress:
 
 
 class RichProgress:
-    """Shows bytes and files done, rate, ETA, and each worker's current file."""
+    """Shows bytes and files done, rate, elapsed time, ETA, and each worker's file."""
 
     def __init__(self, console: Console, *, verbose: bool) -> None:
         self._verbose: bool = verbose
@@ -166,6 +178,7 @@ class RichProgress:
             TextColumn("{task.fields[files]}"),
             DownloadColumn(),
             TransferSpeedColumn(),
+            TimeElapsedColumn(),
             TimeRemainingColumn(),
             console=console,
             transient=True,
@@ -175,10 +188,14 @@ class RichProgress:
         self._workers: dict[int, TaskID] = {}
         self._files_total: int = 0
         self._files_done: int = 0
+        self._unit: str = "files"
 
-    def begin(self, phase: str, files: int, total_bytes: int) -> None:
+    def begin(
+        self, phase: str, files: int, total_bytes: int, unit: str = "files"
+    ) -> None:
         self._files_total = files
         self._files_done = 0
+        self._unit = unit
         self._workers.clear()
         self._overall = self._progress.add_task(
             phase, total=total_bytes, files=self._files_label()
@@ -210,4 +227,4 @@ class RichProgress:
         self._overall = None
 
     def _files_label(self) -> str:
-        return f"{self._files_done}/{self._files_total} files"
+        return f"{self._files_done}/{self._files_total} {self._unit}"

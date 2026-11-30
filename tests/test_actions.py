@@ -20,17 +20,19 @@ class AppendAction:
 
 
 @pytest.mark.parametrize(
-    ("dry_run", "expected"),
+    ("dry_run", "echo", "expected"),
     [
-        (True, (NOTHING, ["append a", "append b"], 2)),
-        (False, (["a", "b"], NOTHING, 2)),
+        (True, False, (NOTHING, ["append a", "append b"], 2)),
+        (True, True, (NOTHING, ["append a", "append b"], 2)),
+        (False, False, (["a", "b"], NOTHING, 2)),
+        (False, True, (["a", "b"], ["append a", "append b"], 2)),
     ],
 )
 def test_runner_performs_or_describes(
-    *, dry_run: bool, expected: tuple[list[str], list[str], int]
+    *, dry_run: bool, echo: bool, expected: tuple[list[str], list[str], int]
 ) -> None:
     performed: list[str] = []
     emitted: list[str] = []
-    runner = ActionRunner(dry_run=dry_run, emit=emitted.append)
+    runner = ActionRunner(dry_run=dry_run, emit=emitted.append, echo=echo)
     count = runner.run([AppendAction(performed, "a"), AppendAction(performed, "b")])
     assert (performed, emitted, count) == expected

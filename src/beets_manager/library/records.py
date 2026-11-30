@@ -1,0 +1,28 @@
+from pathlib import Path
+
+from beets_manager.config.model import FrozenModel
+
+
+class ItemRecord(FrozenModel):
+    id: int
+    album_id: int | None
+    path: Path
+    title: str
+    disc: int
+    track: int
+
+
+class AlbumRecord(FrozenModel):
+    id: int
+    albumartist: str
+    album: str
+    year: int
+    mb_albumid: str
+    # The folder of the album's first item; None for an album without items.
+    path: Path | None
+    artpath: Path | None
+    genres: tuple[str, ...]
+    category: str
+    archive: bool
+    missing: int
+    missing_note: str

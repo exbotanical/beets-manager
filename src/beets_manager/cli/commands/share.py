@@ -1,0 +1,225 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated
+
+from cyclopts import App, Parameter
+from pydantic import ValidationError
+
+from beets_manager.actions import ActionRunner
+from beets_manager.cli import render
+from beets_manager.cli.context import AppContext
+from beets_manager.cli.engines import album_checker
+from beets_manager.cli.library import live_library, mutating
+from beets_manager.runtime.errors import ExitCode, UsageError
+from beets_manager.runtime.fs import PathPatterns
+from beets_manager.sharing.links import LinkTree
+from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
+from beets_manager.sharing.service import ShareService, ShareSettings
+from beets_manager.sharing.store import RuleStore
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from beets_manager.sharing.rules import ShareRule
+
+app = App(name="share", help="Share the albums that rules select, as symlinks.")
+
+type Context = Annotated[AppContext, Parameter(parse=False)]
+SPECIFIER_USAGE = "give --artist, --album with an optional --artist, --path, or --query"
+CHECK_FAILURE = (
+    "the files above failed the checks, so nothing changed; fix them,"
+    " or rerun with --skip GLOB to share them as they are"
+)
+
+
+@Parameter(name="*")
+@dataclass(frozen=True, kw_only=True)
+class RuleOptions:
+    """The one rule that the options specify.
+
+    Parameters
+    ----------
+    artist
+        Albums whose album artist is ARTIST; with --album, that album of ARTIST.
+    album
+        Albums titled ALBUM.
+    path
+        The albums with files under PATH.
+    query
+        Albums that the beets query QUERY selects, such as 'albumartist:Godz year:1968'.
+    exclude
+        Remove the albums the rule selects from the share, whatever other rules select.
+
+    """
+
+    artist: str | None = None
+    album: str | None = None
+    path: Path | None = None
+    query: str | None = None
+    exclude: Annotated[bool, Parameter(negative=())] = False
+
+    def rule(self) -> ShareRule:
+        try:
+            match (self.artist, self.album, self.path, self.query):
+                case (str() as artist, None, None, None):
+                    return ArtistRule(artist=artist, exclude=self.exclude)
+                case (artist, str() as album, None, None):
+                    return AlbumRule(album=album, artist=artist, exclude=self.exclude)
+                case (None, None, Path() as path, None):
+                    return PathRule(path=path.absolute(), exclude=self.exclude)
+                case (None, None, None, str() as query):
+                    return QueryRule(query=query, exclude=self.exclude)
+                case _:
+                    raise UsageError(SPECIFIER_USAGE)
+        except ValidationError:
+            raise UsageError(SPECIFIER_USAGE) from None
+
+
+@Parameter(name="*")
+@dataclass(frozen=True, kw_only=True)
+class SyncOptions:
+    """How the share changes.
+
+    Parameters
+    ----------
+    dry_run
+        Print the changes and change nothing; run no checks.
+    skip
+        Do not check files whose absolute path matches this glob; repeatable.
+
+    """
+
+    dry_run: Annotated[bool, Parameter(negative=())] = False
+    skip: Annotated[tuple[str, ...], Parameter(name=["--skip", "-s"], negative=())] = ()
+
+
+NO_RULE = RuleOptions()
+DEFAULT_SYNC = SyncOptions()
+
+
+@app.command(name="add")
+def add(
+    *,
+    rule: RuleOptions = NO_RULE,
+    options: SyncOptions = DEFAULT_SYNC,
+    sync: Annotated[bool, Parameter(negative="--no-sync")] = True,
+    ctx: Context,
+) -> ExitCode:
+    """Add a rule, print the albums it selects, and sync the share.
+
+    Parameters
+    ----------
+    rule
+        The rule.
+    options
+        How the share changes.
+    sync
+        Sync the share after adding the rule.
+    ctx
+        The services of this invocation.
+
+    """
+    specified = rule.rule()
+    service = _service(ctx, dry_run=options.dry_run)
+    with mutating(ctx, service.library, dry_run=options.dry_run):
+        selection, rules = service.add(specified)
+        for line in render.share_selection(selection):
+            ctx.emit(line)
+        return _sync(ctx, service, rules, options) if sync else ExitCode.OK
+
+
+@app.command(name="remove")
+def remove(
+    *,
+    rule: RuleOptions = NO_RULE,
+    options: SyncOptions = DEFAULT_SYNC,
+    sync: Annotated[bool, Parameter(negative="--no-sync")] = True,
+    ctx: Context,
+) -> ExitCode:
+    """Remove each rule equal to the one the options give, and sync the share.
+
+    Parameters
+    ----------
+    rule
+        The rule.
+    options
+        How the share changes.
+    sync
+        Sync the share after removing the rule.
+    ctx
+        The services of this invocation.
+
+    """
+    specified = rule.rule()
+    service = _service(ctx, dry_run=options.dry_run)
+    with mutating(ctx, service.library, dry_run=options.dry_run):
+        rules = service.remove(specified)
+        ctx.notify(render.share_removed(specified))
+        return _sync(ctx, service, rules, options) if sync else ExitCode.OK
+
+
+@app.command(name="list")
+def list_rules(*, ctx: Context) -> ExitCode:
+    """Print each rule and the albums it selects.
+
+    Parameters
+    ----------
+    ctx
+        The services of this invocation.
+
+    """
+    service = _service(ctx, dry_run=True)
+    rules = service.rules()
+    ctx.notify(render.share_rules_start(rules, service.store.path))
+    selections = service.select(rules)
+    for selection in selections:
+        for line in render.share_selection(selection):
+            ctx.emit(line)
+    ctx.notify(render.share_rules_summary(selections))
+    return ExitCode.OK
+
+
+@app.command(name="sync")
+def sync_share(*, options: SyncOptions = DEFAULT_SYNC, ctx: Context) -> ExitCode:
+    """Check the albums not yet shared, then make the share equal the rules' albums.
+
+    Parameters
+    ----------
+    options
+        How the share changes.
+    ctx
+        The services of this invocation.
+
+    """
+    service = _service(ctx, dry_run=options.dry_run)
+    with mutating(ctx, service.library, dry_run=options.dry_run):
+        return _sync(ctx, service, service.rules(), options)
+
+
+def _service(context: AppContext, *, dry_run: bool) -> ShareService:
+    return ShareService(
+        library=live_library(context),
+        store=RuleStore(context.dirs.share_rules),
+        links=LinkTree(context.settings.paths.share),
+        checker=album_checker(context),
+        runner=ActionRunner(dry_run=dry_run, emit=context.emit, echo=True),
+        settings=ShareSettings(context.settings.paths.archive_subfolder, dry_run),
+    )
+
+
+def _sync(
+    context: AppContext,
+    service: ShareService,
+    rules: Sequence[ShareRule],
+    options: SyncOptions,
+) -> ExitCode:
+    plan = service.plan(rules)
+    context.notify(render.share_start(plan))
+    for rule in plan.stopped:
+        context.notify(render.share_stopped(rule))
+    report = service.apply(plan, PathPatterns(options.skip))
+    if report.blocked:
+        context.notify(CHECK_FAILURE)
+        return ExitCode.FAILURE
+    context.notify(render.share_summary(report))
+    return ExitCode.OK

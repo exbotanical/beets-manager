@@ -93,7 +93,7 @@ typeCheckingMode = "all"
 pythonVersion = "3.14"
 include = ["src", "tests", "scripts"]
 executionEnvironments = [
-  { root = "src/beets_manager/adapter", reportAny = "none" },
+  { root = "src/beets_manager/adapter/beets", reportAny = "none" },
 ]
 
 [tool.pytest]

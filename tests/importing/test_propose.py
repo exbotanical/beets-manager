@@ -1,0 +1,352 @@
+import signal
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+from beets_manager.checks.analyzers import FileSubject
+from beets_manager.checks.checks import Finding
+from beets_manager.checks.engine import CheckReport
+from beets_manager.config.loader import load_settings
+from beets_manager.importing.plan import PlanStore, Replacement
+from beets_manager.importing.propose import ProposeService, resolve_folders
+from beets_manager.library.backend import (
+    Candidate,
+    MatchReport,
+    NoMatch,
+    PlannedFile,
+    ReleaseTrack,
+)
+from beets_manager.library.records import ItemRecord
+from beets_manager.runtime.errors import UsageError
+from beets_manager.runtime.fs import FolderScanner, PathPatterns, sha256_file
+from beets_manager.runtime.metrics import MetricsRecorder
+from beets_manager.runtime.progress import ProgressState
+from beets_manager.runtime.signals import ShutdownController
+from tests.fakes import FakeLibrary, album_record
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from beets_manager.library.backend import MatchOutcome
+    from beets_manager.runtime.fs import ScannedFile
+
+NO_SKIP = PathPatterns(())
+AUDIO = load_settings(None).check.audio_extensions
+TWO_TRACKS = (
+    ReleaseTrack(disc=1, number=1, title="One", matched=True),
+    ReleaseTrack(disc=1, number=2, title="Two", matched=True),
+)
+
+
+def _report(name: str, artist: str = "A") -> MatchReport:
+    return MatchReport(
+        candidates=(
+            Candidate(
+                release_id=f"rel-{name}",
+                artist=artist,
+                album=name,
+                year=2001,
+                source="MusicBrainz",
+                tracks=2,
+                similarity=0.95,
+            ),
+        ),
+        tracks=TWO_TRACKS,
+        unmatched_files=0,
+        tag_genres=("Minimalism",),
+        existing=(),
+        duplicates=(),
+        duplicate_key=(artist, name),
+        minimum_similarity=0.75,
+    )
+
+
+@dataclass
+class FakeFolderChecker:
+    """Reports a fixed finding for each file name that ``findings`` lists."""
+
+    findings: Mapping[str, tuple[str, str]]
+    workers: int = 1
+
+    def scan(self, roots: Sequence[Path], skip: PathPatterns) -> list[ScannedFile]:
+        return FolderScanner(NO_SKIP).scan(roots, skip)
+
+    def check(self, files: Sequence[ScannedFile]) -> CheckReport:
+        return CheckReport(
+            findings=tuple(
+                Finding(f.path, *self.findings[f.path.name])
+                for f in files
+                if f.path.name in self.findings
+            ),
+            subjects=tuple(
+                FileSubject(f.path, sha256_file(f.path), f.stamp) for f in files
+            ),
+            files=len(files),
+            total_bytes=sum(f.stamp.size for f in files),
+            checked=len(files),
+            cache_hits=0,
+            cache_misses=0,
+            duration_seconds=0,
+            interrupted=False,
+            perf=MetricsRecorder(1).summary(),
+        )
+
+
+@dataclass
+class FakeMatcher:
+    """Answers each folder, found by the name of its first file's folder, from data."""
+
+    outcomes: Mapping[str, MatchOutcome]
+    last: str = ""
+
+    def match(self, files: Sequence[Path], release_id: str | None) -> MatchOutcome:
+        self.last = files[0].parent.name
+        outcome = self.outcomes[self.last]
+        # A lookup by id finds that release only.
+        if isinstance(outcome, MatchReport) and release_id not in {
+            None,
+            outcome.best.release_id,
+        }:
+            return NoMatch("no candidates")
+        return outcome
+
+    def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
+        # A replaced album would change only an %aunique suffix, which these lack.
+        del replacing
+        return tuple(
+            PlannedFile(
+                source=Path(f"/downloads/{self.last}/0{n}.flac"),
+                destination=Path(f"music_archive/A/{self.last}/0{n} T.flac"),
+            )
+            for n in (1, 2)
+        )
+
+
+class Scenario:
+    def __init__(self, root: Path) -> None:
+        self.downloads: Path = root / "downloads"
+        self.library_dir: Path = root / "lib"
+        self.plans: PlanStore = PlanStore(root / "plans")
+        self.shutdown: ShutdownController = ShutdownController(lambda _: None)
+        old = self.library_dir / "Old Artist/replacing"
+        earlier = album_record(1, "A", "Earlier", self.library_dir / "A/Earlier")
+        self.library: FakeLibrary = FakeLibrary.of(
+            self.library_dir,
+            [
+                earlier.model_copy(update={"category": "noise", "genres": ("Drone",)}),
+                album_record(7, "Old Artist", "replacing", old),
+            ],
+        )
+        self.library.items[7] = ItemRecord(
+            id=7, album_id=7, path=old / "01.mp3", title="t", disc=1, track=1
+        )
+
+    def folder(self, name: str, *extra: str) -> Path:
+        folder = self.downloads / name
+        folder.mkdir(parents=True)
+        for file_name in ("01.flac", "02.flac", "cover.jpg", "rip.log", *extra):
+            _ = (folder / file_name).write_text(f"{name} {file_name}\n")
+        return folder
+
+    def propose(
+        self,
+        folders: Sequence[Path],
+        outcomes: Mapping[str, MatchOutcome],
+        release_id: str | None = None,
+    ) -> list[tuple[str, str | None, bool]]:
+        checker = FakeFolderChecker(
+            {
+                "bad.flac": ("decode", "ffmpeg cannot decode the file"),
+                "setup.exe": ("type", "neither audio nor artwork"),
+            }
+        )
+        service = ProposeService(
+            library=self.library,
+            matcher=FakeMatcher(outcomes),
+            plans=self.plans,
+            progress=ProgressState(),
+            shutdown=self.shutdown,
+            audio_extensions=AUDIO,
+        )
+        files = checker.scan(folders, NO_SKIP)
+        check = checker.check(files)
+        return [
+            (p.folder.name, p.reason, self.plans.path(p.folder).exists())
+            for p in service.propose(folders, files, check, release_id)
+        ]
+
+
+def test_failing_checks_and_no_match_fail_but_a_type_line_does_not(
+    tmp_path: Path,
+) -> None:
+    scenario = Scenario(tmp_path)
+    folders = [
+        scenario.folder("good"),
+        scenario.folder("checked", "bad.flac"),
+        scenario.folder("nomatch"),
+        scenario.folder("typed", "setup.exe"),
+    ]
+    outcomes = {
+        "good": _report("good"),
+        "nomatch": NoMatch("no candidates"),
+        "typed": _report("typed"),
+    }
+    assert scenario.propose(folders, outcomes) == [
+        ("good", None, True),
+        ("checked", "1 of its files failed the checks", False),
+        ("nomatch", "no candidates", False),
+        ("typed", None, True),
+    ]
+
+
+def test_a_failing_folder_loses_its_earlier_plan(tmp_path: Path) -> None:
+    scenario = Scenario(tmp_path)
+    folder = scenario.folder("one")
+    _ = scenario.propose([folder], {"one": _report("one")})
+    again = scenario.propose([folder], {"one": NoMatch("no candidates")})
+    assert again == [("one", "no candidates", False)]
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "expected"),
+    [
+        (
+            {"one": _report("one"), "two": _report("one")},
+            [
+                ("one", None, True),
+                (
+                    "two",
+                    "beets would skip it as a duplicate of {one} of this run",
+                    False,
+                ),
+            ],
+        ),
+        (
+            {"one": _report("one"), "two": _report("two")},
+            [("one", None, True), ("two", None, True)],
+        ),
+    ],
+)
+def test_duplicates_within_one_run(
+    tmp_path: Path,
+    outcomes: Mapping[str, MatchOutcome],
+    expected: list[tuple[str, str | None, bool]],
+) -> None:
+    scenario = Scenario(tmp_path)
+    folders = [scenario.folder("one"), scenario.folder("two")]
+    rendered = [
+        (name, None if reason is None else reason.format(one=folders[0]), saved)
+        for name, reason, saved in expected
+    ]
+    assert scenario.propose(folders, outcomes) == rendered
+
+
+def test_a_folder_without_audio_fails(tmp_path: Path) -> None:
+    scenario = Scenario(tmp_path)
+    folder = scenario.downloads / "scans"
+    folder.mkdir(parents=True)
+    _ = (folder / "cover.jpg").write_text("jpeg\n")
+    assert scenario.propose([folder], {}) == [("scans", "no audio files", False)]
+
+
+@pytest.mark.parametrize(
+    ("release_id", "expected"),
+    [
+        (None, "best match 40.0% is below 75%"),
+        ("rel-one", None),
+        ("rel-other", "no candidates"),
+    ],
+)
+def test_an_id_waives_the_similarity_threshold(
+    tmp_path: Path, release_id: str | None, expected: str | None
+) -> None:
+    scenario = Scenario(tmp_path)
+    report = _report("one")
+    weak = replace(report, candidates=(replace(report.best, similarity=0.4),))
+    proposals = scenario.propose([scenario.folder("one")], {"one": weak}, release_id)
+    assert proposals == [("one", expected, expected is None)]
+
+
+def test_plan_records_the_proposal(tmp_path: Path) -> None:
+    scenario = Scenario(tmp_path)
+    folder = scenario.folder("partial", "setup.exe")
+    missing = (
+        *TWO_TRACKS,
+        ReleaseTrack(disc=1, number=3, title="100% $5", matched=False),
+    )
+    report = replace(_report("partial"), tracks=missing, tag_genres=())
+    _ = scenario.propose([folder], {"partial": report})
+    plan = scenario.plans.load(folder)
+    assert (
+        plan.release_id,
+        [entry.path.name for entry in plan.manifest],
+        plan.manifest[0].sha256,
+        plan.tracks,
+        plan.destination,
+        plan.category,
+        plan.genres,
+        plan.missing,
+        plan.missing_note,
+        plan.replacement,
+    ) == (
+        "rel-partial",
+        ["01.flac", "02.flac", "cover.jpg", "rip.log", "setup.exe"],
+        sha256_file(folder / "01.flac").hex(),
+        2,
+        Path("music_archive/A/partial"),
+        "noise",
+        ("Drone",),
+        1,
+        "missing 1 of 3: #3 100% $5",
+        None,
+    )
+
+
+def test_one_blocking_old_album_becomes_the_replacement(tmp_path: Path) -> None:
+    scenario = Scenario(tmp_path)
+    folder = scenario.folder("replacing")
+    old = scenario.library.records[7]
+    report = replace(_report("replacing", artist="Old Artist"), duplicates=(old,))
+    proposals = scenario.propose([folder], {"replacing": report})
+    assert (proposals, scenario.plans.load(folder).replacement) == (
+        [("replacing", None, True)],
+        Replacement(album_id=7, folder=scenario.library_dir / "Old Artist/replacing"),
+    )
+
+
+def test_a_signal_stops_before_the_next_folder(tmp_path: Path) -> None:
+    scenario = Scenario(tmp_path)
+    folders = [scenario.folder("one"), scenario.folder("two")]
+    outcomes = {"one": _report("one"), "two": _report("two")}
+    scenario.shutdown.receive(signal.SIGINT)
+    assert scenario.propose(folders, outcomes) == []
+
+
+@pytest.mark.parametrize("names", [["b", "a"], []])
+def test_resolve_folders_reads_the_downloads(tmp_path: Path, names: list[str]) -> None:
+    downloads = tmp_path / "downloads"
+    for name in [*names, "incomplete"]:
+        (downloads / name).mkdir(parents=True)
+    _ = (downloads / "loose.flac").write_text("x")
+    settings = load_settings(None).paths.model_copy(
+        update={"downloads": downloads, "ignore": (str(downloads / "incomplete"),)}
+    )
+    assert resolve_folders([], settings) == [downloads / name for name in sorted(names)]
+
+
+@pytest.mark.parametrize("paths", [[], [Path("absent")]])
+def test_resolve_folders_refuses(tmp_path: Path, paths: list[Path]) -> None:
+    settings = load_settings(None).paths
+    with pytest.raises(UsageError):
+        _ = resolve_folders([tmp_path / path for path in paths], settings)
+
+
+def test_resolve_folders_makes_paths_absolute_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a").mkdir()
+    monkeypatch.chdir(tmp_path)
+    settings = load_settings(None).paths
+    assert resolve_folders([Path("a"), Path("./a/")], settings) == [tmp_path / "a"]

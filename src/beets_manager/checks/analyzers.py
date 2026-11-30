@@ -22,6 +22,7 @@ from beets_manager.checks.measurements import (
 )
 from beets_manager.checks.spectrum import CHUNK_BYTES, BandAccumulator
 from beets_manager.runtime.errors import ToolError
+from beets_manager.runtime.fs import file_extension
 from beets_manager.runtime.processes import CommandRunner, Tool, ToolSet, capture
 
 if TYPE_CHECKING:
@@ -56,10 +57,7 @@ class FileSubject:
 
     @property
     def extension(self) -> str:
-        # As in soulseek_check: the text after the last dot of a name that contains
-        # one, so that ".hidden" has the extension "hidden".
-        name = self.path.name
-        return name.rpartition(".")[2].lower() if "." in name else ""
+        return file_extension(self.path)
 
 
 @dataclass(frozen=True, slots=True)

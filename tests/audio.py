@@ -1,0 +1,37 @@
+import struct
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+SAMPLE_RATE = 44100
+CHANNELS = 2
+BITS_PER_SAMPLE = 16
+STREAMINFO = 0
+VORBIS_COMMENT = 4
+LAST_BLOCK = 0x80
+
+
+def write_flac(path: Path, tags: Mapping[str, str], seconds: int = 180) -> None:
+    """Write a FLAC file of metadata blocks only, which tag readers accept."""
+    samples = seconds * SAMPLE_RATE
+    packed = (
+        (SAMPLE_RATE << 44)
+        | ((CHANNELS - 1) << 41)
+        | ((BITS_PER_SAMPLE - 1) << 36)
+        | samples
+    )
+    info = struct.pack(">HH", 4096, 4096) + bytes(6) + packed.to_bytes(8) + bytes(16)
+    vendor = b"beets-manager tests"
+    comments = [f"{key}={value}".encode() for key, value in tags.items()]
+    body = struct.pack("<I", len(vendor)) + vendor + struct.pack("<I", len(comments))
+    body += b"".join(struct.pack("<I", len(comment)) + comment for comment in comments)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_bytes(
+        b"fLaC" + _block(STREAMINFO, info) + _block(VORBIS_COMMENT | LAST_BLOCK, body)
+    )
+
+
+def _block(header: int, data: bytes) -> bytes:
+    return bytes([header]) + len(data).to_bytes(3) + data

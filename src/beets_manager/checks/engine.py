@@ -43,6 +43,8 @@ type CachedPayloads = dict[Digest, dict[str, str]]
 @dataclass(frozen=True, slots=True)
 class CheckReport:
     findings: tuple[Finding, ...]
+    # Every file hashed, which is every file given unless a signal stopped the run.
+    subjects: tuple[FileSubject, ...]
     files: int
     total_bytes: int
     checked: int
@@ -112,7 +114,8 @@ class CheckEngine:
         metrics = MetricsRecorder(self.workers)
         self.shutdown.on_abort(self.children.terminate_all)
         versions = self.registry.versions()
-        groups = _group(self._hash(files))
+        subjects = self._hash(files)
+        groups = _group(subjects)
         run = _Run(groups, self._load_cached(groups, versions), metrics)
         now, later = self.suite.partition(self._is_batch)
         with ThreadPoolExecutor(1, thread_name_prefix="batch") as batch_pool:
@@ -125,6 +128,7 @@ class CheckEngine:
         self._flush(run)
         return CheckReport(
             findings=tuple(sorted(findings, key=lambda f: os.fsencode(f.render()))),
+            subjects=tuple(subjects),
             files=len(files),
             total_bytes=sum(scanned.stamp.size for scanned in files),
             checked=sum(len(result.subjects) for result in results),

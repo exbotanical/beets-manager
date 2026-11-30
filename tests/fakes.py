@@ -1,19 +1,30 @@
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from io import BytesIO
 from typing import TYPE_CHECKING
 
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.config.loader import load_settings
+from beets_manager.library.records import AlbumRecord, ItemRecord
+from beets_manager.library.selectors import (
+    AllOf,
+    FieldEquals,
+    ItemsUnder,
+    QueryWords,
+    Selector,
+)
+from beets_manager.runtime.errors import RuleError
 from beets_manager.runtime.processes import StreamedCommand, Tool, ToolSet
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
     from typing import BinaryIO
 
     from beets_manager.checks.measurements import Measurement
     from beets_manager.config.model import CheckSettings
+    from beets_manager.library.backend import FieldValue
 
 TOOL_PATHS: Mapping[Tool, str] = {tool: f"/fake/bin/{tool}" for tool in Tool}
 
@@ -97,3 +108,106 @@ class StaticFacts:
             if isinstance(measurement, model):
                 return measurement
         raise LookupError(model)
+
+
+def album_record(
+    album_id: int, albumartist: str, album: str, path: Path
+) -> AlbumRecord:
+    return AlbumRecord(
+        id=album_id,
+        albumartist=albumartist,
+        album=album,
+        year=2000,
+        mb_albumid=f"rel-{album_id}",
+        path=path,
+        artpath=None,
+        genres=(),
+        category="",
+        archive=False,
+        missing=0,
+        missing_note="",
+    )
+
+
+TEXT_FIELDS: Mapping[str, Callable[[AlbumRecord], str]] = {
+    "albumartist": lambda album: album.albumartist,
+    "album": lambda album: album.album,
+    "mb_albumid": lambda album: album.mb_albumid,
+}
+
+
+@dataclass
+class FakeLibrary:
+    """An in-memory ``LibraryBackend``; a query is its text and the ids it selects."""
+
+    directory: Path
+    records: dict[int, AlbumRecord]
+    items: dict[int, ItemRecord] = field(default_factory=dict[int, ItemRecord])
+    queries: Mapping[str, frozenset[int]] = field(
+        default_factory=dict[str, frozenset[int]]
+    )
+
+    @classmethod
+    def of(cls, directory: Path, albums: Sequence[AlbumRecord]) -> FakeLibrary:
+        items = {
+            album.id: ItemRecord(
+                id=album.id,
+                album_id=album.id,
+                path=album.path / "01.flac",
+                title="One",
+                disc=1,
+                track=1,
+            )
+            for album in albums
+            if album.path is not None
+        }
+        return cls(directory, {album.id: album for album in albums}, items)
+
+    def albums(self, selector: Selector | None = None) -> list[AlbumRecord]:
+        return [
+            album
+            for _, album in sorted(self.records.items())
+            if selector is None or self._selects(selector, album)
+        ]
+
+    def album(self, album_id: int) -> AlbumRecord | None:
+        return self.records.get(album_id)
+
+    def album_items(self, album_id: int) -> list[ItemRecord]:
+        return [item for item in self.items.values() if item.album_id == album_id]
+
+    def items_under(self, path: Path) -> list[ItemRecord]:
+        return [item for item in self.items.values() if item.path.is_relative_to(path)]
+
+    def set_fields(self, album_id: int, fields: Mapping[str, FieldValue]) -> None:
+        album = self.records[album_id]
+        self.records[album_id] = AlbumRecord.model_validate(
+            {**album.model_dump(), **fields}
+        )
+
+    def remove_album(self, album_id: int) -> None:
+        _ = self.records.pop(album_id, None)
+        for item in self.album_items(album_id):
+            del self.items[item.id]
+
+    def move_album(self, album_id: int) -> AlbumRecord:
+        return self.records[album_id]
+
+    def parse_query(self, text: str) -> QueryWords:
+        if text not in self.queries:
+            raise RuleError(text)
+        return QueryWords((text,))
+
+    def _selects(self, selector: Selector, album: AlbumRecord) -> bool:
+        match selector:
+            case FieldEquals(field=name, value=value):
+                return TEXT_FIELDS[name](album) == value
+            case AllOf(parts=parts):
+                return all(self._selects(part, album) for part in parts)
+            case ItemsUnder(path=path):
+                return any(
+                    item.path.is_relative_to(path)
+                    for item in self.album_items(album.id)
+                )
+            case QueryWords(words=words):
+                return album.id in self.queries[" ".join(words)]

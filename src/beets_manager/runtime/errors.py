@@ -42,3 +42,35 @@ class AbortedError(BeetsManagerError):
 
 class TerminatedError(AbortedError):
     exit_code: ClassVar[ExitCode] = ExitCode.TERMINATED
+
+
+class LibraryError(BeetsManagerError):
+    """The library cannot be read or does not hold what an operation expects."""
+
+
+class RuleError(BeetsManagerError):
+    """A share rule is malformed, rejected by the library, or matches no album."""
+
+
+class RulesMissingError(RuleError):
+    pass
+
+
+class LinkCollisionError(BeetsManagerError):
+    pass
+
+
+class ShareError(BeetsManagerError):
+    pass
+
+
+class PlanError(BeetsManagerError):
+    """A saved import plan is absent or fails validation."""
+
+
+class ImportVerificationError(BeetsManagerError):
+    """An imported album differs from its plan."""
+
+
+class JournalError(BeetsManagerError):
+    """A journal record before the last one cannot be read."""

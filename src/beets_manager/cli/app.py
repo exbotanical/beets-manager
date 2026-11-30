@@ -9,6 +9,16 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
         "beets_manager.cli.commands.check:app",
         "Check files for malware, damage, and lossy transcodes.",
     ),
+    (
+        "import",
+        "beets_manager.cli.commands.importing:app",
+        "Check and match album folders, and save a plan to import each.",
+    ),
+    (
+        "share",
+        "beets_manager.cli.commands.share:app",
+        "Share the albums that rules select, as symlinks.",
+    ),
 )
 
 app = App(

@@ -68,10 +68,14 @@ def _parse(text: str, source: str) -> TomlTable:
         raise ConfigError(message) from None
 
 
-def _describe(error: ValidationError, path: Path | None) -> str:
-    source = str(path) if path is not None else DEFAULTS_RESOURCE
+def describe_invalid(source: str, error: ValidationError) -> str:
+    # Without the input values, which may hold secrets.
     lines = (
         f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
         for detail in error.errors(include_input=False, include_url=False)
     )
     return "\n".join([f"{source} is not valid:", *lines])
+
+
+def _describe(error: ValidationError, path: Path | None) -> str:
+    return describe_invalid(str(path) if path is not None else DEFAULTS_RESOURCE, error)
