@@ -6,21 +6,23 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.cli import write_notice
 from music_manager_runtime.processes import ChildRegistry
 from music_manager_runtime.signals import ShutdownController
+from music_manager_runtime.testing import RecordedRunner, fake_tools
 from rich.console import Console
 
 from beets_manager.cli.context import AppContext
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 from beets_manager.tools import Tool
-from tests.fakes import RecordedRunner, ScriptedPrompter, version_recordings
+from tests.fakes import ScriptedPrompter, version_recordings
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.testing import Recording
+
     from beets_manager.cli.codes import ExitCode
     from beets_manager.config.model import Settings
-    from tests.fakes import Recording
 
 type Recordings = Sequence[tuple[tuple[str, ...], Recording]]
 
@@ -47,10 +49,7 @@ class Harness:
         self.dirs: BeetsManagerDirs = BeetsManagerDirs(
             state, state, state, state, state
         )
-        self._bin: Path = tmp_path / "bin"
-        self._bin.mkdir()
-        for tool in tools:
-            (self._bin / tool).touch(mode=0o755)
+        self._search_path: str = fake_tools(tmp_path / "bin", tools)
 
     def run(
         self,
@@ -65,7 +64,7 @@ class Harness:
             runner=RecordedRunner([*recordings, *version_recordings()]),
             children=ChildRegistry(),
             shutdown=ShutdownController(partial(write_notice, notices, APP_NAME)),
-            search_path=str(self._bin),
+            search_path=self._search_path,
             output=Console(file=self.output, soft_wrap=True),
             notices=notices,
             quiet=self.quiet,

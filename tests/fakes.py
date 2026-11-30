@@ -1,11 +1,9 @@
-import time
 from dataclasses import dataclass, field
-from fnmatch import fnmatchcase
-from io import BytesIO
 from typing import TYPE_CHECKING
 
 from beets import __version__ as beets_version
-from music_manager_runtime.processes import StreamedCommand, ToolSet
+from music_manager_runtime.processes import ToolSet
+from music_manager_runtime.testing import RecordedRunner, Recording
 
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.errors import NoAnswerError, RuleError
@@ -22,50 +20,12 @@ from beets_manager.tools import Tool
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
-    from typing import BinaryIO
 
     from beets_manager.checks.measurements import Measurement
     from beets_manager.config.model import CheckSettings
     from beets_manager.library.backend import FieldValue
 
 TOOL_PATHS: Mapping[Tool, str] = {tool: f"/fake/bin/{tool}" for tool in Tool}
-
-
-@dataclass(frozen=True, slots=True)
-class Recording:
-    returncode: int = 0
-    stdout: bytes = b""
-    stderr: bytes = b""
-    seconds: float = 0
-
-
-@dataclass(frozen=True, slots=True)
-class RecordedRunner:
-    """Answers each command with the first recording whose pattern it matches.
-
-    A pattern is a sequence of globs that must match argv elements in order, not
-    necessarily adjacent ones.
-    """
-
-    recordings: Sequence[tuple[tuple[str, ...], Recording]]
-
-    def stream[T](
-        self, argv: Sequence[str], consume: Callable[[BinaryIO], T]
-    ) -> StreamedCommand[T]:
-        command = tuple(argv)
-        for pattern, recording in self.recordings:
-            if _matches(pattern, command):
-                time.sleep(recording.seconds)
-                value = consume(BytesIO(recording.stdout))
-                return StreamedCommand(
-                    command, recording.returncode, recording.stderr, value
-                )
-        raise LookupError(command)
-
-
-def _matches(pattern: Sequence[str], argv: Sequence[str]) -> bool:
-    remaining = iter(argv)
-    return all(any(fnmatchcase(arg, glob) for arg in remaining) for glob in pattern)
 
 
 def version_recordings(

@@ -7,18 +7,14 @@ from music_manager_runtime.processes import ChildRegistry
 from music_manager_runtime.progress import ProgressState
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 from music_manager_runtime.signals import ShutdownController
+from music_manager_runtime.testing import RecordedRunner, Recording
 
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.engine import CheckEngine, CheckReport
 from beets_manager.checks.facts import AnalyzerRegistry, analyzer_types
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.errors import ToolError
-from tests.fakes import (
-    RecordedRunner,
-    Recording,
-    analyzer_context,
-    version_recordings,
-)
+from tests.fakes import analyzer_context, version_recordings
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:

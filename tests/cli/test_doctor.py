@@ -1,9 +1,10 @@
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.testing import Recording
+
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.doctor import doctor
 from tests.cli.harness import Harness
-from tests.fakes import Recording
 
 if TYPE_CHECKING:
     from pathlib import Path

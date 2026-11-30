@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 from music_manager_runtime.fs import Digest, FileStamp
+from music_manager_runtime.testing import RecordedRunner, Recording
 
 from beets_manager.checks.analyzers import (
     CLAMAV_DATE_FORMAT,
@@ -27,14 +28,7 @@ from beets_manager.checks.measurements import (
 )
 from beets_manager.errors import ToolError
 from beets_manager.tools import Tool
-from tests.fakes import (
-    TOOL_PATHS,
-    RecordedRunner,
-    Recording,
-    StaticFacts,
-    analyzer_context,
-    version_recordings,
-)
+from tests.fakes import TOOL_PATHS, StaticFacts, analyzer_context, version_recordings
 
 if TYPE_CHECKING:
     from beets_manager.config.model import Settings

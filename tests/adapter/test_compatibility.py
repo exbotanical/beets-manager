@@ -8,7 +8,7 @@ from beets import __version__ as beets_version
 from music_manager_runtime.dependencies import ProgramStatus
 from music_manager_runtime.errors import DependencyError
 from music_manager_runtime.logs import RedactingFilter
-from music_manager_runtime.testing import fake_tools
+from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
@@ -20,7 +20,6 @@ from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
 from beets_manager.errors import BeetsVersionError
 from beets_manager.tools import Tool, program_table
-from tests.fakes import RecordedRunner, Recording
 
 if TYPE_CHECKING:
     from tests.beets_env import BeetsEnv

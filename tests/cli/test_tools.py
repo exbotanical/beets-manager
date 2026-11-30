@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 import pytest
 from music_manager_runtime.errors import DependencyError
 from music_manager_runtime.scan import PathPatterns
+from music_manager_runtime.testing import Recording
 
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.audit import AUDIT_CHECKS, audit
@@ -11,7 +12,6 @@ from beets_manager.cli.commands.doctor import doctor
 from beets_manager.cli.engines import run_checks
 from beets_manager.tools import Tool
 from tests.cli.harness import Harness
-from tests.fakes import Recording
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection

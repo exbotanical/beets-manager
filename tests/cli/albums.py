@@ -1,8 +1,9 @@
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.testing import Recording
+
 from tests.audio import write_flac
-from tests.fakes import Recording
 from tests.plugins.fakesource import FakeRelease, FakeTrack
 
 if TYPE_CHECKING:

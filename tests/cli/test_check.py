@@ -2,11 +2,11 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.testing import Recording
 
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.check import check
 from tests.cli.harness import Harness
-from tests.fakes import Recording
 
 if TYPE_CHECKING:
     from pathlib import Path

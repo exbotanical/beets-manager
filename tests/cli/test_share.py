@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.testing import Recording
 
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.share import (
@@ -17,7 +18,6 @@ from beets_manager.sharing.links import LinkTree
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
 from tests.beets_env import AlbumSpec
 from tests.cli.harness import Harness
-from tests.fakes import Recording
 
 if TYPE_CHECKING:
     from beets_manager.sharing.rules import ShareRule

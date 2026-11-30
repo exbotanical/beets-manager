@@ -160,11 +160,17 @@ kill -USR1 PID # every thread's stack, on stderr
 ```bash
 uv sync --frozen
 uv run beets-manager --help
-scripts/check.bash           # lock check, format, lint, types, import contracts, tests, coverage
+scripts/check.bash           # runtime reference, lock check, format, lint, types, import contracts, tests, coverage
 uv run pytest -m integration # runs the real tools; skips absent ones
 uv run pytest --benchmark-only --benchmark-autosave
 uv run pytest --benchmark-only --benchmark-compare --benchmark-compare-fail=min:10%
 ```
+
+beets-manager depends on music-manager-runtime through a git reference to one of
+its release tags, `music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.0`
+in `pyproject.toml`. `scripts/check.bash` fails when that reference names a branch
+or a commit, or when `[tool.uv.sources]` replaces it. To upgrade, change the tag and
+run `uv lock --upgrade-package music-manager-runtime`.
 
 The benchmarks time the check engine and the ffmpeg decode that the audio analyzer
 runs, each with one worker and with the configured worker count, on FLAC files that

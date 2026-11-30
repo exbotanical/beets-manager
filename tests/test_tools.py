@@ -3,10 +3,9 @@ from typing import TYPE_CHECKING
 import pytest
 from beets import __version__ as beets_version
 from music_manager_runtime.dependencies import inspect_programs
-from music_manager_runtime.testing import fake_tools
+from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 
 from beets_manager.tools import Tool, program_table, programs
-from tests.fakes import RecordedRunner, Recording
 
 if TYPE_CHECKING:
     from pathlib import Path

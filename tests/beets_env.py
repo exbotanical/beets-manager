@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 
 from beets.library import Item, Library
 from music_manager_runtime.logs import RedactingFilter
+from music_manager_runtime.testing import RecordedRunner
 
 from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
-from tests.fakes import RecordedRunner
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

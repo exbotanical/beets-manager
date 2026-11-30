@@ -6,7 +6,7 @@ import pytest
 from beets import __version__ as beets_version
 from music_manager_runtime.dependencies import inspect_programs
 from music_manager_runtime.lock import Flock
-from music_manager_runtime.testing import fake_tools
+from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 
 from beets_manager.checks.analyzers import old_signatures_notice
 from beets_manager.dirs import BeetsManagerDirs
@@ -28,7 +28,6 @@ from beets_manager.doctor.probes import (
 )
 from beets_manager.sharing.rules import ArtistRule
 from beets_manager.tools import Tool
-from tests.fakes import RecordedRunner, Recording
 from tests.settings import isolated_settings
 from tests.sharing.scenario import Scenario
 

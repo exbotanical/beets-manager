@@ -98,8 +98,15 @@ executionEnvironments = [
 ]
 
 [tool.importlinter]
-root_package = "beets_manager"
+# The runtime is a root package so that a contract can name its testing module.
+root_packages = ["beets_manager", "music_manager_runtime"]
 include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "beets_manager imports no test helper of the runtime"
+type = "forbidden"
+source_modules = ["beets_manager"]
+forbidden_modules = ["music_manager_runtime.testing"]
 
 [[tool.importlinter.contracts]]
 name = "only the beets adapter imports beets and confuse"
