@@ -5,22 +5,24 @@ from importlib.metadata import version
 from importlib.resources import files
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
+from music_manager_runtime.errors import AppError, LockHeldError
+from music_manager_runtime.processes import capture
+
 from beets_manager.adapter.beets.compatibility import BeetsCompatibility
 from beets_manager.checks.analyzers import old_signatures_notice, signature_age_days
 from beets_manager.config.model import FrozenModel
 from beets_manager.journal.journal import JournalStore
-from beets_manager.runtime.errors import AppError, LockHeldError
 from beets_manager.runtime.lock import MutationLock
-from beets_manager.runtime.processes import capture
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
+    from music_manager_runtime.processes import CommandRunner, ToolSet
+
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
-    from beets_manager.runtime.processes import CommandRunner, ToolSet
     from beets_manager.sharing.service import ShareService
 
 TESTED_RESOURCE = "tested.toml"

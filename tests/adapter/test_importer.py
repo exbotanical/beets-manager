@@ -1,12 +1,12 @@
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.logs import RedactingFilter
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
 from beets_manager.library.backend import AlbumAdded, ImportRequest
-from beets_manager.runtime.logs import RedactingFilter
 from tests.beets_env import BUNDLED_ONLY, AlbumSpec
 from tests.cli.albums import AlbumFolder, release
 from tests.plugins.fakesource import FakeCatalog

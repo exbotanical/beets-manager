@@ -2,6 +2,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from beets.library import Library
+from music_manager_runtime.errors import ConfigError
+from music_manager_runtime.logs import RedactingFilter
 
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
@@ -13,8 +15,6 @@ from beets_manager.library.selectors import (
     QueryWords,
     Selector,
 )
-from beets_manager.runtime.errors import ConfigError
-from beets_manager.runtime.logs import RedactingFilter
 from tests.audio import write_flac
 from tests.beets_env import BUNDLED_ONLY, AlbumSpec
 

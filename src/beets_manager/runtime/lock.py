@@ -2,8 +2,7 @@ import logging
 from typing import TYPE_CHECKING, Self
 
 from filelock import FileLock, Timeout
-
-from .errors import LockHeldError
+from music_manager_runtime.errors import LockHeldError
 
 if TYPE_CHECKING:
     from pathlib import Path

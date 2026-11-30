@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from music_manager_runtime.processes import ChildRegistry
+from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.engine import CheckEngine, CheckReport
@@ -10,9 +12,7 @@ from beets_manager.checks.facts import AnalyzerRegistry, analyzer_types
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.errors import ToolError
 from beets_manager.runtime.fs import FolderScanner, PathPatterns
-from beets_manager.runtime.processes import ChildRegistry
 from beets_manager.runtime.progress import ProgressState
-from beets_manager.runtime.signals import ShutdownController
 from tests.fakes import (
     RecordedRunner,
     Recording,

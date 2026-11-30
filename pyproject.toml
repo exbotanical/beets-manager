@@ -7,13 +7,11 @@ license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
   "beets[chroma,discogs,fetchart]>=2.14.1,<2.15",
-  "concurrent-log-handler>=0.9.31",
   "cyclopts>=5.5.3",
   "filelock>=4.3.2",
+  "music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.0",
   "numpy>=2.5.5",
   "packaging>=26.4",
-  "platformdirs>=4.14.9",
-  "psutil>=7.2.2",
   "pydantic>=2.14.4",
   "rich>=15.0.0",
   "tomlkit>=0.15.3",
@@ -32,7 +30,6 @@ dev = [
   "pytest-benchmark==5.3.1",
   "pytest-cov==7.1.0",
   "ruff==0.17.6",
-  "types-psutil==7.2.2.20261122",
 ]
 
 [build-system]

@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
+from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.doctor import doctor
-from beets_manager.runtime.errors import ExitCode
 from tests.cli.harness import Harness
 from tests.fakes import Recording
 

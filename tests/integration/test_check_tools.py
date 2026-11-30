@@ -2,19 +2,19 @@ import shutil
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.processes import (
+    ChildRegistry,
+    SubprocessRunner,
+    ToolSet,
+    capture,
+)
+from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_engine
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.runtime.fs import PathPatterns
-from beets_manager.runtime.processes import (
-    ChildRegistry,
-    SubprocessRunner,
-    ToolSet,
-    capture,
-)
-from beets_manager.runtime.signals import ShutdownController
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:

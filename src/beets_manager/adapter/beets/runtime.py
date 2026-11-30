@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Self
 from beets import config, plugins
 from beets.library import Library
 from confuse import NotFoundError
+from music_manager_runtime.errors import ConfigError
 
 from beets_manager.adapter.beets.gateway import BeetsLibrary
 from beets_manager.adapter.beets.importer import BeetsAlbumImporter
@@ -17,14 +18,14 @@ from beets_manager.adapter.beets.matcher import BeetsMatcher
 from beets_manager.adapter.beets.scratch import copy_library
 from beets_manager.adapter.beets.views import OverlayValue, config_view
 from beets_manager.errors import LibraryError
-from beets_manager.runtime.errors import ConfigError
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Mapping
 
+    from music_manager_runtime.logs import RedactingFilter
+
     from beets_manager.adapter.beets.compatibility import BeetsGuard
     from beets_manager.config.model import BeetsSettings
-    from beets_manager.runtime.logs import RedactingFilter
 
 log = logging.getLogger(__name__)
 

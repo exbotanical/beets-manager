@@ -5,17 +5,21 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.errors import AbortedError, AppError
+
 from beets_manager.cache.store import CacheRow
 from beets_manager.checks.analyzers import BatchAnalyzer, FileSubject
 from beets_manager.checks.checks import Finding, Severity
 from beets_manager.checks.facts import Facts
-from beets_manager.runtime.errors import AbortedError, AppError
 from beets_manager.runtime.fs import FileStamp, sha256_file
 from beets_manager.runtime.metrics import MetricsRecorder, PerfSummary
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
+
+    from music_manager_runtime.processes import ChildRegistry
+    from music_manager_runtime.signals import ShutdownController
 
     from beets_manager.cache.store import MeasurementCache
     from beets_manager.checks.facts import AnalyzerRegistry
@@ -27,9 +31,7 @@ if TYPE_CHECKING:
         PathPatterns,
         ScannedFile,
     )
-    from beets_manager.runtime.processes import ChildRegistry
     from beets_manager.runtime.progress import ProgressSink
-    from beets_manager.runtime.signals import ShutdownController
 
 CACHE_BATCH_ROWS = 100
 QUEUED_TASKS_PER_WORKER = 2

@@ -1,5 +1,8 @@
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.priority import worker_count
+from music_manager_runtime.processes import ToolSet
+
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.checks.engine import CheckEngine
 from beets_manager.checks.facts import (
@@ -11,8 +14,6 @@ from beets_manager.checks.facts import (
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
 from beets_manager.runtime.fs import FolderScanner, PathPatterns
-from beets_manager.runtime.priority import worker_count
-from beets_manager.runtime.processes import ToolSet
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:

@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from beets import __version__ as beets_version
+from music_manager_runtime.logs import RedactingFilter
+from music_manager_runtime.processes import ToolSet
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from pydantic import BaseModel
@@ -17,8 +19,6 @@ from beets_manager.adapter.beets.compatibility import (
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
 from beets_manager.errors import BeetsVersionError, ToolError
-from beets_manager.runtime.logs import RedactingFilter
-from beets_manager.runtime.processes import ToolSet
 from beets_manager.tools import Tool
 from tests.fakes import TOOL_PATHS, RecordedRunner, Recording
 

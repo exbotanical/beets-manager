@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from beets_manager.runtime.dirs import AppDirs
+from music_manager_runtime.dirs import AppDirs
 
 if TYPE_CHECKING:
     from pathlib import Path

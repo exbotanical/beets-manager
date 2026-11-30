@@ -6,17 +6,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import CycloptsError, Parameter
+from music_manager_runtime.errors import AppError
+from music_manager_runtime.logs import LoggingSession, RedactingFilter
+from music_manager_runtime.priority import lower_priority
+from music_manager_runtime.processes import ChildRegistry, SubprocessRunner
+from music_manager_runtime.signals import ShutdownController, register_stack_dump
 from rich.console import Console
 
 from beets_manager.cli.app import app
+from beets_manager.cli.codes import ExitCode, exit_code_for
 from beets_manager.cli.context import AppContext, write_notice
 from beets_manager.config.loader import load_settings
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
-from beets_manager.runtime.errors import AppError, ExitCode
-from beets_manager.runtime.logs import LoggingSession, RedactingFilter
-from beets_manager.runtime.priority import lower_priority
-from beets_manager.runtime.processes import ChildRegistry, SubprocessRunner
-from beets_manager.runtime.signals import ShutdownController, register_stack_dump
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -96,7 +97,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(ExitCode.USAGE)
     except AppError as error:
         write_notice(Console(stderr=True, soft_wrap=True), str(error))
-        sys.exit(error.exit_code)
+        sys.exit(exit_code_for(error))
 
 
 def _load(config: Path | None, dirs: BeetsManagerDirs) -> Settings:
@@ -115,7 +116,7 @@ def _invoke(
         code = result if isinstance(result, ExitCode) else ExitCode.OK
     except AppError as error:
         context.warn(str(error))
-        code = error.exit_code
+        code = exit_code_for(error)
     except OSError as error:
         context.warn(str(error))
         code = ExitCode.USAGE

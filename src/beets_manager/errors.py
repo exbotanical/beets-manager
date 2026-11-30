@@ -1,18 +1,12 @@
-from typing import ClassVar
-
-from beets_manager.runtime.errors import AppError, ExitCode
+from music_manager_runtime.errors import AppError
 
 
 class BeetsVersionError(AppError):
     """A beets installation is outside the declared beets versions."""
 
-    exit_code: ClassVar[ExitCode] = ExitCode.USAGE
-
 
 class ToolError(AppError):
     """An external tool exited with a status that reports its own failure."""
-
-    exit_code: ClassVar[ExitCode] = ExitCode.USAGE
 
 
 class LibraryError(AppError):

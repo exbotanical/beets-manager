@@ -9,6 +9,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, BinaryIO, ClassVar, Protocol, override
 
 import numpy as np
+from music_manager_runtime.processes import CommandRunner, ToolSet, capture
 from pydantic import BaseModel, ConfigDict
 
 from beets_manager.checks.measurements import (
@@ -23,7 +24,6 @@ from beets_manager.checks.measurements import (
 from beets_manager.checks.spectrum import CHUNK_BYTES, BandAccumulator
 from beets_manager.errors import ToolError
 from beets_manager.runtime.fs import file_extension
-from beets_manager.runtime.processes import CommandRunner, ToolSet, capture
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:

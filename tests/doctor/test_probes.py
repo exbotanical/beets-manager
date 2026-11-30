@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from beets import __version__ as beets_version
+from music_manager_runtime.processes import ToolSet
 
 from beets_manager.checks.analyzers import old_signatures_notice
 from beets_manager.dirs import BeetsManagerDirs
@@ -23,7 +24,6 @@ from beets_manager.doctor.probes import (
     passing_runs,
 )
 from beets_manager.runtime.lock import MutationLock
-from beets_manager.runtime.processes import ToolSet
 from beets_manager.sharing.rules import ArtistRule
 from beets_manager.tools import Tool
 from tests.fakes import TOOL_PATHS, RecordedRunner, Recording

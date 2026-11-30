@@ -3,8 +3,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from beets_manager.cache.store import CacheRow, MeasurementCache
+from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.cache import clear, prune, stats
-from beets_manager.runtime.errors import ExitCode
 from beets_manager.runtime.fs import Digest
 from beets_manager.tools import Tool
 from tests.cli.harness import ALL_TOOLS, Harness

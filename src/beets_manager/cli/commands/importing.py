@@ -4,9 +4,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import App, Parameter
+from music_manager_runtime.errors import UsageError
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
 from beets_manager.cli import render
+from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_scanned, scan_folders
 from beets_manager.cli.library import (
@@ -36,7 +38,6 @@ from beets_manager.importing.replacement import replaced_target
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import JournalStore
 from beets_manager.library.backend import NoMatch
-from beets_manager.runtime.errors import ExitCode, UsageError
 from beets_manager.runtime.metrics import MetricsRecorder
 
 if TYPE_CHECKING:
@@ -158,7 +159,7 @@ def _propose(
     (ctx.warn if failed else ctx.notify)(summary)
     for proposal in failed:
         ctx.notify_detail(render.failed_folder(proposal))
-    if (signal_code := ctx.shutdown.exit_code()) is not None:
+    if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if failed else ExitCode.OK
 
@@ -193,7 +194,7 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
         for decision in decisions:
             if isinstance(decision, Skipped):
                 ctx.notify_detail(render.skipped_folder(decision))
-    if (signal_code := ctx.shutdown.exit_code()) is not None:
+    if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.OK
 

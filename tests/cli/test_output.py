@@ -4,14 +4,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.processes import ChildRegistry
+from music_manager_runtime.signals import ShutdownController
 from rich.console import Console
 
 from beets_manager.cli import render
 from beets_manager.cli.context import AppContext
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.importing.propose import FolderProposal
-from beets_manager.runtime.processes import ChildRegistry
-from beets_manager.runtime.signals import ShutdownController
 from tests.fakes import RecordedRunner
 from tests.settings import isolated_settings
 from tests.terminal import Screen

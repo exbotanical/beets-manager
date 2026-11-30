@@ -3,9 +3,9 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
+from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import run_checks
-from beets_manager.runtime.errors import ExitCode
 from beets_manager.runtime.fs import PathPatterns
 
 app = App()
@@ -38,6 +38,6 @@ def check(
         "finishing the files in progress; press Ctrl+C again to abort"
     )
     report = run_checks(ctx, paths, PathPatterns(skip))
-    if (signal_code := ctx.shutdown.exit_code()) is not None:
+    if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if report.failures else ExitCode.OK

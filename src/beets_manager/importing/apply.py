@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.signals import ShutdownController
+
     from beets_manager.checks.engine import CheckReport
     from beets_manager.importing.phase import FolderRules
     from beets_manager.importing.plan import ImportPlan
@@ -30,7 +32,6 @@ if TYPE_CHECKING:
     )
     from beets_manager.runtime.fs import ScannedFile
     from beets_manager.runtime.progress import ProgressSink
-    from beets_manager.runtime.signals import ShutdownController
 
 CHECKS_CHANGED = (
     "files failed the checks since the proposal; run beets-manager import again"

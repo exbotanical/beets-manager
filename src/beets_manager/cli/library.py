@@ -1,6 +1,8 @@
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.processes import ToolSet
+
 from beets_manager.adapter.beets.compatibility import (
     COMPATIBILITY_TOOLS,
     BeetsCompatibility,
@@ -13,7 +15,6 @@ from beets_manager.importing.plan import PlanStore
 from beets_manager.journal.journal import JournalStore
 from beets_manager.journal.recovery import Recovery
 from beets_manager.runtime.lock import MutationLock
-from beets_manager.runtime.processes import ToolSet
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:

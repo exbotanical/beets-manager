@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.share import (
     RuleOptions,
     SyncOptions,
@@ -12,7 +13,6 @@ from beets_manager.cli.commands.share import (
     remove,
     sync_share,
 )
-from beets_manager.runtime.errors import ExitCode
 from beets_manager.sharing.links import LinkTree
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
 from tests.beets_env import AlbumSpec

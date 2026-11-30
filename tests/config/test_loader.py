@@ -2,9 +2,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.errors import ConfigError
 
 from beets_manager.config.loader import TomlTable, deep_merge, load_settings
-from beets_manager.runtime.errors import ConfigError
 
 if TYPE_CHECKING:
     from beets_manager.config.model import Settings

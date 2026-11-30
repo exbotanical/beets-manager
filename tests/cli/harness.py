@@ -3,12 +3,12 @@ from functools import partial
 from io import StringIO
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.processes import ChildRegistry
+from music_manager_runtime.signals import ShutdownController
 from rich.console import Console
 
 from beets_manager.cli.context import AppContext, write_notice
 from beets_manager.dirs import BeetsManagerDirs
-from beets_manager.runtime.processes import ChildRegistry
-from beets_manager.runtime.signals import ShutdownController
 from beets_manager.tools import Tool
 from tests.fakes import RecordedRunner, ScriptedPrompter, version_recordings
 from tests.settings import isolated_settings
@@ -17,8 +17,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
+    from beets_manager.cli.codes import ExitCode
     from beets_manager.config.model import Settings
-    from beets_manager.runtime.errors import ExitCode
     from tests.fakes import Recording
 
 type Recordings = Sequence[tuple[tuple[str, ...], Recording]]

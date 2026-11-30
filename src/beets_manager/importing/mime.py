@@ -1,15 +1,16 @@
 from functools import cache
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.processes import ToolSet, capture
+
 from beets_manager.errors import ToolError
-from beets_manager.runtime.processes import ToolSet, capture
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from beets_manager.runtime.processes import CommandRunner
+    from music_manager_runtime.processes import CommandRunner
 
 
 def mime_type_reader(

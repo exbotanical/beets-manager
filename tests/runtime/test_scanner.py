@@ -3,8 +3,8 @@ import os
 from pathlib import Path
 
 import pytest
+from music_manager_runtime.errors import UsageError
 
-from beets_manager.runtime.errors import UsageError
 from beets_manager.runtime.fs import (
     FolderScanner,
     PathPatterns,

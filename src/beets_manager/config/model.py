@@ -3,10 +3,10 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal
 
+from music_manager_runtime.priority import IoClass
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from beets_manager.runtime.fs import GLOB_CHARACTERS
-from beets_manager.runtime.priority import IoClass
 
 
 def _expand_absolute(path: Path) -> Path:

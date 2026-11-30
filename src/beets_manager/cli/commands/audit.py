@@ -4,10 +4,10 @@ from cyclopts import App, Parameter
 
 from beets_manager.checks.checks import DecodeCheck, FlacCheck
 from beets_manager.cli import render
+from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import run_checks
 from beets_manager.cli.library import live_library
-from beets_manager.runtime.errors import ExitCode
 from beets_manager.runtime.fs import PathPatterns
 
 app = App(name="audit")
@@ -49,6 +49,6 @@ def audit(
         ctx.emit(render.missing_file(path))
     present = [path for path in paths if path.exists()]
     report = run_checks(ctx, present, PathPatterns(skip), AUDIT_CHECKS)
-    if (signal_code := ctx.shutdown.exit_code()) is not None:
+    if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if report.failures or missing else ExitCode.OK

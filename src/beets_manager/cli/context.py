@@ -3,13 +3,13 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Self
 
+from music_manager_runtime.logs import RedactingFilter
 from rich.console import Console
 
 from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.cli.prompts import ConsolePrompter
 from beets_manager.dirs import APP_NAME
-from beets_manager.runtime.logs import RedactingFilter
 from beets_manager.runtime.progress import (
     HeartbeatProgress,
     ProgressSink,
@@ -20,13 +20,13 @@ from beets_manager.runtime.progress import (
 if TYPE_CHECKING:
     from types import TracebackType
 
+    from music_manager_runtime.processes import ChildRegistry, CommandRunner
+    from music_manager_runtime.signals import ShutdownController
     from rich.text import Text
 
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
     from beets_manager.importing.questions import Prompter
-    from beets_manager.runtime.processes import ChildRegistry, CommandRunner
-    from beets_manager.runtime.signals import ShutdownController
 
 
 def write_notice(console: Console, message: str) -> None:

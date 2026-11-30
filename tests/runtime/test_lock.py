@@ -3,10 +3,10 @@ import threading
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.errors import LockHeldError
+from music_manager_runtime.processes import ChildRegistry, SubprocessRunner, capture
 
-from beets_manager.runtime.errors import LockHeldError
 from beets_manager.runtime.lock import MutationLock
-from beets_manager.runtime.processes import ChildRegistry, SubprocessRunner, capture
 
 if TYPE_CHECKING:
     from pathlib import Path

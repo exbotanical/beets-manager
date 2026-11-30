@@ -142,13 +142,11 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "beets", extra = ["chroma", "discogs", "fetchart"] },
-    { name = "concurrent-log-handler" },
     { name = "cyclopts" },
     { name = "filelock" },
+    { name = "music-manager-runtime" },
     { name = "numpy" },
     { name = "packaging" },
-    { name = "platformdirs" },
-    { name = "psutil" },
     { name = "pydantic" },
     { name = "rich" },
     { name = "tomlkit" },
@@ -164,19 +162,16 @@ dev = [
     { name = "pytest-benchmark" },
     { name = "pytest-cov" },
     { name = "ruff" },
-    { name = "types-psutil" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "beets", extras = ["chroma", "discogs", "fetchart"], specifier = ">=2.14.1,<2.15" },
-    { name = "concurrent-log-handler", specifier = ">=0.9.31" },
     { name = "cyclopts", specifier = ">=5.5.3" },
     { name = "filelock", specifier = ">=4.3.2" },
+    { name = "music-manager-runtime", git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.1.0" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "packaging", specifier = ">=26.4" },
-    { name = "platformdirs", specifier = ">=4.14.9" },
-    { name = "psutil", specifier = ">=7.2.2" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "rich", specifier = ">=15.0.0" },
     { name = "tomlkit", specifier = ">=0.15.3" },
@@ -192,7 +187,6 @@ dev = [
     { name = "pytest-benchmark", specifier = "==5.3.1" },
     { name = "pytest-cov", specifier = "==7.1.0" },
     { name = "ruff", specifier = "==0.17.6" },
-    { name = "types-psutil", specifier = "==7.2.2.20261122" },
 ]
 
 [[package]]
@@ -604,6 +598,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e3/02/460b31c20833036d8f171b991ff2f46c7f1dc85c6219e8bf7efca4a9aa5a/mediafile-0.17.0.tar.gz", hash = "sha256:80c9003fd25d7096a7237e3b58e6ff018ef67f9c39900feafacabac1742c7d3a", size = 24612, upload-time = "2026-04-24T19:06:31.028Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/00/58/c4389f744b64fa81c5380cf2b0bed7e67b5789443860e5d51d31206b8e9d/mediafile-0.17.0-py3-none-any.whl", hash = "sha256:1bba387527d474f4d93a1c4033ecaff4700e9e311cfac334b9232e409a222a59", size = 29889, upload-time = "2026-04-24T19:06:29.74Z" },
+]
+
+[[package]]
+name = "music-manager-runtime"
+version = "0.1.0"
+source = { git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.1.0#cd0125ef27b3f45794070a1f020523148cb69d02" }
+dependencies = [
+    { name = "concurrent-log-handler" },
+    { name = "cyclopts" },
+    { name = "packaging" },
+    { name = "platformdirs" },
+    { name = "psutil" },
+    { name = "pydantic" },
+    { name = "rich" },
 ]
 
 [[package]]
@@ -1095,15 +1103,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
-]
-
-[[package]]
-name = "types-psutil"
-version = "7.2.2.20261122"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/af/c3/f2b13b3a78628887c407bee49eed3e8bfb5e23e2e8407c31146269226215/types_psutil-7.2.2.20261122.tar.gz", hash = "sha256:30879c88d871c99f4a632cb17826ce8ec55de2c4884ed84e4f8f293b91c6439e", size = 27671, upload-time = "2026-11-22T09:00:03.397Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/78/da/cc4e00f377450ebc69075f10eea90dce14a534e789426367347e1a1a64b2/types_psutil-7.2.2.20261122-py3-none-any.whl", hash = "sha256:ee60d47cddb6ecace68aeb5326bce47fef706a00f728df7ec27dae31d4ed8472", size = 33505, upload-time = "2026-11-22T09:00:02.507Z" },
 ]
 
 [[package]]

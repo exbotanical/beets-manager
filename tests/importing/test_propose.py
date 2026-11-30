@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.errors import UsageError
+from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.checks.checks import Finding
@@ -18,11 +20,9 @@ from beets_manager.library.backend import (
     ReleaseTrack,
 )
 from beets_manager.library.records import ItemRecord
-from beets_manager.runtime.errors import UsageError
 from beets_manager.runtime.fs import FolderScanner, PathPatterns, sha256_file
 from beets_manager.runtime.metrics import MetricsRecorder
 from beets_manager.runtime.progress import ProgressState
-from beets_manager.runtime.signals import ShutdownController
 from tests.fakes import FakeLibrary, album_record
 from tests.settings import isolated_settings
 

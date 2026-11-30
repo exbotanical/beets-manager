@@ -2,8 +2,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.audit import audit
-from beets_manager.runtime.errors import ExitCode
 from tests.beets_env import AlbumSpec
 from tests.cli.harness import Harness
 from tests.fakes import Recording

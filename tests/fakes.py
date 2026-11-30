@@ -5,6 +5,7 @@ from io import BytesIO
 from typing import TYPE_CHECKING
 
 from beets import __version__ as beets_version
+from music_manager_runtime.processes import StreamedCommand, ToolSet
 
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.errors import NoAnswerError, RuleError
@@ -16,7 +17,6 @@ from beets_manager.library.selectors import (
     QueryWords,
     Selector,
 )
-from beets_manager.runtime.processes import StreamedCommand, ToolSet
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:

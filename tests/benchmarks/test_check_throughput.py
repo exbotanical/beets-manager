@@ -6,6 +6,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, BinaryIO
 
 import pytest
+from music_manager_runtime.priority import worker_count
+from music_manager_runtime.processes import (
+    ChildRegistry,
+    SubprocessRunner,
+    ToolSet,
+    capture,
+)
+from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.checks.analyzers import PCM_OUTPUT, decode_argv
 from beets_manager.checks.engine import QUEUED_TASKS_PER_WORKER
@@ -16,14 +24,6 @@ from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_engine
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.runtime.fs import PathPatterns
-from beets_manager.runtime.priority import worker_count
-from beets_manager.runtime.processes import (
-    ChildRegistry,
-    SubprocessRunner,
-    ToolSet,
-    capture,
-)
-from beets_manager.runtime.signals import ShutdownController
 from beets_manager.tools import Tool
 from tests.settings import isolated_settings
 

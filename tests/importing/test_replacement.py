@@ -2,8 +2,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.importing import ApplyOptions
-from beets_manager.runtime.errors import ExitCode
 from tests.beets_env import AlbumSpec
 from tests.cli.albums import release
 from tests.importing.test_apply import NEW_CATEGORY, World

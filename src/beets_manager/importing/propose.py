@@ -4,6 +4,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.errors import UsageError
+
 from beets_manager.checks.checks import Severity, TypeCheck
 from beets_manager.importing.plan import (
     ImportPlan,
@@ -22,11 +24,12 @@ from beets_manager.importing.proposals import (
 )
 from beets_manager.library.backend import NoMatch
 from beets_manager.library.selectors import FieldEquals
-from beets_manager.runtime.errors import UsageError
 from beets_manager.runtime.fs import PathPatterns, file_extension
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+
+    from music_manager_runtime.signals import ShutdownController
 
     from beets_manager.checks.analyzers import FileSubject
     from beets_manager.checks.engine import CheckReport
@@ -41,7 +44,6 @@ if TYPE_CHECKING:
     from beets_manager.library.records import AlbumRecord
     from beets_manager.runtime.fs import ScannedFile
     from beets_manager.runtime.progress import ProgressSink
-    from beets_manager.runtime.signals import ShutdownController
 
 LOOKING_UP = "looking up releases"
 

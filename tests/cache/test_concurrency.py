@@ -3,10 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.processes import ChildRegistry, SubprocessRunner, capture
+
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.measurements import MalwareMeasurement
 from beets_manager.runtime.fs import Digest
-from beets_manager.runtime.processes import ChildRegistry, SubprocessRunner, capture
 
 if TYPE_CHECKING:
     from pathlib import Path

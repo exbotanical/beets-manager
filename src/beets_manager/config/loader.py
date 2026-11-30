@@ -3,10 +3,10 @@ from datetime import date, datetime, time
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.errors import ConfigError
 from pydantic import TypeAdapter, ValidationError
 
 from beets_manager.config.model import Settings
-from beets_manager.runtime.errors import ConfigError
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -6,19 +6,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beets import __version__ as beets_version
+from music_manager_runtime.processes import capture
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from beets_manager.errors import BeetsVersionError, ToolError
-from beets_manager.runtime.processes import capture
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from music_manager_runtime.processes import CommandRunner, ToolSet
     from packaging.specifiers import SpecifierSet
-
-    from beets_manager.runtime.processes import CommandRunner, ToolSet
 
 DISTRIBUTION = "beets-manager"
 BEETS = "beets"
