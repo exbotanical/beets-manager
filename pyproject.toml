@@ -1,0 +1,114 @@
+[project]
+name = "beets-manager"
+version = "0.1.0"
+description = "Checks, imports, and shares music in a beets library."
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "beets[chroma,discogs,fetchart]==2.14.1",
+  "concurrent-log-handler>=0.9.31",
+  "cyclopts>=5.5.3",
+  "filelock>=4.3.2",
+  "numpy>=2.5.5",
+  "platformdirs>=4.14.9",
+  "psutil>=7.2.2",
+  "pydantic>=2.14.4",
+  "rich>=15.0.0",
+  "tomlkit>=0.15.3",
+]
+
+[project.scripts]
+beets-manager = "beets_manager.cli.main:main"
+
+[dependency-groups]
+dev = [
+  "basedpyright==1.40.2",
+  "coverage==7.17.5",
+  "hypothesis==6.170.24",
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "ruff==0.17.6",
+  "types-psutil==7.2.2.20261122",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  # Rules that conflict with the formatter
+  "W191",
+  "E111",
+  "E114",
+  "E117",
+  "D206",
+  "D300",
+  "Q000",
+  "Q001",
+  "Q002",
+  "Q003",
+  "Q004",
+  "COM812",
+  "COM819",
+  "ISC002",
+  # One rule of each pydocstyle pair
+  "D203",
+  "D213",
+  # Docstrings only where a name does not convey the behaviour
+  "D100",
+  "D101",
+  "D102",
+  "D103",
+  "D104",
+  "D105",
+  "D106",
+  "D107",
+  # No copyright header in each file; LICENSE states the copyright
+  "CPY001",
+]
+
+[tool.ruff.lint.flake8-type-checking]
+# pydantic and cyclopts read these annotations at runtime.
+runtime-evaluated-base-classes = [
+  "pydantic.BaseModel",
+  "beets_manager.config.model.FrozenModel",
+  "beets_manager.checks.measurements.Measurement",
+]
+runtime-evaluated-decorators = [
+  "cyclopts.App.default",
+  "beets_manager.cli.app.app.meta.default",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "D"]
+
+[tool.basedpyright]
+typeCheckingMode = "all"
+pythonVersion = "3.14"
+include = ["src", "tests", "scripts"]
+executionEnvironments = [
+  { root = "src/beets_manager/adapter", reportAny = "none" },
+]
+
+[tool.pytest]
+minversion = "9.0"
+addopts = ["-m", "not integration", "--strict-markers", "--import-mode=importlib"]
+testpaths = ["tests"]
+markers = ["integration: runs the real ffmpeg, ffprobe, flac, file, and clamscan"]
+
+[tool.coverage.run]
+branch = true
+source = ["beets_manager"]
+patch = ["subprocess"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "@overload"]

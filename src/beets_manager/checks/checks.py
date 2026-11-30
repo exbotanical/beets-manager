@@ -1,0 +1,215 @@
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, ClassVar, override
+
+from beets_manager.checks.analyzers import is_lossless
+from beets_manager.checks.measurements import (
+    AudioMeasurement,
+    ContentMeasurement,
+    FlacMeasurement,
+    MalwareMeasurement,
+    Measurement,
+    StreamMeasurement,
+)
+from beets_manager.checks.spectrum import CutoffThresholds, find_cutoff
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from beets_manager.checks.analyzers import FileSubject, MeasurementSource
+    from beets_manager.config.model import CheckSettings
+
+WARNING_SUFFIX = " (warning)"
+FLAC_EXTENSION = "flac"
+
+
+class Severity(StrEnum):
+    FAILURE = "failure"
+    WARNING = "warning"
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    path: Path
+    check: str
+    detail: str
+    severity: Severity = Severity.FAILURE
+
+    def render(self) -> str:
+        suffix = WARNING_SUFFIX if self.severity is Severity.WARNING else ""
+        return f"{self.path}: {self.check}: {self.detail}{suffix}"
+
+
+class FileKind(StrEnum):
+    AUDIO = "audio"
+    IMAGE = "image"
+    NOTE = "note"
+    OTHER = "other"
+
+
+def file_kind(extension: str, settings: CheckSettings) -> FileKind:
+    if extension in settings.audio_extensions:
+        return FileKind.AUDIO
+    if extension in settings.image_extensions:
+        return FileKind.IMAGE
+    if extension in settings.note_extensions:
+        return FileKind.NOTE
+    return FileKind.OTHER
+
+
+class Check(ABC):
+    """Judges measurements against the current settings; it measures nothing itself."""
+
+    name: ClassVar[str]
+    requires: ClassVar[frozenset[str]] = frozenset()
+    measurements: ClassVar[tuple[type[Measurement], ...]] = ()
+    kinds: ClassVar[frozenset[FileKind]] = frozenset({FileKind.AUDIO})
+
+    def __init__(self, settings: CheckSettings) -> None:
+        self._settings: CheckSettings = settings
+
+    def applies(self, subject: FileSubject) -> bool:
+        return file_kind(subject.extension, self._settings) in self.kinds
+
+    @abstractmethod
+    def evaluate(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> Iterator[Finding]: ...
+
+    def _finding(
+        self,
+        subject: FileSubject,
+        detail: str,
+        severity: Severity = Severity.FAILURE,
+    ) -> Finding:
+        return Finding(subject.path, self.name, detail, severity)
+
+
+class TypeCheck(Check):
+    name: ClassVar[str] = "type"
+    kinds: ClassVar[frozenset[FileKind]] = frozenset({FileKind.OTHER})
+
+    @override
+    def evaluate(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> Iterator[Finding]:
+        yield self._finding(subject, "neither audio nor artwork")
+
+
+class ContentCheck(Check):
+    name: ClassVar[str] = "content"
+    measurements: ClassVar[tuple[type[Measurement], ...]] = (ContentMeasurement,)
+    kinds: ClassVar[frozenset[FileKind]] = frozenset({FileKind.AUDIO, FileKind.IMAGE})
+
+    @override
+    def evaluate(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> Iterator[Finding]:
+        description = facts.get(ContentMeasurement).description
+        kind = file_kind(subject.extension, self._settings)
+        pattern = (
+            self._settings.audio_content_pattern
+            if kind is FileKind.AUDIO
+            else self._settings.image_content_pattern
+        )
+        if pattern.search(description.lower()) is None:
+            yield self._finding(subject, description)
+
+
+class DecodeCheck(Check):
+    name: ClassVar[str] = "decode"
+    requires: ClassVar[frozenset[str]] = frozenset({ContentCheck.name})
+    measurements: ClassVar[tuple[type[Measurement], ...]] = (AudioMeasurement,)
+
+    @override
+    def evaluate(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> Iterator[Finding]:
+        audio = facts.get(AudioMeasurement)
+        if not audio.decodable:
+            yield self._finding(subject, "ffmpeg cannot decode the file")
+            return
+        damaged = audio.damaged_frames
+        if damaged == 0:
+            return
+        unit = "frame" if damaged == 1 else "frames"
+        severity = (
+            Severity.WARNING
+            if damaged <= self._settings.max_damaged_frames
+            else Severity.FAILURE
+        )
+        yield self._finding(subject, f"{damaged} damaged {unit}", severity)
+
+
+class FlacCheck(Check):
+    name: ClassVar[str] = "flac"
+    requires: ClassVar[frozenset[str]] = frozenset({ContentCheck.name})
+    measurements: ClassVar[tuple[type[Measurement], ...]] = (FlacMeasurement,)
+
+    @override
+    def applies(self, subject: FileSubject) -> bool:
+        return subject.extension == FLAC_EXTENSION
+
+    @override
+    def evaluate(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> Iterator[Finding]:
+        if not facts.get(FlacMeasurement).passed:
+            yield self._finding(subject, "flac -t reports an error")
+
+
+class TranscodeCheck(Check):
+    name: ClassVar[str] = "transcode"
+    requires: ClassVar[frozenset[str]] = frozenset({ContentCheck.name})
+    measurements: ClassVar[tuple[type[Measurement], ...]] = (
+        StreamMeasurement,
+        AudioMeasurement,
+    )
+
+    @override
+    def evaluate(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> Iterator[Finding]:
+        stream = facts.get(StreamMeasurement)
+        if stream.sample_rate is None or not is_lossless(
+            stream.codec, self._settings.lossless_codecs
+        ):
+            return
+        levels = facts.get(AudioMeasurement).band_levels_dbfs
+        if levels is None:
+            return
+        thresholds = CutoffThresholds(
+            drop_db=self._settings.cutoff_drop_db,
+            audible_dbfs=self._settings.audible_dbfs,
+            min_sample_rate_hz=self._settings.min_sample_rate_hz,
+        )
+        edges = self._settings.band_edges_hz
+        cutoff = find_cutoff(levels, edges, stream.sample_rate, thresholds)
+        if cutoff is not None:
+            yield self._finding(subject, cutoff.describe())
+
+
+class MalwareCheck(Check):
+    name: ClassVar[str] = "malware"
+    measurements: ClassVar[tuple[type[Measurement], ...]] = (MalwareMeasurement,)
+    kinds: ClassVar[frozenset[FileKind]] = frozenset(FileKind)
+
+    @override
+    def evaluate(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> Iterator[Finding]:
+        signature = facts.get(MalwareMeasurement).signature
+        if signature is not None:
+            yield self._finding(subject, signature)
+
+
+CHECK_TYPES: tuple[type[Check], ...] = (
+    TypeCheck,
+    ContentCheck,
+    DecodeCheck,
+    FlacCheck,
+    TranscodeCheck,
+    MalwareCheck,
+)

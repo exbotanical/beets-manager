@@ -1,0 +1,386 @@
+import hashlib
+import re
+import tempfile
+import time
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from functools import cached_property
+from typing import TYPE_CHECKING, BinaryIO, ClassVar, Protocol, override
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict
+
+from beets_manager.checks.measurements import (
+    MALWARE_ANALYZER,
+    AudioMeasurement,
+    ContentMeasurement,
+    FlacMeasurement,
+    MalwareMeasurement,
+    Measurement,
+    StreamMeasurement,
+)
+from beets_manager.checks.spectrum import CHUNK_BYTES, BandAccumulator
+from beets_manager.runtime.errors import ToolError
+from beets_manager.runtime.processes import CommandRunner, Tool, ToolSet, capture
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
+
+    from beets_manager.config.model import CheckSettings
+    from beets_manager.runtime.fs import Digest, FileStamp
+
+VERSION_DIGEST_LENGTH = 16
+IMAGE_DECODER_LINE = re.compile(r"^\[(png|mjpeg|bmp|gif|webp|tiff) @ ")
+DAMAGED_FRAME_LINE = "Error submitting packet to decoder"
+CLAMAV_FOUND_SUFFIX = " FOUND"
+CLAMAV_STATUSES = frozenset({0, 1})
+CLAMAV_DATE_FORMAT = "%a %b %d %H:%M:%S %Y"
+SECONDS_PER_DAY = 86_400
+# The output options of the decode: mono float32 PCM on stdout, or every audio stream
+# decoded and discarded.
+PCM_OUTPUT = ("-map", "0:a:0", "-ac", "1", "-f", "f32le", "-")
+NULL_OUTPUT = ("-map", "0:a", "-f", "null", "-")
+
+
+@dataclass(frozen=True, slots=True)
+class FileSubject:
+    path: Path
+    digest: Digest
+    stamp: FileStamp
+
+    @property
+    def size(self) -> int:
+        return self.stamp.size
+
+    @property
+    def extension(self) -> str:
+        # As in soulseek_check: the text after the last dot of a name that contains
+        # one, so that ".hidden" has the extension "hidden".
+        name = self.path.name
+        return name.rpartition(".")[2].lower() if "." in name else ""
+
+
+@dataclass(frozen=True, slots=True)
+class AnalyzerContext:
+    runner: CommandRunner
+    tools: ToolSet
+    settings: CheckSettings
+    notify: Callable[[str], None]
+    clock: Callable[[], float] = time.time
+
+
+class MeasurementSource(Protocol):
+    def get[M: Measurement](self, model: type[M]) -> M: ...
+
+
+class Analyzer[M: Measurement](ABC):
+    """Measures one property of a file; the measurement depends only on content."""
+
+    name: ClassVar[str]
+    model: ClassVar[type[Measurement]]
+    tools: ClassVar[frozenset[Tool]] = frozenset()
+    optional_tools: ClassVar[frozenset[Tool]] = frozenset()
+    depends_on: ClassVar[tuple[type[Measurement], ...]] = ()
+
+    def __init__(self, context: AnalyzerContext) -> None:
+        self._context: AnalyzerContext = context
+
+    @abstractmethod
+    def version(self) -> str: ...
+
+    @abstractmethod
+    def measure(self, subject: FileSubject, facts: MeasurementSource) -> M: ...
+
+    def _tool(self, tool: Tool) -> str:
+        return self._context.tools.path(tool)
+
+
+class BatchAnalyzer[M: Measurement](Analyzer[M], ABC):
+    """Measures many files in one tool invocation, on a thread of its own."""
+
+    @abstractmethod
+    def measure_many(self, subjects: Sequence[FileSubject]) -> Mapping[Digest, M]: ...
+
+    def reserved_cores(self) -> int:
+        return 0
+
+    @override
+    def measure(self, subject: FileSubject, facts: MeasurementSource) -> M:
+        return self.measure_many([subject])[subject.digest]
+
+
+class ToolAnalyzer[M: Measurement](Analyzer[M], ABC):
+    """Versions measurements by a revision, the tool's version line, and parameters."""
+
+    revision: ClassVar[int]
+    version_argv: ClassVar[tuple[Tool, str]]
+
+    @override
+    def version(self) -> str:
+        return self._version
+
+    def parameters(self) -> tuple[str, ...]:
+        return ()
+
+    @cached_property
+    def _version(self) -> str:
+        tool, flag = self.version_argv
+        result = capture(self._context.runner, [self._tool(tool), flag])
+        if result.returncode != 0:
+            message = f"{tool} {flag} exited with status {result.returncode}"
+            raise ToolError(message)
+        first_line = result.stdout.decode(errors="replace").partition("\n")[0]
+        material = "\n".join((first_line, *self.parameters())).encode()
+        digest = hashlib.sha256(material).hexdigest()[:VERSION_DIGEST_LENGTH]
+        return f"{self.revision}:{digest}"
+
+
+def decode_argv(ffmpeg: str, path: Path) -> list[str]:
+    return [ffmpeg, "-nostdin", "-threads", "1", "-v", "repeat+error", "-i", str(path)]
+
+
+def is_lossless(codec: str | None, patterns: Sequence[str]) -> bool:
+    return codec is not None and any(fnmatchcase(codec, glob) for glob in patterns)
+
+
+def count_damaged_frames(stderr: bytes) -> int:
+    errors = [
+        line
+        for line in stderr.decode(errors="replace").splitlines()
+        if line and not IMAGE_DECODER_LINE.match(line)
+    ]
+    return sum(DAMAGED_FRAME_LINE in line for line in errors) or len(errors)
+
+
+class ContentAnalyzer(ToolAnalyzer[ContentMeasurement]):
+    name: ClassVar[str] = "content"
+    model: ClassVar[type[Measurement]] = ContentMeasurement
+    tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FILE})
+    revision: ClassVar[int] = 1
+    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FILE, "--version")
+
+    @override
+    def measure(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> ContentMeasurement:
+        argv = [self._tool(Tool.FILE), "-b", "--", str(subject.path)]
+        result = capture(self._context.runner, argv)
+        if result.returncode != 0:
+            message = f"file exited with status {result.returncode} on {subject.path}"
+            raise ToolError(message)
+        description = result.stdout.decode(errors="replace").strip()
+        return ContentMeasurement(description=description)
+
+
+class _ProbedStream(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    codec_name: str | None = None
+    sample_rate: int | None = None
+
+
+class _ProbeOutput(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    streams: tuple[_ProbedStream, ...] = ()
+
+
+class StreamAnalyzer(ToolAnalyzer[StreamMeasurement]):
+    name: ClassVar[str] = "stream"
+    model: ClassVar[type[Measurement]] = StreamMeasurement
+    tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FFPROBE})
+    revision: ClassVar[int] = 1
+    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FFPROBE, "-version")
+
+    @override
+    def measure(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> StreamMeasurement:
+        argv = [
+            self._tool(Tool.FFPROBE),
+            *("-v", "error", "-select_streams", "a"),
+            *("-show_entries", "stream=codec_name,sample_rate", "-of", "json"),
+            *("-i", str(subject.path)),
+        ]
+        result = capture(self._context.runner, argv)
+        if result.returncode != 0:
+            return StreamMeasurement(codec=None, sample_rate=None, audio_streams=0)
+        streams = _ProbeOutput.model_validate_json(result.stdout).streams
+        first = streams[0] if streams else _ProbedStream()
+        return StreamMeasurement(
+            codec=first.codec_name,
+            sample_rate=first.sample_rate,
+            audio_streams=len(streams),
+        )
+
+
+class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
+    """Decodes the audio once: to PCM for band levels when lossless, else to null."""
+
+    name: ClassVar[str] = "audio"
+    model: ClassVar[type[Measurement]] = AudioMeasurement
+    tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FFMPEG})
+    depends_on: ClassVar[tuple[type[Measurement], ...]] = (StreamMeasurement,)
+    revision: ClassVar[int] = 1
+    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FFMPEG, "-version")
+
+    @override
+    def parameters(self) -> tuple[str, ...]:
+        settings = self._context.settings
+        return (
+            f"numpy {np.__version__}",
+            f"bands {list(settings.band_edges_hz)}",
+            f"chunk {CHUNK_BYTES}",
+            f"lossless {list(settings.lossless_codecs)}",
+        )
+
+    @override
+    def measure(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> AudioMeasurement:
+        stream = facts.get(StreamMeasurement)
+        settings = self._context.settings
+        decode = decode_argv(self._tool(Tool.FFMPEG), subject.path)
+        bands: tuple[float, ...] | None = None
+        if (
+            stream.audio_streams == 1
+            and stream.sample_rate is not None
+            and is_lossless(stream.codec, settings.lossless_codecs)
+        ):
+            pcm = self._context.runner.stream([*decode, *PCM_OUTPUT], _accumulate)
+            returncode, stderr = pcm.returncode, pcm.stderr
+            if returncode == 0:
+                edges = settings.band_edges_hz
+                bands = pcm.value.band_levels_dbfs(stream.sample_rate, edges)
+        else:
+            null = capture(self._context.runner, [*decode, *NULL_OUTPUT])
+            returncode, stderr = null.returncode, null.stderr
+        decodable = returncode == 0
+        return AudioMeasurement(
+            decodable=decodable,
+            damaged_frames=count_damaged_frames(stderr) if decodable else 0,
+            band_levels_dbfs=bands,
+        )
+
+
+class FlacAnalyzer(ToolAnalyzer[FlacMeasurement]):
+    name: ClassVar[str] = "flac"
+    model: ClassVar[type[Measurement]] = FlacMeasurement
+    tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FLAC})
+    revision: ClassVar[int] = 1
+    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FLAC, "--version")
+
+    @override
+    def measure(
+        self, subject: FileSubject, facts: MeasurementSource
+    ) -> FlacMeasurement:
+        argv = [self._tool(Tool.FLAC), "-t", "-s", "--", str(subject.path)]
+        result = capture(self._context.runner, argv)
+        return FlacMeasurement(passed=result.returncode == 0)
+
+
+class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
+    """Scans with clamd when it answers, else with clamscan; results never expire."""
+
+    name: ClassVar[str] = MALWARE_ANALYZER
+    model: ClassVar[type[Measurement]] = MalwareMeasurement
+    tools: ClassVar[frozenset[Tool]] = frozenset({Tool.CLAMSCAN})
+    optional_tools: ClassVar[frozenset[Tool]] = frozenset({Tool.CLAMDSCAN})
+
+    @override
+    def version(self) -> str:
+        return self.name
+
+    @override
+    def reserved_cores(self) -> int:
+        return int(self._scanner[0] == self._tool(Tool.CLAMSCAN))
+
+    @override
+    def measure_many(
+        self, subjects: Sequence[FileSubject]
+    ) -> Mapping[Digest, MalwareMeasurement]:
+        self._warn_old_signatures()
+        paths = [str(subject.path) for subject in subjects]
+        unlisted = [path for path in paths if "\n" in path]
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as listing:
+            _ = listing.writelines(f"{path}\n" for path in paths if "\n" not in path)
+            listing.flush()
+            argv = [
+                *self._scanner,
+                *("--infected", "--no-summary", f"--file-list={listing.name}"),
+                *(["--", *unlisted] if unlisted else []),
+            ]
+            result = capture(self._context.runner, argv)
+        if result.returncode not in CLAMAV_STATUSES:
+            message = f"{argv[0]} exited with status {result.returncode}"
+            raise ToolError(message)
+        output = result.stdout.decode(errors="surrogateescape")
+        signatures = parse_clamav_findings(output, paths)
+        return {
+            subject.digest: MalwareMeasurement(
+                signature=signatures.get(str(subject.path))
+            )
+            for subject in subjects
+        }
+
+    @cached_property
+    def _scanner(self) -> tuple[str, ...]:
+        tools = self._context.tools
+        if tools.has(Tool.CLAMDSCAN):
+            clamdscan = tools.path(Tool.CLAMDSCAN)
+            if (
+                capture(self._context.runner, [clamdscan, "--ping", "1"]).returncode
+                == 0
+            ):
+                return (clamdscan, "--fdpass", "--multiscan")
+        self._context.notify(
+            "clamd does not answer, so clamscan scans the files one at a time"
+        )
+        return (self._tool(Tool.CLAMSCAN),)
+
+    def _warn_old_signatures(self) -> None:
+        argv = [self._tool(Tool.CLAMSCAN), "--version"]
+        version_line = capture(self._context.runner, argv).stdout.decode(
+            errors="replace"
+        )
+        # The line reads "ClamAV 1.5.4/28194/Tue Nov 24 22:26:59 2026".
+        built_text = version_line.strip().rpartition("/")[2]
+        try:
+            built = time.mktime(time.strptime(built_text, CLAMAV_DATE_FORMAT))
+        except ValueError:
+            return
+        age_days = int((self._context.clock() - built) // SECONDS_PER_DAY)
+        if age_days > self._context.settings.signature_max_age_days:
+            self._context.notify(
+                f"the ClamAV signatures are {age_days} days old; run sudo freshclam"
+            )
+
+
+def parse_clamav_findings(output: str, paths: Sequence[str]) -> dict[str, str]:
+    # Each finding reads "PATH: SIGNATURE FOUND". Longer paths match first, so that a
+    # path that extends another path with ": " is attributed to itself.
+    remaining = f"\n{output}"
+    found: dict[str, str] = {}
+    for path in sorted(set(paths), key=len, reverse=True):
+        prefix = re.escape(f"\n{path}: ")
+        suffix = re.escape(CLAMAV_FOUND_SUFFIX)
+        if match := re.search(f"{prefix}([^\n]*){suffix}(?=\n|$)", remaining):
+            found[path] = match.group(1)
+            remaining = remaining[: match.start()] + remaining[match.end() :]
+    return found
+
+
+def _accumulate(output: BinaryIO) -> BandAccumulator:
+    accumulator = BandAccumulator()
+    while chunk := output.read(CHUNK_BYTES):
+        accumulator.add(np.frombuffer(chunk, dtype=np.float32))
+    return accumulator
+
+
+ANALYZER_TYPES: tuple[type[Analyzer[Measurement]], ...] = (
+    ContentAnalyzer,
+    StreamAnalyzer,
+    AudioAnalyzer,
+    FlacAnalyzer,
+    MalwareAnalyzer,
+)

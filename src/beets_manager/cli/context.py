@@ -1,0 +1,82 @@
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from functools import cached_property
+from typing import TYPE_CHECKING, Self
+
+from rich.console import Console
+
+from beets_manager.cache.legacy import LegacyTsvImporter
+from beets_manager.cache.store import MeasurementCache
+from beets_manager.runtime.progress import (
+    PREFIX,
+    HeartbeatProgress,
+    ProgressSink,
+    ProgressState,
+    RichProgress,
+)
+
+if TYPE_CHECKING:
+    from types import TracebackType
+
+    from beets_manager.config.model import Settings
+    from beets_manager.runtime.dirs import AppDirs
+    from beets_manager.runtime.processes import ChildRegistry, CommandRunner
+    from beets_manager.runtime.signals import ShutdownController
+
+
+def write_notice(console: Console, message: str) -> None:
+    console.out(f"{PREFIX}: {message}", highlight=False)
+
+
+@dataclass
+class AppContext:
+    """The services one command invocation shares; built once per process."""
+
+    settings: Settings
+    dirs: AppDirs
+    runner: CommandRunner
+    children: ChildRegistry
+    shutdown: ShutdownController
+    verbose: bool = False
+    quiet: bool = False
+    search_path: str | None = None
+    output: Console = field(default_factory=lambda: Console(soft_wrap=True))
+    notices: Console = field(
+        default_factory=lambda: Console(stderr=True, soft_wrap=True)
+    )
+    resources: ExitStack = field(default_factory=ExitStack)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        _exc_type: type[BaseException] | None,
+        _exc: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> None:
+        self.resources.close()
+
+    def emit(self, line: str) -> None:
+        self.output.out(line, highlight=False)
+
+    def notify(self, message: str) -> None:
+        write_notice(self.notices, message)
+
+    @cached_property
+    def cache(self) -> MeasurementCache:
+        cache = self.resources.enter_context(MeasurementCache.open(self.dirs.cache_db))
+        tsv = self.settings.paths.legacy_check_cache
+        _ = LegacyTsvImporter(cache, tsv).import_once()
+        return cache
+
+    def progress(self) -> ProgressSink:
+        if self.quiet:
+            return ProgressState()
+        if self.notices.is_terminal:
+            return RichProgress(self.notices, verbose=self.verbose)
+        return HeartbeatProgress(
+            self.notices.out,
+            self.settings.output.heartbeat_seconds,
+            verbose=self.verbose,
+        )

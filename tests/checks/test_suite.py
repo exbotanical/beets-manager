@@ -1,0 +1,146 @@
+from pathlib import Path
+
+import pytest
+
+from beets_manager.checks.analyzers import FileSubject
+from beets_manager.checks.measurements import (
+    AudioMeasurement,
+    ContentMeasurement,
+    FlacMeasurement,
+    MalwareMeasurement,
+    Measurement,
+    StreamMeasurement,
+)
+from beets_manager.checks.suite import CheckSuite
+from beets_manager.runtime.fs import Digest, FileStamp
+from tests.fakes import StaticFacts, check_settings
+
+GENUINE = (-45.8, -46.1, -46.4, -46.7, -46.9, -47.2, -47.3)
+TRANSCODED = (-46.2, -46.4, -46.8, -49.7, -102.1, -103.9, -104.7)
+FLAC_STREAM = StreamMeasurement(codec="flac", sample_rate=44100, audio_streams=1)
+MP3_STREAM = StreamMeasurement(codec="mp3", sample_rate=44100, audio_streams=1)
+FLAC_CONTENT = ContentMeasurement(description="FLAC audio bitstream data")
+MP3_CONTENT = ContentMeasurement(description="Audio file with ID3 version 2.4.0")
+CLEAN = MalwareMeasurement(signature=None)
+
+
+def _audio(
+    *, decodable: bool = True, damaged: int = 0, bands: tuple[float, ...] | None = None
+) -> AudioMeasurement:
+    return AudioMeasurement(
+        decodable=decodable, damaged_frames=damaged, band_levels_dbfs=bands
+    )
+
+
+def _mp3(
+    audio: AudioMeasurement, malware: MalwareMeasurement = CLEAN
+) -> list[Measurement]:
+    return [MP3_CONTENT, MP3_STREAM, audio, malware]
+
+
+FIXTURES: list[tuple[str, list[Measurement], list[str]]] = [
+    (
+        "01.flac",
+        [
+            FLAC_CONTENT,
+            FLAC_STREAM,
+            _audio(bands=GENUINE),
+            FlacMeasurement(passed=True),
+            CLEAN,
+        ],
+        [],
+    ),
+    (
+        "02.flac",
+        [
+            FLAC_CONTENT,
+            FLAC_STREAM,
+            _audio(decodable=False),
+            FlacMeasurement(passed=False),
+            CLEAN,
+        ],
+        ["decode: ffmpeg cannot decode the file", "flac: flac -t reports an error"],
+    ),
+    (
+        "03.flac",
+        [
+            FLAC_CONTENT,
+            FLAC_STREAM,
+            _audio(bands=TRANSCODED),
+            FlacMeasurement(passed=True),
+            CLEAN,
+        ],
+        ["transcode: 52 dB drop at 17 kHz"],
+    ),
+    ("04.mp3", _mp3(_audio()), []),
+    (
+        "11.wma",
+        [
+            ContentMeasurement(description="Microsoft ASF"),
+            StreamMeasurement(codec="wmav2", sample_rate=44100, audio_streams=1),
+            _audio(),
+            CLEAN,
+        ],
+        [],
+    ),
+    (
+        "05.mp3",
+        [ContentMeasurement(description="ASCII text"), _audio(decodable=False), CLEAN],
+        ["content: ASCII text"],
+    ),
+    (
+        "06.mp3",
+        _mp3(_audio(), MalwareMeasurement(signature="Eicar-Test-Signature")),
+        ["malware: Eicar-Test-Signature"],
+    ),
+    ("07.mp3", _mp3(_audio(damaged=1)), ["decode: 1 damaged frame (warning)"]),
+    ("08.mp3", _mp3(_audio(damaged=50)), ["decode: 50 damaged frames (warning)"]),
+    ("09.mp3", _mp3(_audio(damaged=51)), ["decode: 51 damaged frames"]),
+    ("README", [CLEAN], ["type: neither audio nor artwork"]),
+    ("setup.exe", [CLEAN], ["type: neither audio nor artwork"]),
+    (
+        "cover.JPG",
+        [ContentMeasurement(description="JPEG image data, JFIF standard 1.01"), CLEAN],
+        [],
+    ),
+    (
+        "back.png",
+        [ContentMeasurement(description="ASCII text"), CLEAN],
+        ["content: ASCII text"],
+    ),
+    ("notes.txt", [CLEAN], []),
+    ("info.nfo", [CLEAN], []),
+    (
+        "10.wav",
+        [
+            ContentMeasurement(description="RIFF (little-endian) data, WAVE audio"),
+            StreamMeasurement(codec="pcm_s16le", sample_rate=22050, audio_streams=1),
+            _audio(bands=TRANSCODED),
+            CLEAN,
+        ],
+        [],
+    ),
+]
+
+
+@pytest.mark.parametrize(("name", "measurements", "expected"), FIXTURES)
+def test_findings(
+    name: str, measurements: list[Measurement], expected: list[str]
+) -> None:
+    path = Path("/downloads/album") / name
+    subject = FileSubject(path, Digest(bytes(32)), FileStamp(1, 0, 0, 0))
+    suite = CheckSuite.from_settings(check_settings())
+    findings = suite.evaluate(subject, StaticFacts(measurements), set())
+    assert [finding.render() for finding in findings] == [
+        f"{path}: {line}" for line in expected
+    ]
+
+
+def test_select_and_partition() -> None:
+    suite = CheckSuite.from_settings(check_settings()).select({"decode", "malware"})
+    now, later = suite.partition(lambda model: model is MalwareMeasurement)
+    assert (suite.names, now.names, later.names) == (
+        ("decode", "malware"),
+        ("decode",),
+        ("malware",),
+    )

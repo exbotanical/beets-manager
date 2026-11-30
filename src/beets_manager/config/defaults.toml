@@ -1,0 +1,45 @@
+# Every default setting. A user config.toml replaces any of these values.
+
+[paths]
+ignore = []
+share = "~/soulseek/share"
+replaced = "~/music_uncategorized/replaced"
+replaced_log = "~/music_uncategorized/replaced.log"
+archive_subfolder = "music_archive"
+legacy_check_cache = "~/.cache/soulseek/check.tsv"
+
+[beets]
+disabled_plugins = ["chroma", "proposal", "candidates"]
+
+[check]
+audio_extensions = [
+  "aac", "aif", "aiff", "alac", "ape", "flac", "m4a", "m4p",
+  "mp3", "mp4", "mpc", "ogg", "opus", "wav", "wma", "wv",
+]
+image_extensions = ["jpg", "jpeg", "png", "webp"]
+note_extensions = ["cue", "log", "nfo", "txt"]
+lossless_codecs = ["flac", "alac", "ape", "wavpack", "tta", "pcm_*"]
+audio_content_pattern = "audio|flac|mpeg|ogg|wave|iso media|asf"
+image_content_pattern = "image"
+band_edges_hz = [13000, 14000, 15000, 16000, 17000, 18000, 19000, 20000]
+cutoff_drop_db = 30
+audible_dbfs = -90
+min_sample_rate_hz = 44100
+max_damaged_frames = 50
+signature_max_age_days = 3
+
+[import]
+image_types = { "image/jpeg" = "jpg", "image/png" = "png" }
+
+[resources]
+workers = 0
+nice = 19
+io_class = "idle"
+
+[logging]
+level = "INFO"
+max_bytes = 5242880
+backup_count = 5
+
+[output]
+heartbeat_seconds = 10

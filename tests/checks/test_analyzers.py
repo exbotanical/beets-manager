@@ -1,0 +1,322 @@
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from beets_manager.checks.analyzers import (
+    CLAMAV_DATE_FORMAT,
+    AudioAnalyzer,
+    ContentAnalyzer,
+    FileSubject,
+    FlacAnalyzer,
+    MalwareAnalyzer,
+    StreamAnalyzer,
+    count_damaged_frames,
+    is_lossless,
+    parse_clamav_findings,
+)
+from beets_manager.checks.measurements import (
+    AudioMeasurement,
+    ContentMeasurement,
+    FlacMeasurement,
+    MalwareMeasurement,
+    StreamMeasurement,
+)
+from beets_manager.runtime.errors import ToolError
+from beets_manager.runtime.fs import Digest, FileStamp
+from beets_manager.runtime.processes import Tool
+from tests.fakes import (
+    TOOL_PATHS,
+    RecordedRunner,
+    Recording,
+    StaticFacts,
+    analyzer_context,
+    version_recordings,
+)
+
+DAMAGED = "[aist#0:0/mp3 @ 0x5555] Error submitting packet to decoder: Invalid data"
+NOW = time.mktime(time.strptime("Sat Nov 29 12:00:00 2025", CLAMAV_DATE_FORMAT))
+
+
+def _subject(path: str, index: int = 0) -> FileSubject:
+    return FileSubject(
+        Path(path), Digest(index.to_bytes(32)), FileStamp(10, 0, index, 1)
+    )
+
+
+def _runner(*recordings: tuple[tuple[str, ...], Recording]) -> RecordedRunner:
+    return RecordedRunner([*recordings, *version_recordings()])
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("01.flac", "flac"),
+        ("cover.JPG", "jpg"),
+        ("README", ""),
+        (".hidden", "hidden"),
+        ("archive.tar.gz", "gz"),
+    ],
+)
+def test_extension(name: str, expected: str) -> None:
+    assert _subject(f"/music/a.b/{name}").extension == expected
+
+
+@pytest.mark.parametrize(
+    ("stderr", "expected"),
+    [
+        ("", 0),
+        ("\n\n", 0),
+        ("[png @ 0x5555] Invalid PNG signature 0xFFD8FFE000104A46.\n", 0),
+        ("[mjpeg @ 0x1] unable to decode APP fields\n[gif @ 0x2] bad\n", 0),
+        (f"{DAMAGED}\n", 1),
+        (f"{DAMAGED}\n" * 51, 51),
+        (f"[png @ 0x1] bad\n{DAMAGED}\nother decoder line\n", 1),
+        ("[mp3float @ 0x1] invalid block type\nheader missing\n", 2),
+    ],
+)
+def test_count_damaged_frames(stderr: str, expected: int) -> None:
+    assert count_damaged_frames(stderr.encode()) == expected
+
+
+@pytest.mark.parametrize(
+    ("codec", "expected"),
+    [
+        ("flac", True),
+        ("pcm_s16le", True),
+        ("alac", True),
+        ("mp3", False),
+        (None, False),
+    ],
+)
+def test_is_lossless(*, codec: str | None, expected: bool) -> None:
+    assert is_lossless(codec, ("flac", "alac", "pcm_*")) is expected
+
+
+def test_content_analyzer_reads_the_description() -> None:
+    runner = _runner((("*/file", "/a/01.mp3"), Recording(stdout=b"ASCII text\n")))
+    measured = ContentAnalyzer(analyzer_context(runner)).measure(
+        _subject("/a/01.mp3"), StaticFacts(())
+    )
+    assert measured == ContentMeasurement(description="ASCII text")
+
+
+def test_content_analyzer_raises_when_file_fails() -> None:
+    runner = _runner((("*/file", "/a/01.mp3"), Recording(returncode=1)))
+    analyzer = ContentAnalyzer(analyzer_context(runner))
+    with pytest.raises(ToolError):
+        _ = analyzer.measure(_subject("/a/01.mp3"), StaticFacts(()))
+
+
+@pytest.mark.parametrize(
+    ("recording", "expected"),
+    [
+        (
+            Recording(
+                stdout=b'{"streams": [{"codec_name": "flac", "sample_rate": "44100"}]}'
+            ),
+            StreamMeasurement(codec="flac", sample_rate=44100, audio_streams=1),
+        ),
+        (
+            Recording(
+                stdout=b'{"streams": [{"codec_name": "mp3"}, {"codec_name": "aac"}]}'
+            ),
+            StreamMeasurement(codec="mp3", sample_rate=None, audio_streams=2),
+        ),
+        (
+            Recording(stdout=b"{}"),
+            StreamMeasurement(codec=None, sample_rate=None, audio_streams=0),
+        ),
+        (
+            Recording(returncode=1),
+            StreamMeasurement(codec=None, sample_rate=None, audio_streams=0),
+        ),
+    ],
+)
+def test_stream_analyzer(recording: Recording, expected: StreamMeasurement) -> None:
+    runner = _runner((("*/ffprobe", "/a/01.flac"), recording))
+    measured = StreamAnalyzer(analyzer_context(runner)).measure(
+        _subject("/a/01.flac"), StaticFacts(())
+    )
+    assert measured == expected
+
+
+def _pcm(seconds: float = 1.0) -> bytes:
+    noise = np.random.default_rng(7).uniform(-0.5, 0.5, int(44100 * seconds))
+    return noise.astype(np.float32).tobytes()
+
+
+LOSSLESS = StreamMeasurement(codec="flac", sample_rate=44100, audio_streams=1)
+LOSSY = StreamMeasurement(codec="mp3", sample_rate=44100, audio_streams=1)
+
+
+@pytest.mark.parametrize(
+    ("stream", "recording", "expected"),
+    [
+        (LOSSLESS, ("f32le", Recording(stdout=_pcm())), (True, 0, 7)),
+        (LOSSLESS, ("f32le", Recording(returncode=234)), (False, 0, None)),
+        (LOSSY, ("null", Recording(stderr=f"{DAMAGED}\n".encode())), (True, 1, None)),
+        (LOSSY, ("null", Recording(returncode=69, stderr=b"x\n")), (False, 0, None)),
+    ],
+)
+def test_audio_analyzer(
+    stream: StreamMeasurement,
+    recording: tuple[str, Recording],
+    expected: tuple[bool, int, int | None],
+) -> None:
+    output, answer = recording
+    runner = _runner((("*/ffmpeg", "/a/01.flac", output), answer))
+    measured = AudioAnalyzer(analyzer_context(runner)).measure(
+        _subject("/a/01.flac"), StaticFacts((stream,))
+    )
+    bands = measured.band_levels_dbfs
+    observed = (measured.decodable, measured.damaged_frames, bands and len(bands))
+    assert observed == expected
+
+
+@pytest.mark.parametrize(("returncode", "expected"), [(0, True), (1, False)])
+def test_flac_analyzer(*, returncode: int, expected: bool) -> None:
+    runner = _runner((("*/flac", "-t", "/a/01.flac"), Recording(returncode=returncode)))
+    measured = FlacAnalyzer(analyzer_context(runner)).measure(
+        _subject("/a/01.flac"), StaticFacts(())
+    )
+    assert measured == FlacMeasurement(passed=expected)
+
+
+def test_versions_follow_tool_versions_except_malware() -> None:
+    def versions(ffmpeg: str) -> tuple[str, str, str]:
+        context = analyzer_context(RecordedRunner(version_recordings(ffmpeg=ffmpeg)))
+        return (
+            AudioAnalyzer(context).version(),
+            FlacAnalyzer(context).version(),
+            MalwareAnalyzer(context).version(),
+        )
+
+    first, second = versions("ffmpeg version 8.0"), versions("ffmpeg version 8.1")
+    assert (first[0] != second[0], first[1:] == second[1:], first[2]) == (
+        True,
+        True,
+        "malware",
+    )
+
+
+def test_version_raises_when_the_tool_fails() -> None:
+    runner = RecordedRunner([(("*/flac", "--version"), Recording(returncode=1))])
+    with pytest.raises(ToolError):
+        _ = FlacAnalyzer(analyzer_context(runner)).version()
+
+
+def _clam(
+    ping: int, output: bytes, *, status: int = 1, date: str = "Fri Nov 28 22:26:59 2025"
+) -> RecordedRunner:
+    finding = Recording(returncode=status, stdout=output)
+    return RecordedRunner(
+        [
+            (("*/clamdscan", "--ping"), Recording(returncode=ping)),
+            (("*/clamdscan", "--file-list=*"), finding),
+            (
+                ("*/clamscan", "--version"),
+                Recording(stdout=f"ClamAV 1.5.4/1/{date}\n".encode()),
+            ),
+            (("*/clamscan", "--file-list=*"), finding),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("ping", "scanner", "notices"),
+    [
+        (0, "clamdscan", []),
+        (
+            1,
+            "clamscan",
+            ["clamd does not answer, so clamscan scans the files one at a time"],
+        ),
+    ],
+)
+def test_scanner_choice(ping: int, scanner: str, notices: list[str]) -> None:
+    output = f"/a/01.flac: {scanner}-Signature FOUND\n".encode()
+    seen: list[str] = []
+    context = analyzer_context(_clam(ping, output), seen, clock=lambda: NOW)
+    analyzer = MalwareAnalyzer(context)
+    measured = analyzer.measure_many(
+        [_subject("/a/01.flac"), _subject("/a/02.flac", 1)]
+    )
+    signatures = [measurement.signature for measurement in measured.values()]
+    assert (signatures, seen, analyzer.reserved_cores()) == (
+        [f"{scanner}-Signature", None],
+        notices,
+        int(scanner == "clamscan"),
+    )
+
+
+def test_newline_paths_are_passed_as_arguments() -> None:
+    path = "/a/odd\nname.flac"
+    runner = RecordedRunner(
+        [
+            (("*/clamscan", "--version"), Recording(stdout=b"ClamAV 1.5.4\n")),
+            (
+                ("*/clamscan", "--file-list=*", "--", path),
+                Recording(
+                    returncode=1, stdout=f"{path}: Odd-Signature FOUND\n".encode()
+                ),
+            ),
+        ]
+    )
+    tools = {tool: TOOL_PATHS[tool] for tool in (Tool.CLAMSCAN,)}
+    analyzer = MalwareAnalyzer(analyzer_context(runner, tools=tools))
+    measured = analyzer.measure(_subject(path), StaticFacts(()))
+    assert measured == MalwareMeasurement(signature="Odd-Signature")
+
+
+def test_scanner_error_raises() -> None:
+    analyzer = MalwareAnalyzer(analyzer_context(_clam(0, b"", status=2)))
+    with pytest.raises(ToolError):
+        _ = analyzer.measure_many([_subject("/a/01.flac")])
+
+
+@pytest.mark.parametrize(
+    ("date", "notices"),
+    [
+        ("Wed Nov 26 12:00:00 2025", []),
+        ("not a date", []),
+        (
+            "Mon Nov 17 00:00:00 2025",
+            ["the ClamAV signatures are 12 days old; run sudo freshclam"],
+        ),
+    ],
+)
+def test_signature_age_notice(date: str, notices: list[str]) -> None:
+    seen: list[str] = []
+    context = analyzer_context(_clam(0, b"", date=date), seen, clock=lambda: NOW)
+    _ = MalwareAnalyzer(context).measure_many([_subject("/a/01.flac")])
+    assert seen == notices
+
+
+@pytest.mark.parametrize(
+    ("output", "paths", "expected"),
+    [
+        ("/a/x.flac: Sig FOUND\n", ["/a/x.flac", "/a/y.flac"], {"/a/x.flac": "Sig"}),
+        (
+            "/a/x: b.flac: Inner FOUND\n/a/x: Outer FOUND\n",
+            ["/a/x", "/a/x: b.flac"],
+            {"/a/x: b.flac": "Inner", "/a/x": "Outer"},
+        ),
+        ("/a/n\nl.flac: Sig FOUND\n", ["/a/n\nl.flac"], {"/a/n\nl.flac": "Sig"}),
+        ("/a/x.flac: Sig\n", ["/a/x.flac"], {}),
+        ("", ["/a/x.flac"], {}),
+    ],
+)
+def test_parse_clamav_findings(
+    output: str, paths: list[str], expected: dict[str, str]
+) -> None:
+    assert parse_clamav_findings(output, paths) == expected
+
+
+def test_audio_measurement_survives_the_cache_roundtrip() -> None:
+    measurement = AudioMeasurement(
+        decodable=True, damaged_frames=0, band_levels_dbfs=(-200.0, -45.5)
+    )
+    reloaded = AudioMeasurement.model_validate_json(measurement.model_dump_json())
+    assert reloaded == measurement
