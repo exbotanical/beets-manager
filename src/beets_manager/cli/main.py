@@ -118,5 +118,10 @@ def _invoke(
     except OSError as error:
         context.warn(str(error))
         code = ExitCode.USAGE
+    except Exception as error:
+        log.exception("unexpected error")
+        name = type(error).__name__
+        context.warn(f"unexpected {name}; its traceback is in {context.dirs.log_file}")
+        code = ExitCode.FAILURE
     log.info("exit %d after %.3f s", code, time.monotonic() - started)
     return code

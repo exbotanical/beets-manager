@@ -27,6 +27,8 @@ APPLY = ApplyOptions(apply=True)
 DRY_RUN = ApplyOptions(apply=True, dry_run=True)
 DRUMMING = release("rel-drumming", "Steve Reich", "Drumming", ["Part I", "Part II"])
 EIGHTEEN = release("rel-18", "Steve Reich", "Music for 18 Musicians", ["Pulses"])
+# A catalog with integer_ids answers the integer release ID 440955.
+DISCOGS_DRUMMING = release("440955", "Steve Reich", "Drumming", ["Part I", "Part II"])
 
 # A category that no album has yet, confirmed, and no genres.
 NEW_CATEGORY = ["noise", "y", "-"]
@@ -340,6 +342,35 @@ def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:
 def test_apply_without_saved_plans_is_a_usage_error(world: World) -> None:
     with pytest.raises(UsageError):
         _ = world.apply([])
+
+
+def _discogs_folder(world: World) -> Path:
+    folder = world.root / "downloads/drumming"
+    world.recordings = AlbumFolder(folder, DISCOGS_DRUMMING).write()
+    world.env.write_releases(FakeCatalog(releases=[DISCOGS_DRUMMING], integer_ids=True))
+    return folder
+
+
+@pytest.mark.parametrize("release_id", [None, "440955"], ids=["search", "by-id"])
+def test_a_discogs_match_is_planned_with_its_release_id_as_text(
+    world: World, release_id: str | None
+) -> None:
+    folder = _discogs_folder(world)
+    code = world.propose([folder], release_id)
+    plan = PlanStore(world.harness.dirs.plans).load(folder)
+    assert (code, plan.release_id) == (ExitCode.OK, "440955")
+
+
+def test_apply_imports_the_planned_discogs_release(world: World) -> None:
+    folder = _discogs_folder(world)
+    assert world.propose([folder]) == ExitCode.OK
+    code = world.apply([folder], NEW_CATEGORY)
+    albums = [(album.album, album.mb_albumid) for album in world.env.open().albums()]
+    assert (code, albums, world.has_plan(folder)) == (
+        ExitCode.OK,
+        [("Drumming", "440955")],
+        False,
+    )
 
 
 @dataclass(frozen=True, slots=True)

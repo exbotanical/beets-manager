@@ -121,12 +121,12 @@ Each run logs one `perf` record with its timings.
 
 ## Exit codes
 
-| Code     | Meaning                                                               |
-| -------- | --------------------------------------------------------------------- |
-| 0        | Success; warnings and skipped albums do not count as failures         |
-| 1        | A check failed, an import or share change failed, or the lock is held |
-| 2        | A usage, configuration, missing-tool, or beets version error          |
-| 130, 143 | Stopped by SIGINT or SIGTERM                                          |
+| Code     | Meaning                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 0        | Success; warnings and skipped albums do not count as failures                                                                  |
+| 1        | A check failed, an import or share change failed, the lock is held, or an unexpected error occurred, logged with its traceback |
+| 2        | A usage, configuration, missing-tool, or beets version error                                                                   |
+| 130, 143 | Stopped by SIGINT or SIGTERM                                                                                                   |
 
 ## Profiling and stalls
 

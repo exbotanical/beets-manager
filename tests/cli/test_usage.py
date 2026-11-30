@@ -116,6 +116,32 @@ def test_no_config_value_reaches_the_log(environment: Path) -> None:
     )
 
 
+def test_an_unexpected_error_is_logged_with_its_traceback(
+    environment: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # SQLite raises DatabaseError, which no handler expects, on a corrupt cache.
+    cache = _xdg("XDG_CACHE_HOME") / "beets-manager/checks.sqlite3"
+    cache.parent.mkdir(parents=True)
+    _ = cache.write_bytes(b"not a database\n" * 8)
+    config = str(_config(environment))
+    code = _exit_code(["--config", config, "cache", "stats"])
+    log_file = _xdg("XDG_STATE_HOME") / "beets-manager/log/beets-manager.log"
+    text = _log_text()
+    assert (
+        code,
+        "Traceback (most recent call last):" in text,
+        "sqlite3.DatabaseError" in text,
+        "exit 1 after" in text,
+        capfd.readouterr().err.splitlines(),
+    ) == (
+        ExitCode.FAILURE,
+        True,
+        True,
+        True,
+        [f"beets-manager: unexpected DatabaseError; its traceback is in {log_file}"],
+    )
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
