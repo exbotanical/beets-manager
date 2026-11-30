@@ -2,7 +2,7 @@ import json
 import os
 import sqlite3
 import sys
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -10,9 +10,6 @@ from beets_manager.cli.main import main
 from beets_manager.runtime.errors import ExitCode
 from beets_manager.runtime.logs import REDACTED
 from beets_manager.runtime.processes import ChildRegistry, SubprocessRunner, capture
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 SENTINEL = "sentinel-discogs-5b9e"
 
@@ -36,9 +33,8 @@ def environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         tool = tools / name
         _ = tool.write_text(f"#!/bin/sh\n{body}\n")
         tool.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
-    for variable in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
-        monkeypatch.setenv(variable, str(tmp_path / variable.lower()))
+    # The fakes use only the printf builtin; another directory would expose real tools.
+    monkeypatch.setenv("PATH", str(tools))
     return tmp_path
 
 
@@ -52,6 +48,14 @@ def _config(root: Path, *extra: str) -> Path:
     ]
     _ = config.write_text("\n".join(lines))
     return config
+
+
+def _xdg(variable: str) -> Path:
+    return Path(os.environ[variable])
+
+
+def _log_text() -> str:
+    return (_xdg("XDG_STATE_HOME") / "beets-manager/log/beets-manager.log").read_text()
 
 
 def _exit_code(arguments: list[str]) -> object:
@@ -103,8 +107,7 @@ def test_no_config_value_reaches_the_log(environment: Path) -> None:
     album.mkdir()
     _ = (album / "01.mp3").write_text("ok\n")
     code = _exit_code(["--config", str(config), "-v", "check", str(album)])
-    log = environment / "xdg_state_home/beets-manager/log/beets-manager.log"
-    text = log.read_text()
+    text = _log_text()
     assert (code, "exit 0 after" in text, SENTINEL in text) == (
         ExitCode.OK,
         True,
@@ -129,12 +132,8 @@ def test_share_usage_errors_exit_2(environment: Path, arguments: list[str]) -> N
     assert _exit_code(["--config", config, *arguments]) == ExitCode.USAGE
 
 
-def test_beets_secrets_never_reach_the_log(
-    environment: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_beets_secrets_never_reach_the_log(environment: Path) -> None:
     # A subprocess, so that beets loads the discogs plugin and marks its token secret.
-    monkeypatch.setenv("HOME", str(environment))
-    monkeypatch.setenv("XDG_DATA_HOME", str(environment / "xdg_data_home"))
     beets = environment / "beets"
     music = environment / f"music-{SENTINEL}"
     beets.mkdir()
@@ -148,7 +147,7 @@ def test_beets_secrets_never_reach_the_log(
         "discogs": {"user_token": SENTINEL},
     }
     _ = (beets / "config.yaml").write_text(json.dumps(beets_config))
-    rules = environment / "xdg_data_home/beets-manager/share.toml"
+    rules = _xdg("XDG_DATA_HOME") / "beets-manager/share.toml"
     rules.parent.mkdir(parents=True)
     _ = rules.write_text('[[rule]]\nkind = "artist"\nartist = "A"\n')
     config = _config(
@@ -161,9 +160,7 @@ def test_beets_secrets_never_reach_the_log(
     completed = capture(
         SubprocessRunner(ChildRegistry()), [*argv, "-v", "share", "list"]
     )
-    text = (
-        environment / "xdg_state_home/beets-manager/log/beets-manager.log"
-    ).read_text()
+    text = _log_text()
     assert (completed.returncode, SENTINEL in text, REDACTED in text) == (
         0,
         False,

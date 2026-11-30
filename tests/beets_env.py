@@ -64,7 +64,6 @@ class BeetsEnv:
         root.mkdir()
         music.mkdir()
         monkeypatch.setenv("BEETSDIR", str(root))
-        monkeypatch.setenv("HOME", str(tmp_path))
         library_path = root / "library.db"
         releases = tmp_path / "releases.json"
         config = {
