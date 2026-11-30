@@ -15,6 +15,7 @@ from beets.library.exceptions import ReadError
 
 from beets_manager.adapter.beets.gateway import BeetsLibrary
 from beets_manager.adapter.beets.records import album_record
+from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
     Candidate,
     MatchReport,
@@ -22,7 +23,6 @@ from beets_manager.library.backend import (
     PlannedFile,
     ReleaseTrack,
 )
-from beets_manager.runtime.errors import LibraryError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence

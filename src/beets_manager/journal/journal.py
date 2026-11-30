@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, Self
 
 from pydantic import TypeAdapter, ValidationError
 
+from beets_manager.errors import JournalError
 from beets_manager.journal.events import Begin, Committed, JournalEvent
-from beets_manager.runtime.errors import JournalError
 from beets_manager.runtime.fs import fsync_directory
 
 if TYPE_CHECKING:

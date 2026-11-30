@@ -13,6 +13,7 @@ from beets_manager.cli import render
 from beets_manager.runtime.fs import FolderScanner, PathPatterns
 from beets_manager.runtime.priority import worker_count
 from beets_manager.runtime.processes import ToolSet
+from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -29,7 +30,7 @@ def check_engine(context: AppContext, suite: CheckSuite) -> CheckEngine:
     # Command modules import this one, after main has lowered the priority: numpy
     # starts its BLAS threads when it is imported.
     kinds = analyzer_types(suite.measurements())
-    tools = ToolSet.resolve(
+    tools = ToolSet[Tool].resolve(
         required_tools(kinds), optional_tools(kinds), context.search_path
     )
     settings = context.settings

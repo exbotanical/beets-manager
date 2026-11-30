@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Literal
 
+from beets_manager.errors import ImportVerificationError, JournalError
 from beets_manager.journal.events import Committed
-from beets_manager.runtime.errors import ImportVerificationError, JournalError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping

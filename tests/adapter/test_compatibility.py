@@ -16,9 +16,10 @@ from beets_manager.adapter.beets.compatibility import (
 )
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
-from beets_manager.runtime.errors import BeetsVersionError, ToolError
+from beets_manager.errors import BeetsVersionError, ToolError
 from beets_manager.runtime.logs import RedactingFilter
-from beets_manager.runtime.processes import Tool, ToolSet
+from beets_manager.runtime.processes import ToolSet
+from beets_manager.tools import Tool
 from tests.fakes import TOOL_PATHS, RecordedRunner, Recording
 
 if TYPE_CHECKING:
@@ -40,7 +41,7 @@ class Pyproject(BaseModel):
 
 def _guard(system: Recording | None, notices: list[str]) -> BeetsGuard:
     if system is None:
-        compatibility = BeetsCompatibility(RecordedRunner(()), ToolSet())
+        compatibility = BeetsCompatibility(RecordedRunner(()), ToolSet[Tool]())
     else:
         runner = RecordedRunner([(("*/beet", "--library", "*", "version"), system)])
         tools = ToolSet({Tool.BEET: TOOL_PATHS[Tool.BEET]})

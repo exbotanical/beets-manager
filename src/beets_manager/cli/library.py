@@ -14,6 +14,7 @@ from beets_manager.journal.journal import JournalStore
 from beets_manager.journal.recovery import Recovery
 from beets_manager.runtime.lock import MutationLock
 from beets_manager.runtime.processes import ToolSet
+from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -29,7 +30,7 @@ COPYING = "copying the beets library"
 def beets_runtime(
     context: AppContext, overlay: Mapping[str, OverlayValue] = NO_OVERLAY
 ) -> BeetsRuntime:
-    tools = ToolSet.resolve((), COMPATIBILITY_TOOLS, context.search_path)
+    tools = ToolSet[Tool].resolve((), COMPATIBILITY_TOOLS, context.search_path)
     guard = BeetsGuard(BeetsCompatibility(context.runner, tools), context.warn)
     return BeetsRuntime.start(context.settings.beets, context.redactor, guard, overlay)
 

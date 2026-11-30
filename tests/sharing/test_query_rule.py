@@ -2,8 +2,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from beets_manager.errors import RuleError
 from beets_manager.library.selectors import QueryWords
-from beets_manager.runtime.errors import RuleError
 from beets_manager.sharing.rules import QueryRule
 
 if TYPE_CHECKING:

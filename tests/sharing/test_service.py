@@ -3,12 +3,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.runtime.errors import (
-    LinkCollisionError,
-    MissingToolError,
-    RuleError,
-    RulesMissingError,
-)
+from beets_manager.errors import LinkCollisionError, RuleError, RulesMissingError
+from beets_manager.runtime.errors import MissingToolError
 from beets_manager.runtime.fs import PathPatterns
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
 from tests.sharing.scenario import FakeChecker, Scenario

@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from beets_manager.checks.checks import Severity
-from beets_manager.runtime.errors import LinkCollisionError, RuleError
+from beets_manager.errors import LinkCollisionError, RuleError
 from beets_manager.sharing.links import link_name
 
 if TYPE_CHECKING:

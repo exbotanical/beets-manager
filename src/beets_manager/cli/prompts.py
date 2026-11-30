@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from beets_manager.runtime.errors import NoAnswerError
+from beets_manager.errors import NoAnswerError
 
 if TYPE_CHECKING:
     from rich.console import Console

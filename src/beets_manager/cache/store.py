@@ -73,10 +73,18 @@ class CacheRow:
 
 
 @dataclass(frozen=True, slots=True)
+class AnalyzerVersions:
+    current: Mapping[str, str]
+    # The analyzers whose current version cannot be read, because a tool is absent.
+    unknown: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
 class AnalyzerRows:
     analyzer: str
     current: int
     stale: int
+    unknown: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,32 +173,34 @@ class MeasurementCache:
             connection.execute(INSERT_NEW, _values(row)).rowcount for row in rows
         )
 
-    def stats(self, versions: Mapping[str, str]) -> CacheStats:
+    def stats(self, versions: AnalyzerVersions) -> CacheStats:
         counts = _COUNTS.validate_python(
             self._connection.execute(COUNT_VERSIONS).fetchall()
         )
         totals: dict[str, AnalyzerRows] = {}
         for analyzer, version, count in counts:
-            previous = totals.get(analyzer, AnalyzerRows(analyzer, 0, 0))
-            current = versions.get(analyzer) == version
+            previous = totals.get(analyzer, AnalyzerRows(analyzer, 0, 0, 0))
+            unknown = analyzer in versions.unknown
+            current = not unknown and versions.current.get(analyzer) == version
             totals[analyzer] = AnalyzerRows(
                 analyzer,
                 previous.current + count * current,
-                previous.stale + count * (not current),
+                previous.stale + count * (not current and not unknown),
+                previous.unknown + count * unknown,
             )
         return CacheStats(
             tuple(totals[name] for name in sorted(totals)), self._path.stat().st_size
         )
 
-    def prune(self, versions: Mapping[str, str], permanent: Collection[str]) -> int:
+    def prune(self, versions: AnalyzerVersions, permanent: Collection[str]) -> int:
         removed = 0
         with self.transaction() as connection:
             for analyzer in self._analyzers(connection):
-                if analyzer in permanent:
+                if analyzer in permanent or analyzer in versions.unknown:
                     continue
                 removed += connection.execute(
                     "DELETE FROM measurements WHERE analyzer = ? AND version IS NOT ?",
-                    (analyzer, versions.get(analyzer)),
+                    (analyzer, versions.current.get(analyzer)),
                 ).rowcount
         _ = self._connection.execute("VACUUM")
         return removed

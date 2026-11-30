@@ -21,8 +21,6 @@ if TYPE_CHECKING:
 
     from rich.console import Console
 
-PREFIX = "beets-manager"
-
 
 class ProgressSink(Protocol):
     def begin(
@@ -105,9 +103,9 @@ class ProgressState:
             )
 
 
-def render_heartbeat(snapshot: ProgressSnapshot) -> str:
+def render_heartbeat(snapshot: ProgressSnapshot, prefix: str) -> str:
     line = (
-        f"{PREFIX}: {snapshot.phase} {snapshot.files_done} of {snapshot.files_total}"
+        f"{prefix}: {snapshot.phase} {snapshot.files_done} of {snapshot.files_total}"
         f" {snapshot.unit}, {decimal(snapshot.bytes_done)} of"
         f" {decimal(snapshot.bytes_total)}"
     )
@@ -125,11 +123,13 @@ class HeartbeatProgress:
         emit: Callable[[str], None],
         interval: float,
         *,
+        prefix: str,
         verbose: bool,
         state: ProgressState | None = None,
     ) -> None:
         self._emit: Callable[[str], None] = emit
         self._interval: float = interval
+        self._prefix: str = prefix
         self._verbose: bool = verbose
         self._state: ProgressState = state or ProgressState()
         self._stop: threading.Event = threading.Event()
@@ -151,7 +151,7 @@ class HeartbeatProgress:
     def advanced(self, path: Path, size: int) -> None:
         self._state.advanced(path, size)
         if self._verbose:
-            self._emit(f"{PREFIX}: done {path}")
+            self._emit(f"{self._prefix}: done {path}")
 
     def end(self) -> None:
         self._stop.set()
@@ -160,7 +160,7 @@ class HeartbeatProgress:
             self._thread = None
 
     def beat(self) -> None:
-        self._emit(render_heartbeat(self._state.snapshot()))
+        self._emit(render_heartbeat(self._state.snapshot(), self._prefix))
 
     def _beat(self) -> None:
         while not self._stop.wait(self._interval):
@@ -170,7 +170,8 @@ class HeartbeatProgress:
 class RichProgress:
     """Shows bytes and files done, rate, elapsed time, ETA, and each worker's file."""
 
-    def __init__(self, console: Console, *, verbose: bool) -> None:
+    def __init__(self, console: Console, *, prefix: str, verbose: bool) -> None:
+        self._prefix: str = prefix
         self._verbose: bool = verbose
         self._progress: Progress = Progress(
             TextColumn("{task.description}"),
@@ -218,7 +219,8 @@ class RichProgress:
                 self._overall, advance=size, files=self._files_label()
             )
         if self._verbose:
-            self._progress.console.print(f"{PREFIX}: done {path}", highlight=False)
+            line = f"{self._prefix}: done {path}"
+            self._progress.console.print(line, highlight=False)
 
     def end(self) -> None:
         self._progress.stop()

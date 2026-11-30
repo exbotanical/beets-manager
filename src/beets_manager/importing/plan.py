@@ -7,8 +7,8 @@ from pydantic import ValidationError
 
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.config.model import FrozenModel
+from beets_manager.errors import PlanError
 from beets_manager.library.backend import PlannedFile
-from beets_manager.runtime.errors import PlanError
 from beets_manager.runtime.fs import atomic_write, sha256_file
 
 if TYPE_CHECKING:

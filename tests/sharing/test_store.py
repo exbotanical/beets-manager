@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.runtime.errors import RuleError
+from beets_manager.errors import RuleError
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
 from beets_manager.sharing.store import RuleStore
 

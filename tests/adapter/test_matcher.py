@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
     Candidate,
     MatchReport,
@@ -10,7 +11,6 @@ from beets_manager.library.backend import (
     PlannedFile,
     ReleaseTrack,
 )
-from beets_manager.runtime.errors import LibraryError
 from tests.audio import write_flac
 from tests.beets_env import AlbumSpec
 from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack

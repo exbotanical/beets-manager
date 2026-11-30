@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
+from beets_manager.errors import JournalError
 from beets_manager.journal.events import Committed, Snapshot
 from beets_manager.journal.journal import AlbumJournal, JournalStore
 from beets_manager.library.backend import ItemWritten
-from beets_manager.runtime.errors import JournalError
 from beets_manager.runtime.metrics import MetricsRecorder
 
 EVENTS = (Snapshot(files=(Path("/d/01.flac"),)), ItemWritten(item_id=3))

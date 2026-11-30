@@ -14,6 +14,7 @@ from beetsplug.fetchart import IMAGE_EXTENSIONS
 
 from beets_manager.adapter.beets.records import assign_fields
 from beets_manager.adapter.beets.views import config_view
+from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
     AlbumAdded,
     AlbumImported,
@@ -21,7 +22,6 @@ from beets_manager.library.backend import (
     ItemCopied,
     ItemWritten,
 )
-from beets_manager.runtime.errors import LibraryError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

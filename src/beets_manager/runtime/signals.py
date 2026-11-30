@@ -3,7 +3,7 @@ import signal
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from beets_manager.runtime.errors import AbortedError, ExitCode, TerminatedError
+from .errors import AbortedError, ExitCode, TerminatedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator

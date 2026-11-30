@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from beets_manager.actions import ActionRunner
-from beets_manager.runtime.errors import ShareError
+from beets_manager.errors import ShareError
 from beets_manager.sharing.links import LinkTree, link_name
 
 if TYPE_CHECKING:

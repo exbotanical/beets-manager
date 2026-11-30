@@ -8,9 +8,9 @@ from rich.console import Console
 from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.cli.prompts import ConsolePrompter
+from beets_manager.dirs import APP_NAME
 from beets_manager.runtime.logs import RedactingFilter
 from beets_manager.runtime.progress import (
-    PREFIX,
     HeartbeatProgress,
     ProgressSink,
     ProgressState,
@@ -21,14 +21,14 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from beets_manager.config.model import Settings
+    from beets_manager.dirs import BeetsManagerDirs
     from beets_manager.importing.questions import Prompter
-    from beets_manager.runtime.dirs import AppDirs
     from beets_manager.runtime.processes import ChildRegistry, CommandRunner
     from beets_manager.runtime.signals import ShutdownController
 
 
 def write_notice(console: Console, message: str) -> None:
-    console.out(f"{PREFIX}: {message}", highlight=False)
+    console.out(f"{APP_NAME}: {message}", highlight=False)
 
 
 @dataclass
@@ -36,7 +36,7 @@ class AppContext:
     """The services one command invocation shares; built once per process."""
 
     settings: Settings
-    dirs: AppDirs
+    dirs: BeetsManagerDirs
     runner: CommandRunner
     children: ChildRegistry
     shutdown: ShutdownController
@@ -92,9 +92,10 @@ class AppContext:
         if self.quiet:
             return ProgressState()
         if self.notices.is_terminal:
-            return RichProgress(self.notices, verbose=self.verbose)
+            return RichProgress(self.notices, prefix=APP_NAME, verbose=self.verbose)
         return HeartbeatProgress(
             self.notices.out,
             self.settings.output.heartbeat_seconds,
+            prefix=APP_NAME,
             verbose=self.verbose,
         )

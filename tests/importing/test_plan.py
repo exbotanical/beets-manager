@@ -6,9 +6,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from beets_manager.errors import PlanError
 from beets_manager.importing.plan import ImportPlan, ManifestEntry, PlanStore
 from beets_manager.library.backend import PlannedFile
-from beets_manager.runtime.errors import PlanError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

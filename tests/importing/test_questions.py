@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
+from beets_manager.errors import NoAnswerError
 from beets_manager.importing.plan import ImportPlan, Replacement
 from beets_manager.importing.questions import Decision, InUse, Questions, Skipped
-from beets_manager.runtime.errors import NoAnswerError
 from tests.fakes import ScriptedPrompter
 
 IN_USE = InUse(

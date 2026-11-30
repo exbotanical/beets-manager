@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from beets_manager.runtime.errors import ShareError
+from beets_manager.errors import ShareError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -16,7 +16,8 @@ from beets_manager.adapter.beets.importer import BeetsAlbumImporter
 from beets_manager.adapter.beets.matcher import BeetsMatcher
 from beets_manager.adapter.beets.scratch import copy_library
 from beets_manager.adapter.beets.views import OverlayValue, config_view
-from beets_manager.runtime.errors import ConfigError, LibraryError
+from beets_manager.errors import LibraryError
+from beets_manager.runtime.errors import ConfigError
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Mapping

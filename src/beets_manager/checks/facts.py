@@ -2,16 +2,16 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from beets_manager.cache.store import CacheRow
+from beets_manager.cache.store import AnalyzerVersions, CacheRow
 from beets_manager.checks.analyzers import ANALYZER_TYPES, Analyzer, BatchAnalyzer
 from beets_manager.runtime.metrics import TaskTiming
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from beets_manager.checks.analyzers import AnalyzerContext, FileSubject
     from beets_manager.checks.measurements import Measurement
-    from beets_manager.runtime.processes import Tool
+    from beets_manager.tools import Tool
 
 
 def analyzer_types(
@@ -38,6 +38,10 @@ def optional_tools(kinds: Iterable[type[Analyzer[Measurement]]]) -> frozenset[To
     return frozenset(tool for kind in kinds for tool in kind.optional_tools)
 
 
+def version_tools(kinds: Iterable[type[Analyzer[Measurement]]]) -> frozenset[Tool]:
+    return frozenset(tool for kind in kinds for tool in kind.version_tools())
+
+
 class AnalyzerRegistry:
     """One instance of each analyzer type, found by the model it measures."""
 
@@ -56,6 +60,19 @@ class AnalyzerRegistry:
 
     def versions(self) -> dict[str, str]:
         return {a.name: a.version() for a in self._by_model.values()}
+
+
+def analyzer_versions(
+    kinds: Sequence[type[Analyzer[Measurement]]], context: AnalyzerContext
+) -> AnalyzerVersions:
+    """Return the versions of ``kinds``; unknown where ``context`` lacks a tool."""
+    known = [
+        kind
+        for kind in kinds
+        if all(context.tools.has(tool) for tool in kind.version_tools())
+    ]
+    unknown = frozenset(kind.name for kind in kinds if kind not in known)
+    return AnalyzerVersions(AnalyzerRegistry(known, context).versions(), unknown)
 
 
 class Facts:

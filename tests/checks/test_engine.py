@@ -8,7 +8,7 @@ from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.engine import CheckEngine, CheckReport
 from beets_manager.checks.facts import AnalyzerRegistry, analyzer_types
 from beets_manager.checks.suite import CheckSuite
-from beets_manager.runtime.errors import ToolError
+from beets_manager.errors import ToolError
 from beets_manager.runtime.fs import FolderScanner, PathPatterns
 from beets_manager.runtime.processes import ChildRegistry
 from beets_manager.runtime.progress import ProgressState

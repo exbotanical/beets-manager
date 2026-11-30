@@ -21,9 +21,10 @@ from beets_manager.checks.measurements import (
     StreamMeasurement,
 )
 from beets_manager.checks.spectrum import CHUNK_BYTES, BandAccumulator
-from beets_manager.runtime.errors import ToolError
+from beets_manager.errors import ToolError
 from beets_manager.runtime.fs import file_extension
-from beets_manager.runtime.processes import CommandRunner, Tool, ToolSet, capture
+from beets_manager.runtime.processes import CommandRunner, ToolSet, capture
+from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -63,7 +64,7 @@ class FileSubject:
 @dataclass(frozen=True, slots=True)
 class AnalyzerContext:
     runner: CommandRunner
-    tools: ToolSet
+    tools: ToolSet[Tool]
     settings: CheckSettings
     notify: Callable[[str], None]
     clock: Callable[[], float] = time.time
@@ -84,6 +85,10 @@ class Analyzer[M: Measurement](ABC):
 
     def __init__(self, context: AnalyzerContext) -> None:
         self._context: AnalyzerContext = context
+
+    @classmethod
+    def version_tools(cls) -> frozenset[Tool]:
+        return frozenset()
 
     @abstractmethod
     def version(self) -> str: ...
@@ -114,6 +119,11 @@ class ToolAnalyzer[M: Measurement](Analyzer[M], ABC):
 
     revision: ClassVar[int]
     version_argv: ClassVar[tuple[Tool, str]]
+
+    @classmethod
+    @override
+    def version_tools(cls) -> frozenset[Tool]:
+        return frozenset({cls.version_argv[0]})
 
     @override
     def version(self) -> str:

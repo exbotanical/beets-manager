@@ -233,13 +233,15 @@ def _leftover_lines(leftovers: Leftovers, folder: Path) -> list[str]:
 
 def cache_stats(stats: CacheStats) -> list[str]:
     return [
-        f"{rows.analyzer}: {rows.current} current, {rows.stale} stale"
+        f"{rows.analyzer}: {plural(rows.unknown, 'row')}, version unknown"
+        if rows.unknown
+        else f"{rows.analyzer}: {rows.current} current, {rows.stale} stale"
         for rows in stats.analyzers
     ]
 
 
 def cache_summary(stats: CacheStats, path: Path) -> str:
-    total = sum(rows.current + rows.stale for rows in stats.analyzers)
+    total = sum(rows.current + rows.stale + rows.unknown for rows in stats.analyzers)
     return f"{plural(total, 'row')} in {path} ({decimal(stats.file_bytes)})"
 
 

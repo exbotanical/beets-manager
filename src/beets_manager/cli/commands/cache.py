@@ -10,12 +10,16 @@ from beets_manager.cache.maintenance import (
     clearable_rows,
     stale_rows,
 )
+from beets_manager.cache.store import AnalyzerVersions
+from beets_manager.checks.analyzers import AnalyzerContext
+from beets_manager.checks.facts import analyzer_types, analyzer_versions, version_tools
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
 from beets_manager.cli.context import AppContext
-from beets_manager.cli.engines import check_engine
 from beets_manager.cli.library import live_library, mutating
 from beets_manager.runtime.errors import ExitCode
+from beets_manager.runtime.processes import ToolSet
+from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from beets_manager.actions import Action
@@ -73,13 +77,18 @@ def clear(*, dry_run: DryRun = False, ctx: Context) -> ExitCode:
         The services of this invocation.
 
     """
-    rows = clearable_rows(ctx.cache.stats(_versions(ctx)))
+    rows = clearable_rows(ctx.cache.stats(AnalyzerVersions({})))
     return _maintain(ctx, ClearRows(ctx.cache, rows), dry_run=dry_run)
 
 
-def _versions(context: AppContext) -> dict[str, str]:
-    suite = CheckSuite.from_settings(context.settings.check)
-    return check_engine(context, suite).registry.versions()
+def _versions(context: AppContext) -> AnalyzerVersions:
+    measurements = CheckSuite.from_settings(context.settings.check).measurements()
+    kinds = analyzer_types(measurements)
+    tools = ToolSet[Tool].resolve((), version_tools(kinds), context.search_path)
+    analyzers = AnalyzerContext(
+        context.runner, tools, context.settings.check, context.warn
+    )
+    return analyzer_versions(kinds, analyzers)
 
 
 def _maintain(context: AppContext, action: Action, *, dry_run: bool) -> ExitCode:

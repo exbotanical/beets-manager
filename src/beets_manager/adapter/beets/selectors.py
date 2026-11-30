@@ -5,6 +5,7 @@ import shlex
 from beets.dbcore.query import AndQuery, MatchQuery, PathQuery, Query
 from beets.library import Album
 
+from beets_manager.errors import LibraryError, RuleError
 from beets_manager.library.selectors import (
     AllOf,
     FieldEquals,
@@ -12,7 +13,6 @@ from beets_manager.library.selectors import (
     QueryWords,
     Selector,
 )
-from beets_manager.runtime.errors import LibraryError, RuleError
 
 # beets reads a term that names a field without a value as a match of every album.
 FIELD_WITHOUT_VALUE = re.compile(r"[^:]+::?")

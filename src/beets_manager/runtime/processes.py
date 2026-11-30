@@ -7,10 +7,9 @@ import tempfile
 import threading
 from contextlib import suppress
 from dataclasses import dataclass, field
-from enum import StrEnum
 from typing import TYPE_CHECKING, BinaryIO, Protocol, Self
 
-from beets_manager.runtime.errors import MissingToolError
+from .errors import MissingToolError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -20,16 +19,6 @@ log = logging.getLogger(__name__)
 STDERR_TAIL_LINES = 20
 TERMINATE_GRACE_SECONDS = 5.0
 READ_CHUNK_BYTES = 1 << 20
-
-
-class Tool(StrEnum):
-    BEET = "beet"
-    CLAMDSCAN = "clamdscan"
-    CLAMSCAN = "clamscan"
-    FFMPEG = "ffmpeg"
-    FFPROBE = "ffprobe"
-    FILE = "file"
-    FLAC = "flac"
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,14 +128,14 @@ class SubprocessRunner:
 
 
 @dataclass(frozen=True, slots=True)
-class ToolSet:
-    paths: Mapping[Tool, str] = field(default_factory=dict[Tool, str])
+class ToolSet[T: str]:
+    paths: Mapping[T, str] = field(default_factory=dict[T, str])
 
     @classmethod
     def resolve(
         cls,
-        required: Iterable[Tool],
-        optional: Iterable[Tool] = (),
+        required: Iterable[T],
+        optional: Iterable[T] = (),
         search_path: str | None = None,
     ) -> Self:
         wanted = (*required, *optional)
@@ -160,10 +149,10 @@ class ToolSet:
             raise MissingToolError(message)
         return cls(found)
 
-    def has(self, tool: Tool) -> bool:
+    def has(self, tool: T) -> bool:
         return tool in self.paths
 
-    def path(self, tool: Tool) -> str:
+    def path(self, tool: T) -> str:
         try:
             return self.paths[tool]
         except KeyError:

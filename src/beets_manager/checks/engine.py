@@ -9,7 +9,7 @@ from beets_manager.cache.store import CacheRow
 from beets_manager.checks.analyzers import BatchAnalyzer, FileSubject
 from beets_manager.checks.checks import Finding, Severity
 from beets_manager.checks.facts import Facts
-from beets_manager.runtime.errors import AbortedError, BeetsManagerError
+from beets_manager.runtime.errors import AbortedError, AppError
 from beets_manager.runtime.fs import FileStamp, sha256_file
 from beets_manager.runtime.metrics import MetricsRecorder, PerfSummary
 
@@ -265,7 +265,7 @@ class CheckEngine:
             self.progress.begin(SCANNING, len(subjects), sum(s.size for s in subjects))
             try:
                 measurements = batch.future.result()
-            except BeetsManagerError:
+            except AppError:
                 if self.shutdown.aborting:
                     continue
                 raise

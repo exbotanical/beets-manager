@@ -3,7 +3,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.cache.store import AnalyzerRows, CacheRow, MeasurementCache
+from beets_manager.cache.store import (
+    AnalyzerRows,
+    AnalyzerVersions,
+    CacheRow,
+    MeasurementCache,
+)
 from beets_manager.runtime.fs import Digest
 
 if TYPE_CHECKING:
@@ -14,6 +19,8 @@ A = Digest(bytes(32))
 B = Digest(bytes([1]) * 32)
 VERSIONS = {"audio": "2:new", "malware": "malware"}
 PERMANENT = {"malware"}
+CURRENT = AnalyzerVersions(VERSIONS)
+AUDIO_UNKNOWN = AnalyzerVersions({"malware": "malware"}, frozenset({"audio"}))
 
 
 @pytest.fixture
@@ -41,20 +48,39 @@ def test_upsert_replaces_a_stale_row(cache: MeasurementCache) -> None:
     assert cache.get_many([B], VERSIONS) == {(B, "audio"): "b-new"}
 
 
-def test_stats_split_current_and_stale(cache: MeasurementCache) -> None:
-    assert cache.stats(VERSIONS).analyzers == (
-        AnalyzerRows("audio", current=1, stale=1),
-        AnalyzerRows("malware", current=1, stale=0),
+@pytest.mark.parametrize(
+    ("versions", "audio"),
+    [
+        (CURRENT, AnalyzerRows("audio", current=1, stale=1, unknown=0)),
+        (AUDIO_UNKNOWN, AnalyzerRows("audio", current=0, stale=0, unknown=2)),
+    ],
+)
+def test_stats_split_current_stale_and_unknown(
+    cache: MeasurementCache, versions: AnalyzerVersions, audio: AnalyzerRows
+) -> None:
+    assert cache.stats(versions).analyzers == (
+        audio,
+        AnalyzerRows("malware", current=1, stale=0, unknown=0),
     )
 
 
-def test_prune_removes_stale_rows_except_permanent_ones(
+@pytest.mark.parametrize(
+    ("versions", "removed", "remaining"),
+    [
+        (CURRENT, 1, {(B, "malware"): "b-old"}),
+        (AUDIO_UNKNOWN, 0, {(B, "audio"): "b-old", (B, "malware"): "b-old"}),
+    ],
+)
+def test_prune_keeps_permanent_and_unknown_analyzers(
     cache: MeasurementCache,
+    versions: AnalyzerVersions,
+    removed: int,
+    remaining: dict[tuple[Digest, str], str],
 ) -> None:
     cache.put_many([CacheRow(B, "malware", "malware:old", "b-old")])
-    removed = cache.prune(VERSIONS, PERMANENT)
-    remaining = cache.get_many([A, B], {"audio": "1:old", "malware": "malware:old"})
-    assert (removed, remaining) == (1, {(B, "malware"): "b-old"})
+    pruned = cache.prune(versions, PERMANENT)
+    left = cache.get_many([A, B], {"audio": "1:old", "malware": "malware:old"})
+    assert (pruned, left) == (removed, remaining)
 
 
 def test_clear_keeps_permanent_rows(cache: MeasurementCache) -> None:

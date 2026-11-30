@@ -11,8 +11,8 @@ from rich.console import Console
 from beets_manager.cli.app import app
 from beets_manager.cli.context import AppContext, write_notice
 from beets_manager.config.loader import load_settings
-from beets_manager.runtime.dirs import AppDirs
-from beets_manager.runtime.errors import BeetsManagerError, ExitCode
+from beets_manager.dirs import APP_NAME, BeetsManagerDirs
+from beets_manager.runtime.errors import AppError, ExitCode
 from beets_manager.runtime.logs import LoggingSession, RedactingFilter
 from beets_manager.runtime.priority import lower_priority
 from beets_manager.runtime.processes import ChildRegistry, SubprocessRunner
@@ -49,7 +49,7 @@ def launch(
         Print only warnings and errors: no progress, heartbeat, or other notices.
 
     """
-    dirs = AppDirs.from_platformdirs()
+    dirs = BeetsManagerDirs.for_app(APP_NAME)
     settings = _load(config, dirs)
     lower_priority(settings.resources)
     # Parsing imports the command module, and with it numpy, whose threads inherit
@@ -93,12 +93,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     except CycloptsError:
         sys.exit(ExitCode.USAGE)
-    except BeetsManagerError as error:
+    except AppError as error:
         write_notice(Console(stderr=True, soft_wrap=True), str(error))
         sys.exit(error.exit_code)
 
 
-def _load(config: Path | None, dirs: AppDirs) -> Settings:
+def _load(config: Path | None, dirs: BeetsManagerDirs) -> Settings:
     if config is not None:
         return load_settings(config)
     return load_settings(dirs.config_file if dirs.config_file.is_file() else None)
@@ -112,7 +112,7 @@ def _invoke(
     try:
         result = command()
         code = result if isinstance(result, ExitCode) else ExitCode.OK
-    except BeetsManagerError as error:
+    except AppError as error:
         context.warn(str(error))
         code = error.exit_code
     except OSError as error:

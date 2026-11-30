@@ -9,7 +9,6 @@ from beets_manager.runtime.processes import (
     ChildRegistry,
     CompletedCommand,
     SubprocessRunner,
-    Tool,
     ToolSet,
     capture,
 )
@@ -59,24 +58,24 @@ def _bin(tmp_path: Path, *names: str) -> str:
 
 def test_resolve_finds_required_and_present_optional_tools(tmp_path: Path) -> None:
     search_path = _bin(tmp_path, "ffmpeg", "clamdscan")
-    tools = ToolSet.resolve(
-        [Tool.FFMPEG], [Tool.CLAMDSCAN, Tool.FLAC], search_path=search_path
+    tools = ToolSet[str].resolve(
+        ["ffmpeg"], ["clamdscan", "flac"], search_path=search_path
     )
     observed = (
-        tools.path(Tool.FFMPEG),
-        tools.has(Tool.CLAMDSCAN),
-        tools.has(Tool.FLAC),
+        tools.path("ffmpeg"),
+        tools.has("clamdscan"),
+        tools.has("flac"),
     )
     assert observed == (str(tmp_path / "ffmpeg"), True, False)
 
 
 def test_resolve_raises_for_a_missing_required_tool(tmp_path: Path) -> None:
     with pytest.raises(MissingToolError):
-        _ = ToolSet.resolve(
-            [Tool.FFMPEG, Tool.FLAC], search_path=_bin(tmp_path, "ffmpeg")
+        _ = ToolSet[str].resolve(
+            ["ffmpeg", "flac"], search_path=_bin(tmp_path, "ffmpeg")
         )
 
 
 def test_path_of_an_absent_tool_raises() -> None:
     with pytest.raises(MissingToolError):
-        _ = ToolSet({}).path(Tool.FLAC)
+        _ = ToolSet[str]({}).path("flac")

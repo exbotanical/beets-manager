@@ -6,7 +6,7 @@ from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import AoT
 
 from beets_manager.config.loader import describe_invalid
-from beets_manager.runtime.errors import RuleError, RulesMissingError
+from beets_manager.errors import RuleError, RulesMissingError
 from beets_manager.runtime.fs import atomic_write
 from beets_manager.sharing.rules import RulesFile, ShareRule
 

@@ -6,9 +6,10 @@ from beets_manager.cli.commands.audit import AUDIT_CHECKS, audit
 from beets_manager.cli.commands.check import check
 from beets_manager.cli.commands.doctor import doctor
 from beets_manager.cli.engines import run_checks
-from beets_manager.runtime.errors import BeetsVersionError, ExitCode, MissingToolError
+from beets_manager.errors import BeetsVersionError
+from beets_manager.runtime.errors import ExitCode, MissingToolError
 from beets_manager.runtime.fs import PathPatterns
-from beets_manager.runtime.processes import Tool
+from beets_manager.tools import Tool
 from tests.cli.harness import Harness
 from tests.fakes import Recording
 

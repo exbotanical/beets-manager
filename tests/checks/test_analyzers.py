@@ -23,9 +23,9 @@ from beets_manager.checks.measurements import (
     MalwareMeasurement,
     StreamMeasurement,
 )
-from beets_manager.runtime.errors import ToolError
+from beets_manager.errors import ToolError
 from beets_manager.runtime.fs import Digest, FileStamp
-from beets_manager.runtime.processes import Tool
+from beets_manager.tools import Tool
 from tests.fakes import (
     TOOL_PATHS,
     RecordedRunner,

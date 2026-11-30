@@ -7,16 +7,16 @@ from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_engine
 from beets_manager.config.loader import load_settings
-from beets_manager.runtime.dirs import AppDirs
+from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.runtime.fs import PathPatterns
 from beets_manager.runtime.processes import (
     ChildRegistry,
     SubprocessRunner,
-    Tool,
     ToolSet,
     capture,
 )
 from beets_manager.runtime.signals import ShutdownController
+from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,7 +34,7 @@ def _require(*tools: str) -> None:
 
 
 def _ffmpeg(*arguments: str) -> None:
-    ffmpeg = ToolSet.resolve([Tool.FFMPEG]).path(Tool.FFMPEG)
+    ffmpeg = ToolSet[Tool].resolve([Tool.FFMPEG]).path(Tool.FFMPEG)
     argv = [ffmpeg, "-nostdin", "-v", "error", "-y", *arguments]
     result = capture(SubprocessRunner(ChildRegistry()), argv)
     if result.returncode != 0:
@@ -47,7 +47,7 @@ def _check(tmp_path: Path, root: Path, checks: frozenset[str]) -> list[str]:
     children = ChildRegistry()
     context = AppContext(
         settings=settings,
-        dirs=AppDirs(state, state, state, state, state),
+        dirs=BeetsManagerDirs(state, state, state, state, state),
         runner=SubprocessRunner(children),
         children=children,
         shutdown=ShutdownController(lambda _: None),

@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Self
 
 from filelock import FileLock, Timeout
 
-from beets_manager.runtime.errors import LockHeldError
+from .errors import LockHeldError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -25,7 +25,7 @@ class MutationLock:
             _ = self._lock.acquire()
         except Timeout:
             log.warning("lock %s is held by another process", self._path)
-            message = f"another beets-manager process holds {self._path}"
+            message = f"another process holds {self._path}"
             raise LockHeldError(message) from None
         return self
 

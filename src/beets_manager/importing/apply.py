@@ -2,6 +2,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from beets_manager.errors import PlanMismatchError
 from beets_manager.importing.images import image_renames
 from beets_manager.importing.leftovers import Leftovers, plan_leftovers
 from beets_manager.importing.phase import walk_files
@@ -9,7 +10,6 @@ from beets_manager.importing.plan import folder_manifest
 from beets_manager.importing.propose import blocking_paths
 from beets_manager.importing.questions import Decision, InUse, Skipped
 from beets_manager.library.backend import ItemCopied, ItemWritten
-from beets_manager.runtime.errors import PlanMismatchError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence

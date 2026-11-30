@@ -7,9 +7,10 @@ from rich.console import Console
 
 from beets_manager.cli.context import AppContext, write_notice
 from beets_manager.config.loader import load_settings
-from beets_manager.runtime.dirs import AppDirs
-from beets_manager.runtime.processes import ChildRegistry, Tool
+from beets_manager.dirs import BeetsManagerDirs
+from beets_manager.runtime.processes import ChildRegistry
 from beets_manager.runtime.signals import ShutdownController
+from beets_manager.tools import Tool
 from tests.fakes import RecordedRunner, ScriptedPrompter, version_recordings
 
 if TYPE_CHECKING:
@@ -50,7 +51,9 @@ class Harness:
         ]
         _ = config_file.write_text("\n".join(lines))
         self.settings: Settings = load_settings(config_file)
-        self.dirs: AppDirs = AppDirs(state, state, state, state, state)
+        self.dirs: BeetsManagerDirs = BeetsManagerDirs(
+            state, state, state, state, state
+        )
         self._bin: Path = tmp_path / "bin"
         self._bin.mkdir()
         for tool in tools:

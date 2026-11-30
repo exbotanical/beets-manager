@@ -6,7 +6,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TYPE_CHECKING, NewType, Self
 
-from beets_manager.runtime.errors import UsageError
+from .errors import UsageError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence

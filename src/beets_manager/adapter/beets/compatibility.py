@@ -9,8 +9,9 @@ from beets import __version__ as beets_version
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from beets_manager.runtime.errors import BeetsVersionError, ToolError
-from beets_manager.runtime.processes import Tool, capture
+from beets_manager.errors import BeetsVersionError, ToolError
+from beets_manager.runtime.processes import capture
+from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -68,7 +69,7 @@ class BeetsCompatibility:
     """Reads the versions of the bundled beets and of the beet on PATH."""
 
     runner: CommandRunner
-    tools: ToolSet
+    tools: ToolSet[Tool]
 
     def versions(self) -> BeetsVersions:
         return BeetsVersions(supported_beets(), beets_version, self._system_version())

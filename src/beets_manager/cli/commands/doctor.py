@@ -22,6 +22,7 @@ from beets_manager.runtime.processes import ToolSet
 from beets_manager.sharing.links import LinkTree
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
+from beets_manager.tools import Tool
 
 app = App(name="doctor")
 
@@ -40,7 +41,7 @@ def doctor(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
         settings=ctx.settings,
         dirs=ctx.dirs,
         runner=ctx.runner,
-        tools=ToolSet.resolve(
+        tools=ToolSet[Tool].resolve(
             (), (*VERSION_QUERIES, *COMPATIBILITY_TOOLS), ctx.search_path
         ),
         tested=passing_runs(),

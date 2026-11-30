@@ -12,6 +12,7 @@ from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
 from beets_manager.runtime.logs import RedactingFilter
 from beets_manager.runtime.processes import ToolSet
+from beets_manager.tools import Tool
 from tests.fakes import RecordedRunner
 
 if TYPE_CHECKING:
@@ -27,7 +28,7 @@ ARCHIVE_FORMAT = "music_archive/$albumartist/$album%aunique{}/$track $title"
 DEFAULT_FORMAT = "$albumartist/$album%aunique{}/$track $title"
 # Checks the bundled beets alone: PATH has no beet.
 BUNDLED_ONLY = BeetsGuard(
-    BeetsCompatibility(RecordedRunner(()), ToolSet()), list[str]().append
+    BeetsCompatibility(RecordedRunner(()), ToolSet[Tool]()), list[str]().append
 )
 
 

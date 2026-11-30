@@ -1,8 +1,9 @@
 from functools import cache
 from typing import TYPE_CHECKING
 
-from beets_manager.runtime.errors import ToolError
-from beets_manager.runtime.processes import Tool, ToolSet, capture
+from beets_manager.errors import ToolError
+from beets_manager.runtime.processes import ToolSet, capture
+from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,7 +22,9 @@ def mime_type_reader(
 
     @cache
     def file_tool() -> str:
-        return ToolSet.resolve([Tool.FILE], search_path=search_path).path(Tool.FILE)
+        return (
+            ToolSet[Tool].resolve([Tool.FILE], search_path=search_path).path(Tool.FILE)
+        )
 
     @cache
     def mime_type(path: Path) -> str:

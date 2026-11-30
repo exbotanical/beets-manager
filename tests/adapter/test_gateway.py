@@ -5,6 +5,7 @@ from beets.library import Library
 
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
+from beets_manager.errors import LibraryError
 from beets_manager.library.selectors import (
     AllOf,
     FieldEquals,
@@ -12,7 +13,7 @@ from beets_manager.library.selectors import (
     QueryWords,
     Selector,
 )
-from beets_manager.runtime.errors import ConfigError, LibraryError
+from beets_manager.runtime.errors import ConfigError
 from beets_manager.runtime.logs import RedactingFilter
 from tests.audio import write_flac
 from tests.beets_env import BUNDLED_ONLY, AlbumSpec

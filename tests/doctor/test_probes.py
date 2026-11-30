@@ -7,6 +7,7 @@ from beets import __version__ as beets_version
 
 from beets_manager.checks.analyzers import old_signatures_notice
 from beets_manager.config.loader import load_settings
+from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.doctor.probes import (
     BeetsCompatibilityProbe,
     ClamdProbe,
@@ -22,10 +23,10 @@ from beets_manager.doctor.probes import (
     ToolVersionsProbe,
     passing_runs,
 )
-from beets_manager.runtime.dirs import AppDirs
 from beets_manager.runtime.lock import MutationLock
-from beets_manager.runtime.processes import Tool, ToolSet
+from beets_manager.runtime.processes import ToolSet
 from beets_manager.sharing.rules import ArtistRule
+from beets_manager.tools import Tool
 from tests.fakes import TOOL_PATHS, RecordedRunner, Recording
 from tests.sharing.scenario import Scenario
 
@@ -67,7 +68,7 @@ def _services(
     scenario = Scenario(tmp_path)
     return DoctorServices(
         settings=load_settings(None),
-        dirs=AppDirs(state, state, state, state, state),
+        dirs=BeetsManagerDirs(state, state, state, state, state),
         runner=RecordedRunner(recordings if recordings is not None else VERSIONS),
         tools=ToolSet({tool: TOOL_PATHS[tool] for tool in tools}),
         tested=TESTED,

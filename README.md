@@ -98,6 +98,9 @@ beets-manager cache clear
 beets-manager doctor
 ```
 
+`cache stats` reports the rows of an analyzer whose program is not installed as
+version unknown, and `cache prune` keeps those rows.
+
 `import --apply`, `share add|remove|sync`, and `cache prune|clear` take an
 exclusive lock, and first settle any import that a crash or a signal interrupted.
 A first Ctrl+C finishes the album in progress; a second one rolls it back.
@@ -139,9 +142,19 @@ kill -USR1 PID # every thread's stack, on stderr
 ```bash
 uv sync --frozen
 uv run beets-manager --help
-scripts/check.bash           # format, lint, types, import contracts, tests, coverage
+scripts/check.bash           # lock check, format, lint, types, import contracts, tests, coverage
 uv run pytest -m integration # runs the real tools; skips absent ones
+uv run pytest --benchmark-only --benchmark-autosave
+uv run pytest --benchmark-only --benchmark-compare --benchmark-compare-fail=min:10%
 ```
+
+The benchmarks time the check engine and the ffmpeg decode that the audio analyzer
+runs, each with one worker and with the configured worker count, on FLAC files that
+ffmpeg generates; each case runs one warmup round and five timed rounds. The default
+test run skips them. `--benchmark-autosave` saves a baseline in `.benchmarks/`, which
+git ignores, so each machine compares against its own runs; the compare run exits
+with code 1 when a case's fastest round is more than 10% slower than in the latest
+baseline.
 
 The integration tests skip each tool that is not installed; the flac and clamscan
 tests run only on a machine that has them, such as eve. After they pass there, add
@@ -149,5 +162,5 @@ a `[[run]]` table for that machine to `src/beets_manager/doctor/tested.toml`, wi
 the versions that `beets-manager doctor` prints, so that doctor reports them as
 tested.
 
-`typings/` contains stubs that correct beets annotations a type checker cannot read;
-each names the beets version it mirrors.
+`typings/` contains stubs that correct the beets and pytest-benchmark annotations a
+type checker cannot read; each names the package version it mirrors.
