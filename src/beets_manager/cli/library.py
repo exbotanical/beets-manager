@@ -1,34 +1,48 @@
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from beets_manager.adapter.beets.runtime import BeetsRuntime
+from beets_manager.adapter.beets.compatibility import (
+    COMPATIBILITY_TOOLS,
+    BeetsCompatibility,
+    BeetsGuard,
+)
+from beets_manager.adapter.beets.runtime import NO_OVERLAY, BeetsRuntime
 from beets_manager.importing.mime import mime_type_reader
 from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
 from beets_manager.importing.plan import PlanStore
 from beets_manager.journal.journal import JournalStore
 from beets_manager.journal.recovery import Recovery
 from beets_manager.runtime.lock import MutationLock
+from beets_manager.runtime.processes import ToolSet
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
+    from beets_manager.adapter.beets.views import OverlayValue
     from beets_manager.cli.context import AppContext
     from beets_manager.library.backend import LibraryBackend, Matcher
 
 COPYING = "copying the beets library"
 
 
+def beets_runtime(
+    context: AppContext, overlay: Mapping[str, OverlayValue] = NO_OVERLAY
+) -> BeetsRuntime:
+    tools = ToolSet.resolve((), COMPATIBILITY_TOOLS, context.search_path)
+    guard = BeetsGuard(BeetsCompatibility(context.runner, tools), context.warn)
+    return BeetsRuntime.start(context.settings.beets, context.redactor, guard, overlay)
+
+
 def live_library(context: AppContext) -> LibraryBackend:
-    runtime = BeetsRuntime.start(context.settings.beets, context.redactor)
-    return runtime.open_library()
+    return beets_runtime(context).open_library()
 
 
 def scratch_library(
     context: AppContext, scratch_dir: Path
 ) -> tuple[LibraryBackend, Matcher]:
     """Copy the live library into ``scratch_dir`` and open the copy."""
-    runtime = BeetsRuntime.start(context.settings.beets, context.redactor)
+    runtime = beets_runtime(context)
     live = runtime.library_path
     size = live.stat().st_size if live.is_file() else 0
     progress = context.progress()

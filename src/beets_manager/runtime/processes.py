@@ -23,6 +23,7 @@ READ_CHUNK_BYTES = 1 << 20
 
 
 class Tool(StrEnum):
+    BEET = "beet"
     CLAMDSCAN = "clamdscan"
     CLAMSCAN = "clamscan"
     FFMPEG = "ffmpeg"

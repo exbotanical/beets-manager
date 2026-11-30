@@ -15,7 +15,7 @@ from beets_manager.library.selectors import (
 from beets_manager.runtime.errors import ConfigError, LibraryError
 from beets_manager.runtime.logs import RedactingFilter
 from tests.audio import write_flac
-from tests.beets_env import AlbumSpec
+from tests.beets_env import BUNDLED_ONLY, AlbumSpec
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -212,6 +212,9 @@ def test_an_overlay_value_replaces_the_config_value(
 ) -> None:
     settings = BeetsSettings(config_dir=beets_env.root, disabled_plugins=())
     runtime = BeetsRuntime.start(
-        settings, RedactingFilter(), {"directory": str(tmp_path / "other")}
+        settings,
+        RedactingFilter(),
+        BUNDLED_ONLY,
+        {"directory": str(tmp_path / "other")},
     )
     assert runtime.directory == tmp_path / "other"

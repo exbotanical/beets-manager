@@ -5,6 +5,7 @@ from importlib.metadata import version
 from importlib.resources import files
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
+from beets_manager.adapter.beets.compatibility import BeetsCompatibility
 from beets_manager.checks.analyzers import old_signatures_notice, signature_age_days
 from beets_manager.config.model import FrozenModel
 from beets_manager.journal.journal import JournalStore
@@ -128,6 +129,27 @@ class ToolVersionsProbe:
         return ProbeResult(tool, Status.WARNING, detail)
 
 
+class BeetsCompatibilityProbe:
+    """Compares the bundled beets and the beet on PATH with the supported range."""
+
+    name: ClassVar[str] = "compatibility"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        compatibility = BeetsCompatibility(services.runner, services.tools)
+        try:
+            versions = compatibility.versions()
+        except BeetsManagerError as error:
+            yield ProbeResult(self.name, Status.FAILURE, str(error))
+            return
+        if versions.unsupported():
+            status = Status.FAILURE
+        elif versions.differ():
+            status = Status.WARNING
+        else:
+            status = Status.OK
+        yield ProbeResult(self.name, status, versions.describe())
+
+
 class ClamdProbe:
     name: ClassVar[str] = "clamd"
 
@@ -235,6 +257,7 @@ class ShareDriftProbe:
 
 PROBES: tuple[Probe, ...] = (
     ToolVersionsProbe(),
+    BeetsCompatibilityProbe(),
     ClamdProbe(),
     SignaturesProbe(),
     DirectoriesProbe(),

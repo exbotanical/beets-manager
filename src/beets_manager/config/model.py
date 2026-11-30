@@ -5,7 +5,8 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-GLOB_CHARACTERS = frozenset("*?[")
+from beets_manager.runtime.fs import GLOB_CHARACTERS
+from beets_manager.runtime.priority import IoClass
 
 
 def _expand_absolute(path: Path) -> Path:
@@ -81,9 +82,6 @@ class CheckSettings(FrozenModel):
 
 class ImportSettings(FrozenModel):
     image_types: dict[str, str]
-
-
-IoClass = Literal["none", "best-effort", "idle"]
 
 
 class ResourceSettings(FrozenModel):

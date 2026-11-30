@@ -4,6 +4,8 @@ from fnmatch import fnmatchcase
 from io import BytesIO
 from typing import TYPE_CHECKING
 
+from beets import __version__ as beets_version
+
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.config.loader import load_settings
 from beets_manager.library.records import AlbumRecord, ItemRecord
@@ -70,6 +72,10 @@ def version_recordings(
     ffmpeg: str = "ffmpeg version 8.0", clamav_date: str = "no date"
 ) -> list[tuple[tuple[str, ...], Recording]]:
     return [
+        (
+            ("*/beet", "version"),
+            Recording(stdout=f"beets version {beets_version}\nPython\n".encode()),
+        ),
         (("*/file", "--version"), Recording(stdout=b"file-5.46\nmagic\n")),
         (("*/ffprobe", "-version"), Recording(stdout=b"ffprobe version 8.0\n")),
         (("*/ffmpeg", "-version"), Recording(stdout=f"{ffmpeg}\nbuilt\n".encode())),

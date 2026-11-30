@@ -7,7 +7,7 @@ from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
 from beets_manager.library.backend import AlbumAdded, ImportRequest
 from beets_manager.runtime.logs import RedactingFilter
-from tests.beets_env import AlbumSpec
+from tests.beets_env import BUNDLED_ONLY, AlbumSpec
 from tests.cli.albums import AlbumFolder, release
 from tests.plugins.fakesource import FakeCatalog
 
@@ -32,7 +32,9 @@ def _import(
     _ = AlbumFolder(folder, DRUMMING).write()
     env.write_releases(FakeCatalog(releases=[DRUMMING]))
     settings = BeetsSettings(config_dir=env.root, disabled_plugins=())
-    runtime = BeetsRuntime.start(settings, RedactingFilter(), IMPORT_OVERLAY)
+    runtime = BeetsRuntime.start(
+        settings, RedactingFilter(), BUNDLED_ONLY, IMPORT_OVERLAY
+    )
     library, importer = runtime.open_importer()
     events: list[ImportEvent] = []
 

@@ -22,6 +22,12 @@ class ConfigError(BeetsManagerError):
     exit_code: ClassVar[ExitCode] = ExitCode.USAGE
 
 
+class BeetsVersionError(BeetsManagerError):
+    """A beets installation is outside the declared beets versions."""
+
+    exit_code: ClassVar[ExitCode] = ExitCode.USAGE
+
+
 class MissingToolError(BeetsManagerError):
     exit_code: ClassVar[ExitCode] = ExitCode.USAGE
 

@@ -1,7 +1,7 @@
 import logging
 from logging.handlers import QueueHandler, QueueListener
 from queue import SimpleQueue
-from typing import TYPE_CHECKING, Self, override
+from typing import TYPE_CHECKING, Protocol, Self, override
 
 from concurrent_log_handler import ConcurrentRotatingFileHandler
 
@@ -9,8 +9,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
     from types import TracebackType
-
-    from beets_manager.config.model import LoggingSettings
 
 REDACTED = "REDACTED"
 FILE_FORMAT = (
@@ -46,6 +44,15 @@ class RedactingFilter(logging.Filter):
         for secret in self._secrets:
             text = text.replace(secret, REDACTED)
         return text
+
+
+class LoggingSettings(Protocol):
+    @property
+    def level(self) -> str: ...
+    @property
+    def max_bytes(self) -> int: ...
+    @property
+    def backup_count(self) -> int: ...
 
 
 class LoggingSession:

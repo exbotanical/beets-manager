@@ -6,13 +6,14 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TYPE_CHECKING, NewType, Self
 
-from beets_manager.config.model import GLOB_CHARACTERS
 from beets_manager.runtime.errors import UsageError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
 Digest = NewType("Digest", bytes)
+
+GLOB_CHARACTERS = frozenset("*?[")
 
 
 def file_extension(path: Path) -> str:

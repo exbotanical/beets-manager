@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#desc           :Installs beets-manager and beet into one uv tool environment at the locked versions.
+#desc           :Installs beets-manager into a uv tool environment at the versions uv.lock pins.
 #===============================================================================
 
 set -euo pipefail
@@ -24,8 +24,8 @@ main() {
   # uv tool install ignores uv.lock (astral-sh/uv#5815), so the lock reaches it as constraints
   uv export --project "$root" --frozen --no-dev --no-emit-project --format requirements.txt \
     --output-file "$CONSTRAINTS" > /dev/null || die 'uv export failed'
-  uv tool install --force --python 3.14 --constraints "$CONSTRAINTS" \
-    --with-executables-from beets "$root" || die 'uv tool install failed'
+  uv tool install --force --python 3.14 --constraints "$CONSTRAINTS" "$root" \
+    || die 'uv tool install failed'
 }
 
 main "$@"

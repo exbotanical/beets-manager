@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, Annotated
 from cyclopts import App, Parameter
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
-from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.cli import render
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_scanned, scan_folders
 from beets_manager.cli.library import (
     album_services,
+    beets_runtime,
     folder_rules,
     mutating,
     replaced_places,
@@ -172,7 +172,7 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
             library, matcher = scratch_library(ctx, Path(scratch_dir))
             report = _preview(ctx, library, matcher, request)
     else:
-        runtime = BeetsRuntime.start(ctx.settings.beets, ctx.redactor, IMPORT_OVERLAY)
+        runtime = beets_runtime(ctx, IMPORT_OVERLAY)
         library, importer = runtime.open_importer()
         # The lock comes first: recovery may settle a plan before it is read.
         with mutating(ctx, lambda: library, dry_run=False):

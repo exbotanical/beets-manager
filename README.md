@@ -1,15 +1,16 @@
 # beets-manager
 
 beets-manager checks downloaded music, imports it into a beets library, and shares
-library albums as symlinks. It replaces `soulseek_check`, `soulseek_import`,
-`soulseek_share`, and the beets `proposal` plugin. It loads beets 2.14.1 as a
-library, and its installation also provides the `beet` command of that version, so
-one beets version writes `library.db`.
+library albums as symlinks. It loads beets as a Python library from its own
+installation, the bundled beets. The system beets, which the operating system's
+package manager installs, provides the `beet` command.
 
 ## Install and update
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), and `ffmpeg`, `ffprobe`, `flac`,
-`file`, and `clamscan` on `PATH`; `clamdscan` is used when clamd answers.
+`file`, and `clamscan` on `PATH`; `clamdscan` is used when clamd answers. Each
+command checks only for the programs it runs, and stops with exit code 2 when one
+of them is missing.
 
 On a checkout of this repository, install or update with:
 
@@ -17,19 +18,28 @@ On a checkout of this repository, install or update with:
 scripts/install.bash
 ```
 
-The script installs `beets-manager` and `beet` into `~/.local/bin` from one uv
-tool environment, at the versions `uv.lock` pins. Run it again after each update
-of the checkout. `type -a beet` must then list only `~/.local/bin/beet`.
+The script installs `beets-manager` into `~/.local/bin` from a uv tool environment,
+at the versions that `uv.lock` pins. Run it again after each update of the
+checkout.
 
-On eve, which holds the library, remove the pacman beets once the installed one
-reads the library:
+## beets versions
 
-```bash
-pacman -Q beets                       # if newer than 2.14.1, stop: re-pin beets first
-~/.local/bin/beet version             # beets version 2.14.1
-~/.local/bin/beet ls -a | head        # lists albums
-sudo pacman -Rns beets
-```
+Opening `library.db` migrates its schema to the version of the beets that opens
+it, and both the bundled beets and the system beets open it. Each command that
+opens the library therefore first compares the bundled beets and the `beet` on
+`PATH` with the beets versions that `pyproject.toml` declares. When either is
+outside that range, the command leaves the library closed and exits with code 2;
+when both are inside it and differ, the command prints a warning. Commands that do
+not open the library, such as `check`, skip the comparison. `beets-manager doctor`
+prints both versions and the range.
+
+When the system beets is updated to a version outside the range:
+
+1. Widen the beets range in `pyproject.toml` to include the new version, and run
+   `uv lock --upgrade-package beets` so that the bundled beets has that version.
+2. Run `scripts/check.bash` and `uv run pytest -m integration`.
+3. Record the passing run in `src/beets_manager/doctor/tested.toml`, as the
+   Development section describes, and run `scripts/install.bash`.
 
 ## Configuration
 
@@ -38,15 +48,15 @@ global `--config PATH` names; a missing file means the defaults. Every default i
 in `src/beets_manager/config/defaults.toml`, and a user file replaces any of
 them. An invalid file stops every command with exit code 2.
 
-| Table | Keys |
-| --- | --- |
-| `[paths]` | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced`, `replaced_log`, `archive_subfolder`, `legacy_check_cache` |
-| `[beets]` | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins` |
-| `[check]` | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days` |
-| `[import]` | `image_types` (MIME type of each image kept, and the extension it gets) |
-| `[resources]` | `workers` (0 means one per physical core), `nice`, `io_class` |
-| `[logging]` | `level`, `max_bytes`, `backup_count` |
-| `[output]` | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal) |
+| Table         | Keys                                                                                                                                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[paths]`     | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced`, `replaced_log`, `archive_subfolder`, `legacy_check_cache`                            |
+| `[beets]`     | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                     |
+| `[check]`     | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days` |
+| `[import]`    | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                 |
+| `[resources]` | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                           |
+| `[logging]`   | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                    |
+| `[output]`    | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal)                                                                                                                                                                      |
 
 Paths may start with `~`; every other path must be absolute.
 
@@ -83,7 +93,8 @@ beets-manager cache stats
 beets-manager cache prune --dry-run
 beets-manager cache clear
 
-# Report tool versions, clamd, signatures, folders, the lock, journals, share drift.
+# Report tool and beets versions, clamd, signatures, folders, the lock, journals,
+# and share drift.
 beets-manager doctor
 ```
 
@@ -93,26 +104,26 @@ A first Ctrl+C finishes the album in progress; a second one rolls it back.
 
 ## Files
 
-| What | Where |
-| --- | --- |
-| Log, rotated | `~/.local/state/beets-manager/log/beets-manager.log` |
-| Import plans | `~/.local/state/beets-manager/plans/` |
-| Journals of imports in progress | `~/.local/state/beets-manager/journal/` |
-| Lock | `~/.local/state/beets-manager/mutate.lock` |
-| Measurement cache | `~/.cache/beets-manager/checks.sqlite3` |
-| Share rules | `~/.local/share/beets-manager/share.toml` |
+| What                            | Where                                                |
+| ------------------------------- | ---------------------------------------------------- |
+| Log, rotated                    | `~/.local/state/beets-manager/log/beets-manager.log` |
+| Import plans                    | `~/.local/state/beets-manager/plans/`                |
+| Journals of imports in progress | `~/.local/state/beets-manager/journal/`              |
+| Lock                            | `~/.local/state/beets-manager/mutate.lock`           |
+| Measurement cache               | `~/.cache/beets-manager/checks.sqlite3`              |
+| Share rules                     | `~/.local/share/beets-manager/share.toml`            |
 
 The first cache open copies the malware results of `~/.cache/soulseek/check.tsv`.
 Each run logs one `perf` record with its timings.
 
 ## Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| 0 | Success; warnings and skipped albums do not count as failures |
-| 1 | A check failed, an import or share change failed, or the lock is held |
-| 2 | A usage, configuration, or missing-tool error |
-| 130, 143 | Stopped by SIGINT or SIGTERM |
+| Code     | Meaning                                                               |
+| -------- | --------------------------------------------------------------------- |
+| 0        | Success; warnings and skipped albums do not count as failures         |
+| 1        | A check failed, an import or share change failed, or the lock is held |
+| 2        | A usage, configuration, missing-tool, or beets version error          |
+| 130, 143 | Stopped by SIGINT or SIGTERM                                          |
 
 ## Profiling and stalls
 
@@ -120,7 +131,7 @@ Each run logs one `perf` record with its timings.
 uv tool install py-spy
 py-spy record -o profile.svg -- beets-manager check ~/Music/album
 py-spy dump --pid PID
-kill -USR1 PID                         # every thread's stack, on stderr
+kill -USR1 PID # every thread's stack, on stderr
 ```
 
 ## Development
@@ -128,8 +139,8 @@ kill -USR1 PID                         # every thread's stack, on stderr
 ```bash
 uv sync --frozen
 uv run beets-manager --help
-scripts/check.bash                     # format, lint, type check, tests with coverage
-uv run pytest -m integration           # runs the real tools; skips absent ones
+scripts/check.bash           # format, lint, types, import contracts, tests, coverage
+uv run pytest -m integration # runs the real tools; skips absent ones
 ```
 
 The integration tests skip each tool that is not installed; the flac and clamscan
@@ -138,5 +149,5 @@ a `[[run]]` table for that machine to `src/beets_manager/doctor/tested.toml`, wi
 the versions that `beets-manager doctor` prints, so that doctor reports them as
 tested.
 
-`typings/` holds stubs that correct beets annotations a type checker cannot read;
+`typings/` contains stubs that correct beets annotations a type checker cannot read;
 each names the beets version it mirrors.

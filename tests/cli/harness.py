@@ -13,7 +13,7 @@ from beets_manager.runtime.signals import ShutdownController
 from tests.fakes import RecordedRunner, ScriptedPrompter, version_recordings
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from beets_manager.config.model import Settings
@@ -22,11 +22,19 @@ if TYPE_CHECKING:
 
 type Recordings = Sequence[tuple[tuple[str, ...], Recording]]
 
+ALL_TOOLS = frozenset(Tool)
+
 
 class Harness:
     """Runs a command function with services that write to memory and fake tools."""
 
-    def __init__(self, tmp_path: Path, *config: str, quiet: bool = False) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *config: str,
+        quiet: bool = False,
+        tools: Iterable[Tool] = ALL_TOOLS,
+    ) -> None:
         self.quiet: bool = quiet
         self.output: StringIO = StringIO()
         self.notices: StringIO = StringIO()
@@ -45,7 +53,7 @@ class Harness:
         self.dirs: AppDirs = AppDirs(state, state, state, state, state)
         self._bin: Path = tmp_path / "bin"
         self._bin.mkdir()
-        for tool in Tool:
+        for tool in tools:
             (self._bin / tool).touch(mode=0o755)
 
     def run(
@@ -58,7 +66,7 @@ class Harness:
         context = AppContext(
             settings=self.settings,
             dirs=self.dirs,
-            runner=RecordedRunner([*version_recordings(), *recordings]),
+            runner=RecordedRunner([*recordings, *version_recordings()]),
             children=ChildRegistry(),
             shutdown=ShutdownController(partial(write_notice, notices)),
             search_path=str(self._bin),

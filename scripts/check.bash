@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#desc           :Runs every gate: format, lint, type check, and the unit tests with coverage.
+#desc           :Runs every gate: format, lint, type check, import contracts, and the unit tests with coverage.
 #===============================================================================
 
 set -euo pipefail
@@ -11,6 +11,7 @@ main() {
   uv run --frozen ruff format --check .
   uv run --frozen ruff check .
   uv run --frozen basedpyright
+  uv run --frozen lint-imports
   uv run --frozen pytest --cov --cov-report=term-missing
 }
 

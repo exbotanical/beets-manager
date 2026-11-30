@@ -7,9 +7,12 @@ from typing import TYPE_CHECKING
 
 from beets.library import Item, Library
 
+from beets_manager.adapter.beets.compatibility import BeetsCompatibility, BeetsGuard
 from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings
 from beets_manager.runtime.logs import RedactingFilter
+from beets_manager.runtime.processes import ToolSet
+from tests.fakes import RecordedRunner
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -22,6 +25,10 @@ if TYPE_CHECKING:
 PLUGINS = Path(__file__).parent / "plugins"
 ARCHIVE_FORMAT = "music_archive/$albumartist/$album%aunique{}/$track $title"
 DEFAULT_FORMAT = "$albumartist/$album%aunique{}/$track $title"
+# Checks the bundled beets alone: PATH has no beet.
+BUNDLED_ONLY = BeetsGuard(
+    BeetsCompatibility(RecordedRunner(()), ToolSet()), list[str]().append
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +84,7 @@ class BeetsEnv:
         # JSON is valid YAML.
         _ = (root / "config.yaml").write_text(json.dumps(config))
         settings = BeetsSettings(config_dir=root, disabled_plugins=())
-        runtime = BeetsRuntime.start(settings, RedactingFilter())
+        runtime = BeetsRuntime.start(settings, RedactingFilter(), BUNDLED_ONLY)
         # A new database commits each schema migration with its own fsync.
         if not template.exists():
             _ = Library(template, str(music))

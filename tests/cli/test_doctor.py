@@ -33,6 +33,7 @@ def test_doctor_reports_each_probe_and_fails_only_on_failures(
             "file:",
             "clamscan:",
             "clamdscan:",
+            "compatibility:",
             "clamd:",
             "signatures:",
             "directories:",

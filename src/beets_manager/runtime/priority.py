@@ -1,12 +1,22 @@
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, Protocol
 
 import psutil
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from beets_manager.config.model import IoClass, ResourceSettings
+IoClass = Literal["none", "best-effort", "idle"]
+
+
+class ResourceSettings(Protocol):
+    @property
+    def workers(self) -> int: ...
+    @property
+    def nice(self) -> int: ...
+    @property
+    def io_class(self) -> IoClass: ...
+
 
 IO_CLASSES: Mapping[IoClass, int] = {
     "none": psutil.IOPRIO_CLASS_NONE,

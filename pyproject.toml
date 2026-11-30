@@ -6,11 +6,12 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
-  "beets[chroma,discogs,fetchart]==2.14.1",
+  "beets[chroma,discogs,fetchart]>=2.14.1,<2.15",
   "concurrent-log-handler>=0.9.31",
   "cyclopts>=5.5.3",
   "filelock>=4.3.2",
   "numpy>=2.5.5",
+  "packaging>=26.4",
   "platformdirs>=4.14.9",
   "psutil>=7.2.2",
   "pydantic>=2.14.4",
@@ -26,6 +27,7 @@ dev = [
   "basedpyright==1.40.2",
   "coverage==7.17.5",
   "hypothesis==6.170.24",
+  "import-linter==2.17",
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
   "ruff==0.17.6",
@@ -97,6 +99,22 @@ stubPath = "typings"
 executionEnvironments = [
   { root = "src/beets_manager/adapter/beets", reportAny = "none" },
 ]
+
+[tool.importlinter]
+root_package = "beets_manager"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "runtime and actions import no other beets_manager package"
+type = "forbidden"
+source_modules = ["beets_manager.runtime", "beets_manager.actions"]
+forbidden_modules = ["beets_manager.*"]
+
+[[tool.importlinter.contracts]]
+name = "only the beets adapter imports beets"
+type = "protected"
+protected_modules = ["beets"]
+allowed_importers = ["beets_manager.adapter.beets"]
 
 [tool.pytest]
 minversion = "9.0"

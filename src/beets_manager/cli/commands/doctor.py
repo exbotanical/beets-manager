@@ -5,6 +5,7 @@ from typing import Annotated
 from cyclopts import App, Parameter
 
 from beets_manager.actions import ActionRunner
+from beets_manager.adapter.beets.compatibility import COMPATIBILITY_TOOLS
 from beets_manager.cli import render
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import album_checker
@@ -27,7 +28,7 @@ app = App(name="doctor")
 
 @app.default
 def doctor(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
-    """Report the tools, signatures, folders, lock, journals, and share drift.
+    """Report tool and beets versions, signatures, folders, lock, journals, share drift.
 
     Parameters
     ----------
@@ -39,7 +40,9 @@ def doctor(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
         settings=ctx.settings,
         dirs=ctx.dirs,
         runner=ctx.runner,
-        tools=ToolSet.resolve((), VERSION_QUERIES, ctx.search_path),
+        tools=ToolSet.resolve(
+            (), (*VERSION_QUERIES, *COMPATIBILITY_TOOLS), ctx.search_path
+        ),
         tested=passing_runs(),
         share=partial(_share, ctx),
         clock=time.time,

@@ -21,6 +21,7 @@ from beets_manager.runtime.errors import ConfigError, LibraryError
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Mapping
 
+    from beets_manager.adapter.beets.compatibility import BeetsGuard
     from beets_manager.config.model import BeetsSettings
     from beets_manager.runtime.logs import RedactingFilter
 
@@ -35,11 +36,16 @@ NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
 class BeetsRuntime:
     """beets' process-wide configuration and plugins, set up before a library opens."""
 
+    def __init__(self, guard: BeetsGuard) -> None:
+        self._guard: BeetsGuard = guard
+        self._guarded: bool = False
+
     @classmethod
     def start(
         cls,
         settings: BeetsSettings,
         redactor: RedactingFilter,
+        guard: BeetsGuard,
         overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
     ) -> Self:
         # The order of beet's own setup: config, overlay, plugins, then the library.
@@ -55,7 +61,7 @@ class BeetsRuntime:
         # Plugins read their options when constructed, so the overlay comes first.
         plugins.load_plugins()
         redactor.add(_redacted_values())
-        return cls()
+        return cls(guard)
 
     @property
     def library_path(self) -> Path:
@@ -113,6 +119,10 @@ class BeetsRuntime:
         return self._open(path)
 
     def _open(self, path: Path) -> Library:
+        # Opening a library migrates its schema to the version of this beets.
+        if not self._guarded:
+            self._guard.ensure()
+            self._guarded = True
         directory = self.directory
         try:
             library = Library(path, str(directory))

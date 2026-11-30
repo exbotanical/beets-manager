@@ -3,10 +3,12 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
+from beets import __version__ as beets_version
 
 from beets_manager.checks.analyzers import old_signatures_notice
 from beets_manager.config.loader import load_settings
 from beets_manager.doctor.probes import (
+    BeetsCompatibilityProbe,
     ClamdProbe,
     DirectoriesProbe,
     DoctorServices,
@@ -92,6 +94,33 @@ def test_versions_are_compared_with_the_tested_ones(tmp_path: Path) -> None:
             "warning  clamdscan: not installed",
         ],
     )
+
+
+@pytest.mark.parametrize(
+    ("tools", "beet", "expected"),
+    [
+        (frozenset[Tool](), Recording(), Status.OK),
+        (
+            ALL_TOOLS,
+            Recording(stdout=f"beets version {beets_version}".encode()),
+            Status.OK,
+        ),
+        (
+            ALL_TOOLS,
+            Recording(stdout=f"beets version {beets_version}.post1".encode()),
+            Status.WARNING,
+        ),
+        (ALL_TOOLS, Recording(stdout=b"beets version 99.0\n"), Status.FAILURE),
+        (ALL_TOOLS, Recording(returncode=1), Status.FAILURE),
+    ],
+)
+def test_beets_compatibility(
+    tmp_path: Path, tools: frozenset[Tool], beet: Recording, expected: Status
+) -> None:
+    recordings = [(("*/beet", "version"), beet)]
+    services = _services(tmp_path, recordings, tools)
+    statuses = [result.status for result in BeetsCompatibilityProbe().run(services)]
+    assert statuses == [expected]
 
 
 @pytest.mark.parametrize(
