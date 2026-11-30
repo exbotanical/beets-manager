@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from beets_manager.library.records import AlbumRecord
 
 LOOKING_UP = "looking up releases"
+NO_PLANNED_FILE = "the release matches no file of the folder"
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +158,8 @@ class ProposeService:
         reason = failure_reason(
             outcome, forced=release_id is not None, replaced=matched.replacement
         )
+        if reason is None and not matched.files:
+            reason = NO_PLANNED_FILE
         earlier = passed.get(outcome.duplicate_key)
         if reason is None and earlier is not None:
             reason = f"beets would skip it as a duplicate of {earlier} of this run"
@@ -188,7 +191,7 @@ class ProposeService:
     ) -> ImportPlan | None:
         # A failing folder loses any plan of an earlier run.
         matched = proposal.matched
-        if proposal.reason is not None or matched is None or not matched.files:
+        if proposal.reason is not None or matched is None:
             self.plans.remove(proposal.folder)
             return None
         plan = _plan(

@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import MatchOutcome
 
 NO_SKIP = PathPatterns(())
+ALL_PLANNED: frozenset[str] = frozenset()
 TWO_TRACKS = (
     ReleaseTrack(disc=1, number=1, title="One", matched=True),
     ReleaseTrack(disc=1, number=2, title="Two", matched=True),
@@ -101,6 +102,8 @@ class FakeMatcher:
     """Answers each folder, found by the name of its first file's folder, from data."""
 
     outcomes: Mapping[str, MatchOutcome]
+    # The folders whose match previews no file.
+    unplanned: frozenset[str] = ALL_PLANNED
     last: str = ""
 
     def match(self, files: Sequence[Path], release_id: str | None) -> MatchOutcome:
@@ -117,6 +120,8 @@ class FakeMatcher:
     def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
         # A replaced album would change only an %aunique suffix, which these lack.
         del replacing
+        if self.last in self.unplanned:
+            return ()
         return tuple(
             PlannedFile(
                 source=Path(f"/downloads/{self.last}/0{n}.flac"),
@@ -160,6 +165,7 @@ class Scenario:
         folders: Sequence[Path],
         outcomes: Mapping[str, MatchOutcome],
         release_id: str | None = None,
+        unplanned: frozenset[str] = ALL_PLANNED,
     ) -> list[tuple[str, str | None, bool]]:
         checker = FakeFolderChecker(
             {
@@ -169,7 +175,7 @@ class Scenario:
         )
         service = ProposeService(
             library=self.library,
-            matcher=FakeMatcher(outcomes),
+            matcher=FakeMatcher(outcomes, unplanned),
             plans=self.plans,
             progress=ProgressState(),
             shutdown=self.shutdown,
@@ -246,6 +252,17 @@ def test_duplicates_within_one_run(
         for name, reason, saved in expected
     ]
     assert scenario.propose(folders, outcomes) == rendered
+
+
+def test_a_match_that_previews_no_file_fails_and_loses_its_earlier_plan(
+    tmp_path: Path,
+) -> None:
+    scenario = Scenario(tmp_path)
+    folder = scenario.folder("one")
+    outcomes = {"one": _report("one")}
+    _ = scenario.propose([folder], outcomes)
+    again = scenario.propose([folder], outcomes, unplanned=frozenset({"one"}))
+    assert again == [("one", "the release matches no file of the folder", False)]
 
 
 def test_a_folder_without_audio_fails(tmp_path: Path) -> None:
