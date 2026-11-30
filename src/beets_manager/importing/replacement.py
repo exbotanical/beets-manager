@@ -4,12 +4,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, override
 
+from music_manager_runtime.transaction import Phase, PhaseKind
+
 from beets_manager.importing.images import free_path
-from beets_manager.importing.phase import Phase, PhaseKind
+from beets_manager.importing.phase import AlbumRun, AlbumState
 from beets_manager.journal.events import ReplaceStep
 
 if TYPE_CHECKING:
-    from beets_manager.importing.phase import AlbumRun, AlbumState, ReplacedPlaces
+    from beets_manager.importing.phase import ReplacedPlaces
     from beets_manager.importing.plan import Replacement
     from beets_manager.journal.events import ReplaceStepName
 
@@ -25,7 +27,7 @@ def replaced_target(old: Path, library: Path, places: ReplacedPlaces) -> Path:
     return free_path(places.directory / old.relative_to(library), Path.exists)
 
 
-class ReplacePhase(Phase):
+class ReplacePhase(Phase[AlbumRun, AlbumState]):
     """Retires the album the import replaces, once the new album is committed.
 
     It removes the old album's rows, keeping its files, moves its folder to the
@@ -37,22 +39,22 @@ class ReplacePhase(Phase):
     kind: ClassVar[PhaseKind] = "roll_forward"
 
     @override
-    def run(self, album: AlbumRun) -> None:
-        self.recover(album.state)
+    def run(self, unit: AlbumRun) -> None:
+        self.recover(unit.state)
 
     @override
-    def recover(self, album: AlbumState) -> None:
-        replacement = album.begin.replacement
+    def recover(self, state: AlbumState) -> None:
+        replacement = state.begin.replacement
         if replacement is None:
             return
-        done = {step.step for step in album.journal.of_kind(ReplaceStep)}
-        library = album.services.library
+        done = {step.step for step in state.journal.of_kind(ReplaceStep)}
+        library = state.services.library
         if "old_removed" not in done:
             library.remove_album(replacement.album_id)
-            _record(album, "old_removed")
+            _record(state, "old_removed")
         if not done & {"old_kept", "logged"}:
-            self._retire_folder(album, replacement)
-        _ = library.move_album(album.album_id)
+            self._retire_folder(state, replacement)
+        _ = library.move_album(state.album_id)
 
     def _retire_folder(self, album: AlbumState, replacement: Replacement) -> None:
         services = album.services

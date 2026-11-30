@@ -5,17 +5,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, override
 
 from music_manager_runtime.fs import sha256_file
+from music_manager_runtime.transaction import Phase, PhaseKind
 
 from beets_manager.files import file_extension
 from beets_manager.importing.images import free_path, image_extension
-from beets_manager.importing.phase import Phase, PhaseKind, walk_files
+from beets_manager.importing.phase import AlbumRun, AlbumState, walk_files
 from beets_manager.journal.events import LeftoverStep
 from beets_manager.library.backend import AlbumAdded
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
-    from beets_manager.importing.phase import AlbumRun, AlbumState, FolderRules
+    from beets_manager.importing.phase import FolderRules
     from beets_manager.library.records import AlbumRecord
 
 log = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def plan_leftovers(
     return Leftovers(None, images, deleted)
 
 
-class LeftoversPhase(Phase):
+class LeftoversPhase(Phase[AlbumRun, AlbumState]):
     """Moves the folder's other images into the album and deletes the folder.
 
     In copy mode the audio files and the art image stay in the download folder, so
@@ -59,39 +60,39 @@ class LeftoversPhase(Phase):
     kind: ClassVar[PhaseKind] = "roll_forward"
 
     @override
-    def run(self, album: AlbumRun) -> None:
-        services = album.state.services
-        record = services.library.album(album.state.album_id)
+    def run(self, unit: AlbumRun) -> None:
+        services = unit.state.services
+        record = services.library.album(unit.state.album_id)
         if record is not None:
             art = record.artpath.name if record.artpath is not None else "none"
             services.emit(f"imported {record.path}")
             services.emit(f"  art: {art}")
-        self.recover(album.state)
+        self.recover(unit.state)
 
     @override
-    def recover(self, album: AlbumState) -> None:
-        folder = album.folder
-        services = album.services
-        record = services.library.album(album.album_id)
+    def recover(self, state: AlbumState) -> None:
+        folder = state.folder
+        services = state.services
+        record = services.library.album(state.album_id)
         if not folder.is_dir() or record is None or record.path is None:
             return
         if folder.is_relative_to(services.library.directory):
             services.notify(f"left {folder}, which is in the library")
             return
-        for path in _consumed(album, record):
+        for path in _consumed(state, record):
             if path.is_file():
                 path.unlink()
-                album.journal.append(LeftoverStep(step="source_deleted", path=path))
+                state.journal.append(LeftoverStep(step="source_deleted", path=path))
         leftovers = plan_leftovers(walk_files(folder), (), services.folders)
         if leftovers.kept_for is not None:
             kept = leftovers.kept_for.relative_to(folder)
             services.notify(f"kept {folder}, which still contains {kept}")
             return
-        self._move_images(album, leftovers.images, record.path)
+        self._move_images(state, leftovers.images, record.path)
         for path in leftovers.deleted:
             services.emit(f"  deleted: {path.relative_to(folder)}")
         shutil.rmtree(folder)
-        album.journal.append(LeftoverStep(step="folder_removed", path=folder))
+        state.journal.append(LeftoverStep(step="folder_removed", path=folder))
 
     @staticmethod
     def _move_images(

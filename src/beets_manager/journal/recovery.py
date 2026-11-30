@@ -1,19 +1,23 @@
-import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.transaction import Recovery
+
 from beets_manager.importing.phase import AlbumState
-from beets_manager.importing.transaction import PHASES, Outcome, settle
-from beets_manager.journal.journal import AlbumJournal
+from beets_manager.importing.transaction import PHASES
+from beets_manager.journal.journal import begin_of
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
     from pathlib import Path
 
-    from beets_manager.importing.phase import AlbumServices, Phase
-    from beets_manager.journal.journal import JournalStore
+    from music_manager_runtime.journal import JournalStore
+    from music_manager_runtime.transaction import Outcome, Phases
 
-log = logging.getLogger(__name__)
+    from beets_manager.importing.phase import AlbumRun, AlbumServices
+    from beets_manager.journal.events import JournalEvent
+    from beets_manager.journal.journal import AlbumJournal
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,29 +31,29 @@ def _no_fault() -> None:
 
 
 @dataclass(frozen=True, slots=True)
-class Recovery:
+class AlbumRecovery:
     """Settles every album an earlier process left between begin and done.
 
     It runs under the mutation lock, before the locked command does anything else.
     """
 
-    journals: JournalStore
+    journals: JournalStore[JournalEvent]
     services: AlbumServices
-    phases: Sequence[Phase] = PHASES
+    phases: Phases[AlbumRun, AlbumState] = PHASES
     fault: Callable[[], None] = _no_fault
 
     def recover_all(self) -> list[RecoveredAlbum]:
-        recovered: list[RecoveredAlbum] = []
-        for path in self.journals.pending():
-            journal = AlbumJournal.load(path, self.fault)
-            if journal.begin is None:
-                # The process stopped while it wrote the first record: nothing began.
-                log.info("removing %s, which records nothing", path)
-                journal.delete()
-                continue
-            album = AlbumState(self.services, journal)
-            outcome = settle(album, self.phases)
-            log.info("recovery: %s %s", outcome, album.folder)
-            self.services.notify(f"{outcome} {album.folder}")
-            recovered.append(RecoveredAlbum(album.folder, outcome))
+        restore = partial(_restore, self.services)
+        recovery = Recovery(self.journals, self.phases, restore, self.fault)
+        recovered = [
+            RecoveredAlbum(settled.state.folder, settled.outcome)
+            for settled in recovery.recover_all()
+        ]
+        for album in recovered:
+            self.services.notify(f"{album.outcome} {album.folder}")
         return recovered
+
+
+def _restore(services: AlbumServices, journal: AlbumJournal) -> AlbumState | None:
+    # A journal without a begin record stopped while its first record was written.
+    return None if begin_of(journal) is None else AlbumState(services, journal)

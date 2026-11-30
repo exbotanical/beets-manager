@@ -12,7 +12,7 @@ from music_manager_runtime.processes import capture
 from beets_manager.adapter.beets.compatibility import BeetsCompatibility
 from beets_manager.checks.analyzers import old_signatures_notice, signature_age_days
 from beets_manager.config.model import FrozenModel
-from beets_manager.journal.journal import JournalStore
+from beets_manager.journal.journal import album_journals
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
@@ -226,7 +226,7 @@ class JournalsProbe:
     name: ClassVar[str] = "journals"
 
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
-        pending = JournalStore(services.dirs.journals).pending()
+        pending = album_journals(services.dirs.journals).pending()
         if not pending:
             yield ProbeResult(self.name, Status.OK, "no interrupted import")
             return

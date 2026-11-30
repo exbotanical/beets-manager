@@ -37,7 +37,7 @@ from beets_manager.importing.propose import (
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
 from beets_manager.importing.transaction import AlbumTransaction
-from beets_manager.journal.journal import JournalStore
+from beets_manager.journal.journal import album_journals
 from beets_manager.library.backend import NoMatch
 
 if TYPE_CHECKING:
@@ -181,7 +181,7 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
             decisions = _decisions(ctx, library, request)
             transaction = AlbumTransaction(
                 services=album_services(ctx, library),
-                journals=JournalStore(ctx.dirs.journals),
+                journals=album_journals(ctx.dirs.journals),
                 importer=importer,
                 abort_checkpoint=ctx.shutdown.checkpoint,
                 metrics=MetricsRecorder(1),

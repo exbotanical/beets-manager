@@ -1,11 +1,13 @@
 import os
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING
 
-from beets_manager.errors import ImportVerificationError, JournalError
+from music_manager_runtime.errors import JournalError
+
+from beets_manager.errors import ImportVerificationError
 from beets_manager.journal.events import Committed
+from beets_manager.journal.journal import begin_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -19,8 +21,6 @@ if TYPE_CHECKING:
         LibraryBackend,
     )
     from beets_manager.library.records import AlbumRecord
-
-type PhaseKind = Literal["compensable", "commit", "roll_forward"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +62,7 @@ class AlbumState:
 
     @property
     def begin(self) -> Begin:
-        begin = self.journal.begin
+        begin = begin_of(self.journal)
         if begin is None:
             message = f"{self.journal.path} does not start with a begin record"
             raise JournalError(message)
@@ -88,26 +88,7 @@ class AlbumRun:
     importer: AlbumImporter
     fields: Mapping[str, FieldValue]
     replacement: Replacement | None
-    # False once the album is committed or rolling back, both of which run to the end.
-    abortable: bool = True
     album: AlbumRecord | None = None
-
-
-class Phase(ABC):
-    """One step of an album import; ``recover`` settles it from the journal alone.
-
-    A compensable phase's ``recover`` undoes it; a roll-forward phase's ``recover``
-    finishes it. Each checks the current state first, so it can run again.
-    """
-
-    name: ClassVar[str]
-    kind: ClassVar[PhaseKind]
-
-    @abstractmethod
-    def run(self, album: AlbumRun) -> None: ...
-
-    @abstractmethod
-    def recover(self, album: AlbumState) -> None: ...
 
 
 def not_as_planned(plan: ImportPlan, detail: str) -> ImportVerificationError:

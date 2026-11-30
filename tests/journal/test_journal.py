@@ -1,64 +1,64 @@
 from pathlib import Path
 
-import pytest
-from music_manager_runtime.metrics import MetricsRecorder
+from beets_manager.importing.plan import ManifestEntry, Replacement
+from beets_manager.journal.events import (
+    Begin,
+    Committed,
+    ImageRenamed,
+    LeftoverStep,
+    ReplaceStep,
+    Snapshot,
+)
+from beets_manager.journal.journal import album_journals
+from beets_manager.library.backend import (
+    AlbumAdded,
+    AlbumImported,
+    ArtSet,
+    ItemCopied,
+    ItemWritten,
+)
 
-from beets_manager.errors import JournalError
-from beets_manager.journal.events import Committed, Snapshot
-from beets_manager.journal.journal import AlbumJournal, JournalStore
-from beets_manager.library.backend import ItemWritten
+EVENTS = (
+    Begin(
+        plan_id="plan-1",
+        release_id="rel-1",
+        folder=Path("/d/album"),
+        manifest=(ManifestEntry(path=Path("01.flac"), sha256="ab" * 32, size=3),),
+        replacement=Replacement(album_id=7, folder=Path("/m/Old")),
+    ),
+    ImageRenamed(source=Path("/d/album/a.png"), destination=Path("/d/album/a.jpg")),
+    Snapshot(files=(Path("/d/album/01.flac"),)),
+    AlbumAdded(
+        album_id=1,
+        item_ids=(2,),
+        sources=(Path("/d/album/01.flac"),),
+        planned_destinations=(Path("/m/A/01.flac"),),
+        planned_art=(Path("/m/A/cover.jpg"),),
+        created_dirs=(Path("/m/A"),),
+    ),
+    ItemCopied(item_id=2, destination=Path("/m/A/01.flac")),
+    ItemWritten(item_id=2),
+    ArtSet(path=Path("/m/A/cover.jpg")),
+    AlbumImported(album_id=1),
+    Committed(album_id=1),
+    ReplaceStep(step="old_moving", destination=Path("/r/Old")),
+    LeftoverStep(
+        step="image_moving", path=Path("/d/album/b.png"), destination=Path("/m/A/b.png")
+    ),
+)
 
-EVENTS = (Snapshot(files=(Path("/d/01.flac"),)), ItemWritten(item_id=3))
+# The journal of EVENTS as beets-manager 06cfb0f wrote it, before the journal moved
+# to music-manager-runtime.
+WRITTEN = Path(__file__).with_name("written-06cfb0f.jsonl").read_bytes()
 
 
-def _write(tmp_path: Path) -> AlbumJournal:
-    metrics = MetricsRecorder(1)
-    journal = JournalStore(tmp_path).create("plan-1", metrics=metrics)
+def test_journals_keep_the_format_of_earlier_releases(tmp_path: Path) -> None:
+    store = album_journals(tmp_path / "written")
+    journal = store.create("plan-1")
     for event in EVENTS:
         journal.append(event)
-    return journal
-
-
-@pytest.mark.parametrize(
-    ("tail", "expected"),
-    [
-        (b"", EVENTS),
-        (b'{"kind": "commit", "album_', EVENTS),
-        (b'{"kind": "commit", "album_id": 1}\n', (*EVENTS, Committed(album_id=1))),
-    ],
-)
-def test_load_ignores_a_torn_final_record(
-    tmp_path: Path, tail: bytes, expected: tuple[object, ...]
-) -> None:
-    journal = _write(tmp_path)
-    with journal.path.open("ab") as handle:
-        _ = handle.write(tail)
-    assert AlbumJournal.load(journal.path).events == expected
-
-
-def test_load_refuses_a_damaged_earlier_record(tmp_path: Path) -> None:
-    journal = _write(tmp_path)
-    _ = journal.path.write_bytes(b"{torn\n" + journal.path.read_bytes())
-    with pytest.raises(JournalError):
-        _ = AlbumJournal.load(journal.path)
-
-
-def test_a_plan_has_one_journal(tmp_path: Path) -> None:
-    _ = _write(tmp_path)
-    with pytest.raises(JournalError):
-        _ = JournalStore(tmp_path).create("plan-1")
-
-
-def test_pending_lists_journals_until_deleted(tmp_path: Path) -> None:
-    store = JournalStore(tmp_path / "journal")
-    before = store.pending()
-    journal = _write(store.directory)
-    during = [path.name for path in store.pending()]
-    journal.delete()
-    assert (before, during, store.pending(), journal.begin, journal.committed) == (
-        [],
-        ["plan-1.jsonl"],
-        [],
-        None,
-        False,
-    )
+    earlier = tmp_path / "earlier/plan-1.jsonl"
+    earlier.parent.mkdir()
+    _ = earlier.write_bytes(WRITTEN)
+    loaded = album_journals(earlier.parent).load(earlier).events
+    assert (journal.path.read_bytes(), loaded) == (WRITTEN, EVENTS)

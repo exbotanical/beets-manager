@@ -1,0 +1,11 @@
+{"kind":"begin","plan_id":"plan-1","release_id":"rel-1","folder":"/d/album","manifest":[{"path":"01.flac","sha256":"abababababababababababababababababababababababababababababababab","size":3}],"replacement":{"album_id":7,"folder":"/m/Old"}}
+{"kind":"image_renamed","source":"/d/album/a.png","destination":"/d/album/a.jpg"}
+{"kind":"snapshot","files":["/d/album/01.flac"]}
+{"kind":"album_added","album_id":1,"item_ids":[2],"sources":["/d/album/01.flac"],"planned_destinations":["/m/A/01.flac"],"planned_art":["/m/A/cover.jpg"],"created_dirs":["/m/A"]}
+{"kind":"item_copied","item_id":2,"destination":"/m/A/01.flac"}
+{"kind":"item_written","item_id":2}
+{"kind":"art_set","path":"/m/A/cover.jpg"}
+{"kind":"album_imported","album_id":1}
+{"kind":"commit","album_id":1}
+{"kind":"replace","step":"old_moving","destination":"/r/Old"}
+{"kind":"leftover","step":"image_moving","path":"/d/album/b.png","destination":"/m/A/b.png"}

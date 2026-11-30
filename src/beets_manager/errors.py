@@ -37,10 +37,6 @@ class ImportVerificationError(AppError):
     """An imported album differs from its plan."""
 
 
-class JournalError(AppError):
-    """A journal record before the last one cannot be read."""
-
-
 class PlanMismatchError(AppError):
     """A folder no longer matches its plan, or its files fail the checks now."""
 

@@ -13,8 +13,8 @@ from beets_manager.adapter.beets.runtime import NO_OVERLAY, BeetsRuntime
 from beets_manager.importing.mime import mime_type_reader
 from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
 from beets_manager.importing.plan import PlanStore
-from beets_manager.journal.journal import JournalStore
-from beets_manager.journal.recovery import Recovery
+from beets_manager.journal.journal import album_journals
+from beets_manager.journal.recovery import AlbumRecovery
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
@@ -99,8 +99,8 @@ def mutating(
         yield
         return
     with Flock(context.dirs.lock_file, shared=False):
-        journals = JournalStore(context.dirs.journals)
+        journals = album_journals(context.dirs.journals)
         if journals.pending():
             services = album_services(context, library())
-            _ = Recovery(journals, services).recover_all()
+            _ = AlbumRecovery(journals, services).recover_all()
         yield

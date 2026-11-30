@@ -12,8 +12,8 @@ from beets_manager.checks.analyzers import FileSubject
 from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
 from beets_manager.importing.plan import ImportPlan, PlanStore, manifest
 from beets_manager.importing.transaction import AlbumTransaction
-from beets_manager.journal.journal import JournalStore
-from beets_manager.journal.recovery import Recovery
+from beets_manager.journal.journal import album_journals
+from beets_manager.journal.recovery import AlbumRecovery
 from beets_manager.library.backend import (
     AlbumAdded,
     AlbumImported,
@@ -28,6 +28,9 @@ from tests.fakes import FakeLibrary, content_mime_type
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from music_manager_runtime.journal import JournalStore
+
+    from beets_manager.journal.events import JournalEvent
     from beets_manager.library.backend import (
         AlbumImporter,
         FieldValue,
@@ -265,8 +268,8 @@ class Scenario:
         return PlanStore(self.root / "state/plans")
 
     @property
-    def journals(self) -> JournalStore:
-        return JournalStore(self.root / "state/journal")
+    def journals(self) -> JournalStore[JournalEvent]:
+        return album_journals(self.root / "state/journal")
 
     def plan(self) -> ImportPlan:
         subjects = [
@@ -325,8 +328,8 @@ class Scenario:
 
     def recovery(
         self, notices: list[str], fault: Callable[[], None] = lambda: None
-    ) -> Recovery:
-        return Recovery(self.journals, self.services(notices), fault=fault)
+    ) -> AlbumRecovery:
+        return AlbumRecovery(self.journals, self.services(notices), fault=fault)
 
     def state(self) -> Snapshot:
         """The library rows and every file, by path relative to ``root``."""

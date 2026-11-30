@@ -2,14 +2,16 @@ import logging
 from itertools import count
 from typing import TYPE_CHECKING, ClassVar, override
 
-from beets_manager.importing.phase import Phase, PhaseKind, walk_files
+from music_manager_runtime.transaction import Phase, PhaseKind
+
+from beets_manager.importing.phase import AlbumRun, AlbumState, walk_files
 from beets_manager.journal.events import ImageRenamed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
-    from beets_manager.importing.phase import AlbumRun, AlbumState, FolderRules
+    from beets_manager.importing.phase import FolderRules
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +67,7 @@ def image_renames(files: Iterable[Path], rules: FolderRules) -> list[ImageRename
     return renames
 
 
-class ImagesPhase(Phase):
+class ImagesPhase(Phase[AlbumRun, AlbumState]):
     """Renames each JPEG and PNG of the download folder by its content.
 
     The image that beets copies as the album art then has the right extension.
@@ -75,15 +77,15 @@ class ImagesPhase(Phase):
     kind: ClassVar[PhaseKind] = "compensable"
 
     @override
-    def run(self, album: AlbumRun) -> None:
-        rules = album.state.services.folders
-        for rename in image_renames(walk_files(album.plan.folder), rules):
-            album.state.journal.append(rename)
+    def run(self, unit: AlbumRun) -> None:
+        rules = unit.state.services.folders
+        for rename in image_renames(walk_files(unit.plan.folder), rules):
+            unit.state.journal.append(rename)
             _ = rename.source.rename(rename.destination)
 
     @override
-    def recover(self, album: AlbumState) -> None:
-        for rename in reversed(album.journal.of_kind(ImageRenamed)):
+    def recover(self, state: AlbumState) -> None:
+        for rename in reversed(state.journal.of_kind(ImageRenamed)):
             if rename.destination.exists() and not rename.source.exists():
                 log.info("rollback: renaming %s back", rename.destination)
                 _ = rename.destination.rename(rename.source)

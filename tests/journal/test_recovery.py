@@ -2,10 +2,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.errors import AbortedError
+from music_manager_runtime.transaction import Outcome
 
 from beets_manager.errors import ImportVerificationError
 from beets_manager.importing.plan import Replacement
-from beets_manager.importing.transaction import Outcome
 from beets_manager.library.backend import ImportRequest
 from tests.journal.scenario import (
     FIELDS,
