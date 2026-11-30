@@ -1,21 +1,19 @@
 import json
-import sqlite3
-from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import batched
 from typing import TYPE_CHECKING, Self
 
-from filelock import FileLock
 from music_manager_runtime.fs import Digest
+from music_manager_runtime.sqlite import Database
 from pydantic import TypeAdapter
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator, Iterable, Mapping
+    import sqlite3
+    from collections.abc import Collection, Iterable, Mapping
+    from contextlib import AbstractContextManager
     from pathlib import Path
     from types import TracebackType
 
-BUSY_TIMEOUT_SECONDS = 30.0
-SETUP_LOCK_SUFFIX = ".lock"
 LOOKUP_BATCH = 500
 
 MIGRATIONS: tuple[str, ...] = (
@@ -57,7 +55,6 @@ UPSERT_META = """
     ON CONFLICT (key) DO UPDATE SET value = excluded.value
 """
 
-_VERSION = TypeAdapter(tuple[int])
 _ROWS = TypeAdapter(list[tuple[bytes, str, str, str]])
 _COUNTS = TypeAdapter(list[tuple[str, str, int]])
 _META = TypeAdapter(tuple[str] | None)
@@ -95,31 +92,15 @@ class CacheStats:
 class MeasurementCache:
     """Measurements keyed by (content SHA-256, analyzer), current at one version."""
 
-    def __init__(self, connection: sqlite3.Connection, path: Path) -> None:
-        self._connection: sqlite3.Connection = connection
-        self._path: Path = path
+    def __init__(self, database: Database) -> None:
+        self._database: Database = database
 
     @classmethod
     def open(cls, path: Path) -> Self:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # The timeout is SQLite's busy timeout, in effect from the first statement.
-        connection = sqlite3.connect(
-            path, timeout=BUSY_TIMEOUT_SECONDS, autocommit=True
-        )
-        cache = cls(connection, path)
-        # SQLite reports "database is locked" without waiting when a connection
-        # changes the journal mode while another holds any lock, so processes
-        # create the schema and change the mode one at a time.
-        with FileLock(path.with_name(f"{path.name}{SETUP_LOCK_SUFFIX}")).acquire(
-            timeout=BUSY_TIMEOUT_SECONDS
-        ):
-            cache._migrate()
-            _ = connection.execute("PRAGMA journal_mode = WAL")
-        _ = connection.execute("PRAGMA synchronous = NORMAL")
-        return cache
+        return cls(Database.open(path, MIGRATIONS))
 
     def close(self) -> None:
-        self._connection.close()
+        self._database.close()
 
     def __enter__(self) -> Self:
         return self
@@ -132,15 +113,8 @@ class MeasurementCache:
     ) -> None:
         self.close()
 
-    @contextmanager
-    def transaction(self) -> Generator[sqlite3.Connection]:
-        _ = self._connection.execute("BEGIN IMMEDIATE")
-        try:
-            yield self._connection
-        except BaseException:
-            _ = self._connection.execute("ROLLBACK")
-            raise
-        _ = self._connection.execute("COMMIT")
+    def transaction(self) -> AbstractContextManager[sqlite3.Connection]:
+        return self._database.transaction()
 
     def get_many(
         self, digests: Iterable[Digest], versions: Mapping[str, str]
@@ -148,7 +122,7 @@ class MeasurementCache:
         found: dict[tuple[Digest, str], str] = {}
         for batch in batched(set(digests), LOOKUP_BATCH, strict=False):
             rows = _ROWS.validate_python(
-                self._connection.execute(
+                self._database.connection.execute(
                     SELECT_DIGESTS, (json.dumps([digest.hex() for digest in batch]),)
                 ).fetchall()
             )
@@ -174,7 +148,7 @@ class MeasurementCache:
 
     def stats(self, versions: AnalyzerVersions) -> CacheStats:
         counts = _COUNTS.validate_python(
-            self._connection.execute(COUNT_VERSIONS).fetchall()
+            self._database.connection.execute(COUNT_VERSIONS).fetchall()
         )
         totals: dict[str, AnalyzerRows] = {}
         for analyzer, version, count in counts:
@@ -188,7 +162,8 @@ class MeasurementCache:
                 previous.unknown + count * unknown,
             )
         return CacheStats(
-            tuple(totals[name] for name in sorted(totals)), self._path.stat().st_size
+            tuple(totals[name] for name in sorted(totals)),
+            self._database.path.stat().st_size,
         )
 
     def prune(self, versions: AnalyzerVersions, permanent: Collection[str]) -> int:
@@ -201,7 +176,7 @@ class MeasurementCache:
                     "DELETE FROM measurements WHERE analyzer = ? AND version IS NOT ?",
                     (analyzer, versions.current.get(analyzer)),
                 ).rowcount
-        _ = self._connection.execute("VACUUM")
+        _ = self._database.connection.execute("VACUUM")
         return removed
 
     def clear(self, permanent: Collection[str]) -> int:
@@ -225,16 +200,6 @@ class MeasurementCache:
     @staticmethod
     def set_meta(connection: sqlite3.Connection, key: str, value: str) -> None:
         _ = connection.execute(UPSERT_META, (key, value))
-
-    def _migrate(self) -> None:
-        with self.transaction() as connection:
-            (version,) = _VERSION.validate_python(
-                connection.execute("PRAGMA user_version").fetchone()
-            )
-            for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
-                for statement in filter(str.strip, script.split(";")):
-                    _ = connection.execute(statement)
-                _ = connection.execute(f"PRAGMA user_version = {number}")
 
     @staticmethod
     def _analyzers(connection: sqlite3.Connection) -> list[str]:

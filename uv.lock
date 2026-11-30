@@ -143,7 +143,6 @@ source = { editable = "." }
 dependencies = [
     { name = "beets", extra = ["chroma", "discogs", "fetchart"] },
     { name = "cyclopts" },
-    { name = "filelock" },
     { name = "music-manager-runtime" },
     { name = "numpy" },
     { name = "packaging" },
@@ -168,7 +167,6 @@ dev = [
 requires-dist = [
     { name = "beets", extras = ["chroma", "discogs", "fetchart"], specifier = ">=2.14.1,<2.15" },
     { name = "cyclopts", specifier = ">=5.5.3" },
-    { name = "filelock", specifier = ">=4.3.2" },
     { name = "music-manager-runtime", git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.1.0" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "packaging", specifier = ">=26.4" },
@@ -367,15 +365,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015", size = 29341, upload-time = "2026-04-14T04:09:19.867Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b", size = 22484, upload-time = "2026-04-14T04:09:18.638Z" },
-]
-
-[[package]]
-name = "filelock"
-version = "4.3.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/b2/de/99f4266dc2b97503fe35af46d4bf54ea4d434bc322992103145c9de7da95/filelock-4.3.2.tar.gz", hash = "sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3", size = 744182, upload-time = "2026-11-27T22:58:32.45Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/4f/6429bb372197194e65bb33885cd112c7008c2b9cf7496285874aa274e506/filelock-4.3.2-py3-none-any.whl", hash = "sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b", size = 244905, upload-time = "2026-11-27T22:58:31.01Z" },
 ]
 
 [[package]]
