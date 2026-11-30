@@ -154,16 +154,35 @@ class ProgressImporter:
 
 
 @dataclass(frozen=True, slots=True)
+class FailedAlbum:
+    folder: Path
+    error: Exception
+
+
+@dataclass(frozen=True, slots=True)
 class ApplyReport:
     imported: int
     skipped: int
     duration_seconds: float
     interrupted: bool
+    failed: FailedAlbum | None
+
+
+class ApplyFailedError(Exception):
+    """An album failed and was rolled back; ``report`` counts the run up to it."""
+
+    def __init__(self, report: ApplyReport, failed: FailedAlbum) -> None:
+        super().__init__(f"importing {failed.folder} failed")
+        self.report: ApplyReport = report
+        self.failed: FailedAlbum = failed
 
 
 @dataclass(frozen=True, slots=True)
 class ApplyService:
-    """Imports each decided album in turn; the first failure stops the run."""
+    """Imports each decided album in turn; the first failure stops the run.
+
+    The failure is raised as ``ApplyFailedError``, after the album's rollback.
+    """
 
     transaction: AlbumTransaction
     progress: ProgressSink
@@ -184,14 +203,28 @@ class ApplyService:
             try:
                 replacement = plan.replacement if decision.replace else None
                 _ = transaction.run(plan, decision.fields(), replacement)
+            except Exception as error:
+                failed = FailedAlbum(plan.folder, error)
+                report = self._report(decisions, imported, started, failed)
+                raise ApplyFailedError(report, failed) from error
             finally:
                 self.progress.end()
             imported += 1
+        return self._report(decisions, imported, started, None)
+
+    def _report(
+        self,
+        decisions: Sequence[Decision | Skipped],
+        imported: int,
+        started: float,
+        failed: FailedAlbum | None,
+    ) -> ApplyReport:
         return ApplyReport(
             imported=imported,
-            skipped=len(decisions) - len(chosen),
+            skipped=sum(isinstance(d, Skipped) for d in decisions),
             duration_seconds=time.perf_counter() - started,
             interrupted=self.shutdown.draining,
+            failed=failed,
         )
 
 

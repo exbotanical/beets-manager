@@ -21,6 +21,7 @@ from beets_manager.cli.library import (
     scratch_library,
 )
 from beets_manager.importing.apply import (
+    ApplyFailedError,
     ApplyReport,
     ApplyService,
     album_changes,
@@ -186,17 +187,33 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
                 abort_checkpoint=ctx.shutdown.checkpoint,
                 metrics=MetricsRecorder(1),
             )
-            report = ApplyService(transaction, ctx.progress(), ctx.shutdown).apply(
-                decisions
-            )
-    ctx.notify(render.apply_summary(report, dry_run=dry_run))
+            service = ApplyService(transaction, ctx.progress(), ctx.shutdown)
+            try:
+                report = service.apply(decisions)
+            except ApplyFailedError as failure:
+                _summarize(ctx, failure.report, decisions, dry_run=False)
+                raise failure.failed.error from None
+    _summarize(ctx, report, decisions, dry_run=dry_run)
+    if (signal_code := stopped_code(ctx.shutdown)) is not None:
+        return signal_code
+    return ExitCode.OK
+
+
+def _summarize(
+    ctx: AppContext,
+    report: ApplyReport,
+    decisions: Sequence[Decision | Skipped],
+    *,
+    dry_run: bool,
+) -> None:
+    summary = render.apply_summary(report, dry_run=dry_run)
+    (ctx.notify if report.failed is None else ctx.warn)(summary)
     if not ctx.quiet:
         for decision in decisions:
             if isinstance(decision, Skipped):
                 ctx.notify_detail(render.skipped_folder(decision))
-    if (signal_code := stopped_code(ctx.shutdown)) is not None:
-        return signal_code
-    return ExitCode.OK
+    if report.failed is not None:
+        ctx.notify_detail(render.failed_album(report.failed))
 
 
 def _preview(
@@ -233,6 +250,7 @@ def _preview(
         skipped=len(decisions) - previewed,
         duration_seconds=0,
         interrupted=False,
+        failed=None,
     )
 
 

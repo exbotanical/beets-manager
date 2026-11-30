@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -303,6 +304,43 @@ def test_an_album_beets_skips_keeps_its_plan_and_folder(world: World) -> None:
     world.env.write_releases(FakeCatalog(releases=world.releases))
     code = world.apply([one], NEW_CATEGORY)
     assert (before, code, len(world.rows())) == (([], True, True), ExitCode.OK, 1)
+
+
+def test_a_failed_album_ends_the_run_after_its_summary(world: World) -> None:
+    eighteen = world.folder("eighteen", EIGHTEEN)
+    drumming = world.folder("drumming", DRUMMING)
+    trains = release("rel-trains", "Steve Reich", "Different Trains", ["America"])
+    partial = world.root / "downloads/partial"
+    world.recordings = [*AlbumFolder(partial, trains).write(), *world.recordings]
+    world.releases.append(
+        release("rel-trains", "Steve Reich", "Different Trains", ["America", "Europe"])
+    )
+    world.env.write_releases(FakeCatalog(releases=world.releases))
+    assert world.propose([eighteen, drumming]) == ExitCode.OK
+    assert world.propose([partial], release_id="rel-trains") == ExitCode.OK
+    world.env.write_releases(
+        FakeCatalog(releases=[r for r in world.releases if r is not DRUMMING])
+    )
+    with pytest.raises(ImportVerificationError):
+        _ = world.apply(
+            [eighteen, partial, drumming], [*NEW_CATEGORY, "n", *NEW_CATEGORY]
+        )
+    notices = [
+        re.sub(r" in \d+\.\d s$", " in T s", line)
+        for line in world.harness.notice_lines()[-3:]
+    ]
+    assert (notices, [row[0] for row in world.rows()], world.has_plan(drumming)) == (
+        [
+            "beets-manager: imported 1 album; skipped 1; failed 1 in T s",
+            f"  {partial}: it is incomplete",
+            (
+                f"  {drumming}: failed: beets did not import {drumming} as proposed:"
+                " not imported"
+            ),
+        ],
+        ["Music for 18 Musicians"],
+        True,
+    )
 
 
 def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:

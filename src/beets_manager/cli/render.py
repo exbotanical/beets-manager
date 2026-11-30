@@ -1,6 +1,7 @@
 from collections import Counter
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.errors import AppError
 from rich.filesize import decimal
 from rich.text import Text
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
     from beets_manager.doctor.probes import ProbeResult
-    from beets_manager.importing.apply import AlbumChanges, ApplyReport
+    from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
     from beets_manager.importing.leftovers import Leftovers
     from beets_manager.importing.plan import ImportPlan
     from beets_manager.importing.propose import FolderProposal, Matched
@@ -203,9 +204,21 @@ def apply_summary(report: ApplyReport, *, dry_run: bool) -> str:
         f"{imported} {plural(report.imported, 'album')}",
         f"skipped {report.skipped}",
     ]
+    if report.failed is not None:
+        parts.append("failed 1")
     if report.interrupted:
         parts.append("interrupted")
     return f"{'; '.join(parts)} in {report.duration_seconds:.1f} s"
+
+
+def failed_album(failed: FailedAlbum) -> str:
+    error = failed.error
+    reason = (
+        str(error)
+        if isinstance(error, AppError | OSError)
+        else f"unexpected {type(error).__name__}"
+    )
+    return f"  {failed.folder}: failed: {reason}"
 
 
 def album_changes(changes: AlbumChanges) -> list[str]:

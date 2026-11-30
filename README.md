@@ -77,7 +77,9 @@ the display.
 `import` starts the result of each folder with `PASS` or `FAIL` and prints the
 reason for a failure on the next line; its last notice lists each failed folder
 with its reason. `import --apply` lists each skipped folder with its reason after
-its summary. Colour is used on a terminal only, and `NO_COLOR` turns it off.
+its summary. When an album fails to import, beets-manager rolls it back and stops;
+the summary counts the album as failed, and the list ends with its folder and the
+reason. Colour is used on a terminal only, and `NO_COLOR` turns it off.
 
 Every warning and error logged, including those of beets and its libraries, goes
 to the log file with its traceback. `-v` also prints one line for each of them on
