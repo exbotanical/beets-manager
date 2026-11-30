@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from beets_manager.config.model import FrozenModel
-from beets_manager.importing.plan import ManifestEntry
+from beets_manager.importing.plan import ManifestEntry, Replacement
 from beets_manager.library.backend import (
     AlbumAdded,
     AlbumImported,
@@ -20,7 +20,15 @@ class Begin(FrozenModel):
     release_id: str
     folder: Path
     manifest: tuple[ManifestEntry, ...]
-    replacing: int | None
+    replacement: Replacement | None
+
+
+class ImageRenamed(FrozenModel):
+    """An image of the download folder is about to get its content's extension."""
+
+    kind: Literal["image_renamed"] = "image_renamed"
+    source: Path
+    destination: Path
 
 
 class Snapshot(FrozenModel):
@@ -37,14 +45,48 @@ class Committed(FrozenModel):
     album_id: int
 
 
+type ReplaceStepName = Literal[
+    "old_removed", "old_kept", "old_moving", "old_copied", "old_moved", "logged"
+]
+
+
+class ReplaceStep(FrozenModel):
+    """A step of retiring the replaced album, written once the step is done.
+
+    ``old_moving`` is written before the move, with the folder it moves to.
+    """
+
+    kind: Literal["replace"] = "replace"
+    step: ReplaceStepName
+    destination: Path | None = None
+
+
+type LeftoverStepName = Literal["source_deleted", "image_moving", "folder_removed"]
+
+
+class LeftoverStep(FrozenModel):
+    """A change to the download folder after the import, written once it is done.
+
+    ``image_moving`` is written before the move, with the path the image moves to.
+    """
+
+    kind: Literal["leftover"] = "leftover"
+    step: LeftoverStepName
+    path: Path
+    destination: Path | None = None
+
+
 type JournalEvent = Annotated[
     Begin
+    | ImageRenamed
     | Snapshot
     | AlbumAdded
     | ItemCopied
     | ItemWritten
     | ArtSet
     | AlbumImported
-    | Committed,
+    | Committed
+    | ReplaceStep
+    | LeftoverStep,
     Field(discriminator="kind"),
 ]

@@ -180,6 +180,10 @@ def test_beets_secrets_never_reach_the_log(
         ["import"],
         ["import", "absent"],
         ["import", "one/01.mp3"],
+        ["import", "--apply", "--id", "x", "one"],
+        ["import", "--replace", "one"],
+        ["import", "--dry-run", "one"],
+        ["import", "--apply", "--bogus"],
     ],
 )
 def test_import_usage_errors_exit_2(

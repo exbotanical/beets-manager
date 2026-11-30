@@ -1,21 +1,25 @@
 import logging
 import os
 import sqlite3
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 
 from beets import config, plugins
 from beets.library import Library
-from confuse import ConfigView, NotFoundError
+from confuse import NotFoundError
 
 from beets_manager.adapter.beets.gateway import BeetsLibrary
+from beets_manager.adapter.beets.importer import BeetsAlbumImporter
 from beets_manager.adapter.beets.matcher import BeetsMatcher
 from beets_manager.adapter.beets.scratch import copy_library
+from beets_manager.adapter.beets.views import OverlayValue, config_view
 from beets_manager.runtime.errors import ConfigError, LibraryError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Generator, Iterator, Mapping
 
     from beets_manager.config.model import BeetsSettings
     from beets_manager.runtime.logs import RedactingFilter
@@ -24,9 +28,8 @@ log = logging.getLogger(__name__)
 
 BEETS_DIR_VARIABLE = "BEETSDIR"
 SCRATCH_DATABASE = "scratch.db"
+FORK_DATABASE = "fork.db"
 NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
-
-type OverlayValue = str | int | float | bool | tuple[str, ...]
 
 
 class BeetsRuntime:
@@ -44,9 +47,9 @@ class BeetsRuntime:
             os.environ[BEETS_DIR_VARIABLE] = str(settings.config_dir)
         config.clear()
         config.read()
-        _view(("disabled_plugins",)).set(list(settings.disabled_plugins))
+        config_view(("disabled_plugins",)).set(list(settings.disabled_plugins))
         for key, value in overlay.items():
-            _view(tuple(key.split("."))).set(
+            config_view(tuple(key.split("."))).set(
                 list(value) if isinstance(value, tuple) else value
             )
         # Plugins read their options when constructed, so the overlay comes first.
@@ -63,11 +66,15 @@ class BeetsRuntime:
         return Path(config["directory"].as_filename())
 
     def open_library(self) -> BeetsLibrary:
-        path = self.library_path
-        if not path.is_file():
-            message = f"no beets library at {path}"
-            raise ConfigError(message)
-        return BeetsLibrary(self._open(path))
+        return BeetsLibrary(self._open_live())
+
+    def open_importer(self) -> tuple[BeetsLibrary, BeetsAlbumImporter]:
+        """Open the live library and an importer into it.
+
+        The runtime must have started with ``IMPORT_OVERLAY``.
+        """
+        library = self._open_live()
+        return BeetsLibrary(library), BeetsAlbumImporter(library)
 
     def open_scratch(self, scratch_dir: Path) -> tuple[BeetsLibrary, BeetsMatcher]:
         """Open a copy of the live library; previews change only the copy."""
@@ -77,15 +84,33 @@ class BeetsRuntime:
             raise ConfigError(message)
         scratch = scratch_dir / SCRATCH_DATABASE
         # A backup of a throwaway copy before each schema migration has no use.
-        _view(("create_backup_before_migrations",)).set(False)
+        config_view(("create_backup_before_migrations",)).set(False)
         try:
             copy_library(live, scratch)
         except sqlite3.Error as error:
             message = f"cannot copy the beets library {live}: {error}"
             raise LibraryError(message) from None
         library = self._open(scratch)
-        gateway = BeetsLibrary(library)
-        return gateway, BeetsMatcher(library, gateway)
+        return BeetsLibrary(library), BeetsMatcher(
+            library, partial(self._fork, scratch)
+        )
+
+    @contextmanager
+    def _fork(self, scratch: Path) -> Generator[Library]:
+        # A copy of the scratch library, deleted after use.
+        fork = scratch.with_name(FORK_DATABASE)
+        copy_library(scratch, fork)
+        try:
+            yield self._open(fork)
+        finally:
+            fork.unlink(missing_ok=True)
+
+    def _open_live(self) -> Library:
+        path = self.library_path
+        if not path.is_file():
+            message = f"no beets library at {path}"
+            raise ConfigError(message)
+        return self._open(path)
 
     def _open(self, path: Path) -> Library:
         directory = self.directory
@@ -101,18 +126,11 @@ class BeetsRuntime:
         return library
 
 
-def _view(keys: tuple[str, ...]) -> ConfigView:
-    view: ConfigView = config
-    for key in keys:
-        view = view[key]
-    return view
-
-
 def _redacted_values() -> Iterator[str]:
     # Plugins mark their secrets, such as discogs.user_token, when constructed.
     for keys in config.redactions:
         try:
-            value = _view(tuple(str(key) for key in keys)).get()
+            value = config_view(tuple(str(key) for key in keys)).get()
         except NotFoundError:
             continue
         if isinstance(value, str):

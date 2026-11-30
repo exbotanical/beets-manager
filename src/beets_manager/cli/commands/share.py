@@ -121,7 +121,7 @@ def add(
     """
     specified = rule.rule()
     service = _service(ctx, dry_run=options.dry_run)
-    with mutating(ctx, service.library, dry_run=options.dry_run):
+    with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         selection, rules = service.add(specified)
         for line in render.share_selection(selection):
             ctx.emit(line)
@@ -152,7 +152,7 @@ def remove(
     """
     specified = rule.rule()
     service = _service(ctx, dry_run=options.dry_run)
-    with mutating(ctx, service.library, dry_run=options.dry_run):
+    with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         rules = service.remove(specified)
         ctx.notify(render.share_removed(specified))
         return _sync(ctx, service, rules, options) if sync else ExitCode.OK
@@ -192,7 +192,7 @@ def sync_share(*, options: SyncOptions = DEFAULT_SYNC, ctx: Context) -> ExitCode
 
     """
     service = _service(ctx, dry_run=options.dry_run)
-    with mutating(ctx, service.library, dry_run=options.dry_run):
+    with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         return _sync(ctx, service, service.rules(), options)
 
 
@@ -216,10 +216,10 @@ def _sync(
     plan = service.plan(rules)
     context.notify(render.share_start(plan))
     for rule in plan.stopped:
-        context.notify(render.share_stopped(rule))
+        context.warn(render.share_stopped(rule))
     report = service.apply(plan, PathPatterns(options.skip))
     if report.blocked:
-        context.notify(CHECK_FAILURE)
+        context.warn(CHECK_FAILURE)
         return ExitCode.FAILURE
     context.notify(render.share_summary(report))
     return ExitCode.OK

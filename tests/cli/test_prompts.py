@@ -1,0 +1,22 @@
+import io
+
+import pytest
+from rich.console import Console
+
+from beets_manager.cli.prompts import ConsolePrompter
+from beets_manager.runtime.errors import NoAnswerError
+
+
+def test_the_prompt_goes_to_the_console_and_the_answer_comes_from_stdin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO("noise\n"))
+    shown = io.StringIO()
+    answer = ConsolePrompter(Console(file=shown)).ask("  category [x]: ")
+    assert (answer, shown.getvalue()) == ("noise", "  category [x]: ")
+
+
+def test_the_end_of_stdin_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    with pytest.raises(NoAnswerError):
+        _ = ConsolePrompter(Console(file=io.StringIO())).ask("  replace it? [y/N]: ")

@@ -4,7 +4,11 @@ from typing import TYPE_CHECKING
 
 from beets.dbcore.query import ParsingError, PathQuery
 
-from beets_manager.adapter.beets.records import album_record, item_record
+from beets_manager.adapter.beets.records import (
+    album_record,
+    assign_fields,
+    item_record,
+)
 from beets_manager.adapter.beets.selectors import beets_query, split_query
 from beets_manager.library.selectors import QueryWords
 from beets_manager.runtime.errors import LibraryError, RuleError
@@ -46,12 +50,7 @@ class BeetsLibrary:
 
     def set_fields(self, album_id: int, fields: Mapping[str, FieldValue]) -> None:
         album = self._album(album_id)
-        for key, value in fields.items():
-            if isinstance(value, tuple):
-                album[key] = list(value)
-            else:
-                # As `beet import --set` does, so that a plugin type parses the text.
-                album.set_parse(key, str(value))
+        assign_fields(album, fields)
         with self._library.transaction():
             album.store(inherit=True)
 

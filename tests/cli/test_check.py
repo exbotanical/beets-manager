@@ -168,3 +168,37 @@ def test_heartbeat_off_a_terminal(tmp_path: Path) -> None:
     counters = r"beets-manager: checking [0-2] of 2 files, \d+ bytes of 6 bytes"
     heartbeat = re.compile(rf"{counters}; oldest in progress: .*/0[12]\.mp3 \(\d+ s\)")
     assert any(heartbeat.fullmatch(line) for line in run.notice_lines())
+
+
+FALLBACK = (
+    "beets-manager: clamd does not answer, so clamscan scans the files one at a time"
+)
+SUMMARY = ["checked 1 file in T s", "0 failures, 0 warnings", "cache 0 hits, 4 misses"]
+QUIET_CASES = [
+    (
+        False,
+        [
+            "beets-manager: checking 1 file (3 bytes) with 2 workers",
+            FALLBACK,
+            f"beets-manager: {'; '.join(SUMMARY)}",
+        ],
+    ),
+    # Quiet keeps the warnings and drops the informational notices.
+    (True, [FALLBACK]),
+]
+
+
+@pytest.mark.parametrize(("quiet", "expected"), QUIET_CASES)
+def test_quiet_keeps_only_warnings(
+    tmp_path: Path, *, quiet: bool, expected: list[str]
+) -> None:
+    album = tmp_path / "album"
+    _write(album, **{"01_mp3": "ok\n"})
+    recordings = [
+        *_file(album / "01.mp3"),
+        (("*/clamdscan", "--ping"), Recording(returncode=1)),
+        (("*/clamscan", "--file-list=*"), Recording()),
+    ]
+    run = Run(tmp_path, "output.heartbeat_seconds = 60", quiet=quiet)
+    code = run(recordings, [album])
+    assert (code, run.notice_lines()) == (ExitCode.OK, expected)

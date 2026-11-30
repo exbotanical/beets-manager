@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import TYPE_CHECKING, Self
 
+from filelock import FileLock
 from pydantic import TypeAdapter
 
 from beets_manager.runtime.fs import Digest
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 BUSY_TIMEOUT_SECONDS = 30.0
+SETUP_LOCK_SUFFIX = ".lock"
 LOOKUP_BATCH = 500
 
 MIGRATIONS: tuple[str, ...] = (
@@ -93,13 +95,20 @@ class MeasurementCache:
     @classmethod
     def open(cls, path: Path) -> Self:
         path.parent.mkdir(parents=True, exist_ok=True)
+        # The timeout is SQLite's busy timeout, in effect from the first statement.
         connection = sqlite3.connect(
             path, timeout=BUSY_TIMEOUT_SECONDS, autocommit=True
         )
-        _ = connection.execute("PRAGMA journal_mode = WAL")
-        _ = connection.execute("PRAGMA synchronous = NORMAL")
         cache = cls(connection, path)
-        cache._migrate()
+        # SQLite reports "database is locked" without waiting when a connection
+        # changes the journal mode while another holds any lock, so processes
+        # create the schema and change the mode one at a time.
+        with FileLock(path.with_name(f"{path.name}{SETUP_LOCK_SUFFIX}")).acquire(
+            timeout=BUSY_TIMEOUT_SECONDS
+        ):
+            cache._migrate()
+            _ = connection.execute("PRAGMA journal_mode = WAL")
+        _ = connection.execute("PRAGMA synchronous = NORMAL")
         return cache
 
     def close(self) -> None:

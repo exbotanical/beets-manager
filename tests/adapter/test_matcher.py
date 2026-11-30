@@ -182,12 +182,26 @@ def test_preview_of_a_replacement_drops_the_disambiguation(
     kept = matcher.preview(None)[0].destination.parent
     _ = matcher.match(_folder(beets_env), "rel-drumming")
     replaced = matcher.preview(old)[0].destination.parent
-    assert (kept != ARCHIVE, replaced, library.album(old), len(library.albums())) == (
+    assert (kept != ARCHIVE, replaced, [a.id for a in library.albums()]) == (
         True,
         ARCHIVE,
-        None,
-        0,
+        [old],
     )
+
+
+def test_a_replacement_preview_leaves_the_album_for_later_folders(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[DRUMMING]))
+    old = beets_env.add_album(
+        AlbumSpec("Steve Reich", "Drumming", beets_env.music / "Old", year=1971)
+    )
+    _, matcher = _scratch(beets_env, tmp_path)
+    _ = matcher.match(_folder(beets_env), "rel-drumming")
+    _ = matcher.preview(old)
+    later = matcher.match(_folder(beets_env), "rel-drumming")
+    assert isinstance(later, MatchReport)
+    assert [album.id for album in later.duplicates] == [old]
 
 
 def test_preview_without_a_match_raises(beets_env: BeetsEnv, tmp_path: Path) -> None:

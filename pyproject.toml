@@ -92,6 +92,8 @@ runtime-evaluated-decorators = [
 typeCheckingMode = "all"
 pythonVersion = "3.14"
 include = ["src", "tests", "scripts"]
+# Corrected types for beets modules whose annotations type checkers cannot read.
+stubPath = "typings"
 executionEnvironments = [
   { root = "src/beets_manager/adapter/beets", reportAny = "none" },
 ]

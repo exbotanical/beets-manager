@@ -4,9 +4,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from beets_manager.checks.analyzers import FileSubject
 from beets_manager.checks.checks import Severity, TypeCheck
-from beets_manager.importing.plan import ImportPlan, Replacement, manifest
+from beets_manager.importing.plan import (
+    ImportPlan,
+    Replacement,
+    files_in,
+    folder_manifest,
+)
 from beets_manager.importing.proposals import (
     GenreProposal,
     Tally,
@@ -19,14 +23,15 @@ from beets_manager.importing.proposals import (
 from beets_manager.library.backend import NoMatch
 from beets_manager.library.selectors import FieldEquals
 from beets_manager.runtime.errors import UsageError
-from beets_manager.runtime.fs import PathPatterns, file_extension, sha256_file
+from beets_manager.runtime.fs import PathPatterns, file_extension
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
+    from beets_manager.checks.analyzers import FileSubject
     from beets_manager.checks.engine import CheckReport
     from beets_manager.config.model import PathSettings
-    from beets_manager.importing.plan import PlanStore
+    from beets_manager.importing.plan import ManifestEntry, PlanStore
     from beets_manager.library.backend import (
         LibraryBackend,
         Matcher,
@@ -56,6 +61,15 @@ class FolderProposal:
     matched: Matched | None
     reason: str | None
     plan: ImportPlan | None
+
+
+def blocking_paths(check: CheckReport) -> set[Path]:
+    """Return the files whose findings stop an import; a type finding does not."""
+    return {
+        finding.path
+        for finding in check.findings
+        if finding.severity is Severity.FAILURE and finding.check != TypeCheck.name
+    }
 
 
 def resolve_folders(paths: Sequence[Path], settings: PathSettings) -> list[Path]:
@@ -97,13 +111,9 @@ class ProposeService:
     ) -> Iterator[FolderProposal]:
         """Yield one proposal per folder until a signal asks to stop."""
         subjects = {subject.path: subject for subject in check.subjects}
-        failing = {
-            finding.path
-            for finding in check.findings
-            if finding.severity is Severity.FAILURE and finding.check != TypeCheck.name
-        }
+        failing = blocking_paths(check)
         passed: dict[tuple[str, ...], Path] = {}
-        by_folder = {folder: _files_in(folder, files) for folder in folders}
+        by_folder = {folder: files_in(folder, files) for folder in folders}
         total = sum(f.stamp.size for group in by_folder.values() for f in group)
         self.progress.begin(LOOKING_UP, len(folders), total, unit="folders")
         try:
@@ -179,13 +189,15 @@ class ProposeService:
         if proposal.reason is not None or matched is None or not matched.files:
             self.plans.remove(proposal.folder)
             return None
-        plan = _plan(proposal.folder, matched, _subjects(files, hashed))
+        plan = _plan(
+            proposal.folder, matched, folder_manifest(proposal.folder, files, hashed)
+        )
         self.plans.save(plan)
         return plan
 
 
 def _plan(
-    folder: Path, matched: Matched, subjects: Sequence[FileSubject]
+    folder: Path, matched: Matched, entries: tuple[ManifestEntry, ...]
 ) -> ImportPlan:
     report = matched.report
     replacement = matched.replacement
@@ -194,7 +206,7 @@ def _plan(
         plan_id=uuid.uuid4().hex,
         folder=folder,
         release_id=report.best.release_id,
-        manifest=manifest(folder, subjects),
+        manifest=entries,
         tracks=len(matched.files),
         destination=matched.files[0].destination.parent,
         files=matched.files,
@@ -206,17 +218,3 @@ def _plan(
         if replacement is None or replacement.path is None
         else Replacement(album_id=replacement.id, folder=replacement.path),
     )
-
-
-def _files_in(folder: Path, files: Sequence[ScannedFile]) -> list[ScannedFile]:
-    return [scanned for scanned in files if scanned.path.is_relative_to(folder)]
-
-
-def _subjects(
-    files: Sequence[ScannedFile], hashed: Mapping[Path, FileSubject]
-) -> list[FileSubject]:
-    # The checks skip some files; the manifest covers them too.
-    return [
-        hashed.get(f.path) or FileSubject(f.path, sha256_file(f.path), f.stamp)
-        for f in files
-    ]

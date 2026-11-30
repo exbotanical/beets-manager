@@ -10,7 +10,7 @@ from beets_manager.config.loader import load_settings
 from beets_manager.runtime.dirs import AppDirs
 from beets_manager.runtime.processes import ChildRegistry, Tool
 from beets_manager.runtime.signals import ShutdownController
-from tests.fakes import RecordedRunner, version_recordings
+from tests.fakes import RecordedRunner, ScriptedPrompter, version_recordings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -26,7 +26,8 @@ type Recordings = Sequence[tuple[tuple[str, ...], Recording]]
 class Harness:
     """Runs a command function with services that write to memory and fake tools."""
 
-    def __init__(self, tmp_path: Path, *config: str) -> None:
+    def __init__(self, tmp_path: Path, *config: str, quiet: bool = False) -> None:
+        self.quiet: bool = quiet
         self.output: StringIO = StringIO()
         self.notices: StringIO = StringIO()
         state = tmp_path / "state"
@@ -48,7 +49,10 @@ class Harness:
             (self._bin / tool).touch(mode=0o755)
 
     def run(
-        self, command: Callable[[AppContext], ExitCode], recordings: Recordings = ()
+        self,
+        command: Callable[[AppContext], ExitCode],
+        recordings: Recordings = (),
+        answers: Sequence[str] = (),
     ) -> ExitCode:
         notices = Console(file=self.notices, soft_wrap=True)
         context = AppContext(
@@ -60,6 +64,8 @@ class Harness:
             search_path=str(self._bin),
             output=Console(file=self.output, soft_wrap=True),
             notices=notices,
+            quiet=self.quiet,
+            answers=ScriptedPrompter(list(answers)),
         )
         with context:
             return command(context)

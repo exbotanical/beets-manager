@@ -14,7 +14,7 @@ from beets_manager.library.selectors import (
     QueryWords,
     Selector,
 )
-from beets_manager.runtime.errors import RuleError
+from beets_manager.runtime.errors import NoAnswerError, RuleError
 from beets_manager.runtime.processes import StreamedCommand, Tool, ToolSet
 
 if TYPE_CHECKING:
@@ -211,3 +211,23 @@ class FakeLibrary:
                 )
             case QueryWords(words=words):
                 return album.id in self.queries[" ".join(words)]
+
+
+def content_mime_type(path: Path) -> str:
+    """Judge a file by its first bytes, as a fake of file --mime-type: jpeg or png."""
+    head = path.read_bytes()[:4]
+    return {b"jpeg": "image/jpeg", b"png ": "image/png"}.get(head, "text/plain")
+
+
+@dataclass
+class ScriptedPrompter:
+    """Answers each question with the next scripted answer; then, as at EOF, none."""
+
+    answers: list[str]
+    prompts: list[str] = field(default_factory=list[str])
+
+    def ask(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        if not self.answers:
+            raise NoAnswerError(prompt)
+        return self.answers.pop(0)

@@ -1,0 +1,249 @@
+import tomllib
+from dataclasses import dataclass
+from enum import StrEnum
+from importlib.metadata import version
+from importlib.resources import files
+from typing import TYPE_CHECKING, ClassVar, Protocol
+
+from beets_manager.checks.analyzers import old_signatures_notice, signature_age_days
+from beets_manager.config.model import FrozenModel
+from beets_manager.journal.journal import JournalStore
+from beets_manager.runtime.errors import BeetsManagerError, LockHeldError
+from beets_manager.runtime.lock import MutationLock
+from beets_manager.runtime.processes import Tool, capture
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Mapping
+    from pathlib import Path
+
+    from beets_manager.config.model import Settings
+    from beets_manager.runtime.dirs import AppDirs
+    from beets_manager.runtime.processes import CommandRunner, ToolSet
+    from beets_manager.sharing.service import ShareService
+
+TESTED_RESOURCE = "tested.toml"
+BEETS = "beets"
+
+
+class Status(StrEnum):
+    OK = "ok"
+    WARNING = "warning"
+    FAILURE = "failure"
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeResult:
+    probe: str
+    status: Status
+    detail: str
+
+    def render(self) -> str:
+        return f"{self.status:<8} {self.probe}: {self.detail}"
+
+
+class PassingRun(FrozenModel):
+    """The versions of one run in which the integration tests passed.
+
+    Each version is the part of the tool's version line that ``VERSION_QUERIES``
+    keeps.
+    """
+
+    system: str
+    date: str
+    versions: dict[str, str]
+
+
+class PassingRuns(FrozenModel):
+    run: tuple[PassingRun, ...]
+
+
+def passing_runs() -> tuple[PassingRun, ...]:
+    text = files("beets_manager.doctor").joinpath(TESTED_RESOURCE).read_text()
+    return PassingRuns.model_validate(tomllib.loads(text)).run
+
+
+@dataclass(frozen=True, slots=True)
+class DoctorServices:
+    settings: Settings
+    dirs: AppDirs
+    runner: CommandRunner
+    tools: ToolSet
+    tested: tuple[PassingRun, ...]
+    # Opens the beets library, so a probe that needs none never opens it.
+    share: Callable[[], ShareService]
+    clock: Callable[[], float]
+
+
+class Probe(Protocol):
+    name: ClassVar[str]
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class VersionQuery:
+    """How a tool reports its version, and the part of the line that names it."""
+
+    flag: str
+    # Keeps the text before this separator; ClamAV appends its signature date.
+    cut_at: str | None = None
+    required: bool = True
+
+    def name(self, line: str) -> str:
+        return line if self.cut_at is None else line.partition(self.cut_at)[0]
+
+
+VERSION_QUERIES: Mapping[Tool, VersionQuery] = {
+    Tool.FFMPEG: VersionQuery("-version"),
+    Tool.FFPROBE: VersionQuery("-version"),
+    Tool.FLAC: VersionQuery("--version"),
+    Tool.FILE: VersionQuery("--version"),
+    Tool.CLAMSCAN: VersionQuery("--version", cut_at="/"),
+    Tool.CLAMDSCAN: VersionQuery("--version", cut_at="/", required=False),
+}
+
+
+class ToolVersionsProbe:
+    """Compares each tool's version with those the integration tests passed on."""
+
+    name: ClassVar[str] = "versions"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        yield self._judge(services, BEETS, f"{BEETS} {version(BEETS)}")
+        for tool, query in VERSION_QUERIES.items():
+            if not services.tools.has(tool):
+                status = Status.FAILURE if query.required else Status.WARNING
+                yield ProbeResult(tool, status, "not installed")
+                continue
+            line = _first_line(services, [services.tools.path(tool), query.flag])
+            yield self._judge(services, tool, query.name(line))
+
+    @staticmethod
+    def _judge(services: DoctorServices, tool: str, current: str) -> ProbeResult:
+        tested = {run.versions[tool] for run in services.tested if tool in run.versions}
+        if current in tested:
+            return ProbeResult(tool, Status.OK, current)
+        shown = "; ".join(sorted(tested)) or "none"
+        detail = f"{current}, untested (tested: {shown})"
+        return ProbeResult(tool, Status.WARNING, detail)
+
+
+class ClamdProbe:
+    name: ClassVar[str] = "clamd"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        tools = services.tools
+        if tools.has(Tool.CLAMDSCAN):
+            ping = capture(services.runner, [tools.path(Tool.CLAMDSCAN), "--ping", "1"])
+            if ping.returncode == 0:
+                yield ProbeResult(self.name, Status.OK, "clamd answers")
+                return
+        yield ProbeResult(
+            self.name, Status.WARNING, "clamd does not answer; checks use clamscan"
+        )
+
+
+class SignaturesProbe:
+    name: ClassVar[str] = "signatures"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        if not services.tools.has(Tool.CLAMSCAN):
+            return
+        line = _first_line(services, [services.tools.path(Tool.CLAMSCAN), "--version"])
+        age = signature_age_days(line, services.clock())
+        if age is None:
+            yield ProbeResult(self.name, Status.WARNING, f"no date in {line!r}")
+        elif age > services.settings.check.signature_max_age_days:
+            yield ProbeResult(self.name, Status.WARNING, old_signatures_notice(age))
+        else:
+            yield ProbeResult(self.name, Status.OK, f"{age} days old")
+
+
+class DirectoriesProbe:
+    name: ClassVar[str] = "directories"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        paths = services.settings.paths
+        wanted: dict[str, Path | None] = {
+            "paths.downloads": paths.downloads,
+            "paths.share": paths.share,
+            "paths.replaced": paths.replaced,
+            "the folder of paths.replaced_log": paths.replaced_log.parent,
+            "beets.config_dir": services.settings.beets.config_dir,
+        }
+        missing = [
+            f"{key} {path}"
+            for key, path in wanted.items()
+            if path is not None and not path.is_dir()
+        ]
+        for entry in missing:
+            yield ProbeResult(self.name, Status.WARNING, f"missing: {entry}")
+        if not missing:
+            yield ProbeResult(self.name, Status.OK, "every configured folder exists")
+
+
+class LockProbe:
+    name: ClassVar[str] = "lock"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        path = services.dirs.lock_file
+        try:
+            with MutationLock(path):
+                pass
+        except LockHeldError:
+            detail = f"another beets-manager process holds {path}"
+            yield ProbeResult(self.name, Status.WARNING, detail)
+            return
+        yield ProbeResult(self.name, Status.OK, f"{path} is free")
+
+
+class JournalsProbe:
+    name: ClassVar[str] = "journals"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        pending = JournalStore(services.dirs.journals).pending()
+        if not pending:
+            yield ProbeResult(self.name, Status.OK, "no interrupted import")
+            return
+        for path in pending:
+            detail = f"{path}: an interrupted import; import --apply settles it"
+            yield ProbeResult(self.name, Status.WARNING, detail)
+
+
+class ShareDriftProbe:
+    name: ClassVar[str] = "share"
+
+    def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        try:
+            service = services.share()
+            if not service.store.path.exists():
+                yield ProbeResult(self.name, Status.OK, "no share rules")
+                return
+            plan = service.plan(service.rules())
+            changes = service.links.reconcile(plan.wanted)
+        except BeetsManagerError as error:
+            yield ProbeResult(self.name, Status.FAILURE, str(error))
+            return
+        if changes:
+            detail = (
+                f"{len(changes)} link changes pending; run beets-manager share sync"
+            )
+            yield ProbeResult(self.name, Status.WARNING, detail)
+        else:
+            yield ProbeResult(self.name, Status.OK, "the share matches the rules")
+
+
+PROBES: tuple[Probe, ...] = (
+    ToolVersionsProbe(),
+    ClamdProbe(),
+    SignaturesProbe(),
+    DirectoriesProbe(),
+    LockProbe(),
+    JournalsProbe(),
+    ShareDriftProbe(),
+)
+
+
+def _first_line(services: DoctorServices, argv: list[str]) -> str:
+    output = capture(services.runner, argv).stdout.decode(errors="replace")
+    return next(iter(output.splitlines()), "")

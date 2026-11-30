@@ -5,7 +5,11 @@ from typing import TYPE_CHECKING
 from beets_manager.library.records import AlbumRecord, ItemRecord
 
 if TYPE_CHECKING:
-    from beets.library import Album, Item
+    from collections.abc import Mapping
+
+    from beets.library import Album, Item, LibModel
+
+    from beets_manager.library.backend import FieldValue
 
 
 def album_record(album: Album) -> AlbumRecord:
@@ -47,3 +51,16 @@ def item_record(item: Item) -> ItemRecord:
 
 def _path(value: bytes | None) -> Path | None:
     return Path(os.fsdecode(value)) if value else None
+
+
+def assign_fields(model: LibModel, fields: Mapping[str, FieldValue]) -> None:
+    """Set ``fields`` on ``model`` without storing it, as text that beets parses.
+
+    As ``beet import --set`` does, so that a plugin's field type parses the text; a
+    tuple sets a multi-value field such as ``genres``.
+    """
+    for key, value in fields.items():
+        if isinstance(value, tuple):
+            model[key] = list(value)
+        else:
+            model.set_parse(key, str(value))

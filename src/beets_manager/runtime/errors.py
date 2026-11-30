@@ -74,3 +74,11 @@ class ImportVerificationError(BeetsManagerError):
 
 class JournalError(BeetsManagerError):
     """A journal record before the last one cannot be read."""
+
+
+class PlanMismatchError(BeetsManagerError):
+    """A folder no longer matches its plan, or its files fail the checks now."""
+
+
+class NoAnswerError(BeetsManagerError):
+    """Standard input ended before a question was answered."""

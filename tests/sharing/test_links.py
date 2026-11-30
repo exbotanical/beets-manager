@@ -73,6 +73,36 @@ def test_reconcile(
     assert _state(share) == (expected, [NOTES], folders)
 
 
+@pytest.mark.parametrize(
+    ("existing", "wanted", "expected"),
+    [
+        ({"Old/Gone": "/lib/Old/Gone"}, {}, ["- Old/Gone"]),
+        ({}, {"New/Here": "/lib/New/Here"}, ["+ New/Here"]),
+        # As soulseek_share prints a link whose target changed: removed, then added.
+        (
+            {"A/B": "/lib/A/B (old name)"},
+            {"A/B": "/lib/A/B"},
+            ["- A/B", "+ A/B"],
+        ),
+        ({"A/B": "/lib/A/B"}, {"A/B": "/lib/A/B"}, []),
+    ],
+)
+def test_reconcile_prints_each_change(
+    tmp_path: Path,
+    existing: Mapping[str, str],
+    wanted: Mapping[str, str],
+    expected: list[str],
+) -> None:
+    share = tmp_path / "share"
+    _prepare(share, existing)
+    actions = LinkTree(share).reconcile(
+        {Path(name): Path(target) for name, target in wanted.items()}
+    )
+    emitted: list[str] = []
+    _ = ActionRunner(dry_run=True, emit=emitted.append).run(actions)
+    assert emitted == expected
+
+
 def test_reconcile_refuses_a_regular_file_at_a_link_name(tmp_path: Path) -> None:
     share = tmp_path / "share"
     _prepare(share, {})

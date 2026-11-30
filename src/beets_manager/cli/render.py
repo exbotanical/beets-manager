@@ -1,7 +1,9 @@
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from rich.filesize import decimal
 
+from beets_manager.doctor.probes import Status
 from beets_manager.importing.proposals import missing_note
 
 PERCENT = 100
@@ -12,10 +14,16 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
+    from beets_manager.cache.store import CacheStats
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
+    from beets_manager.doctor.probes import ProbeResult
+    from beets_manager.importing.apply import AlbumChanges, ApplyReport
+    from beets_manager.importing.leftovers import Leftovers
+    from beets_manager.importing.plan import ImportPlan
     from beets_manager.importing.propose import FolderProposal, Matched
-    from beets_manager.library.backend import Candidate
+    from beets_manager.importing.questions import Skipped
+    from beets_manager.library.backend import Candidate, FieldValue
     from beets_manager.runtime.fs import ScannedFile
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.service import Selection, SyncPlan, SyncReport
@@ -154,3 +162,98 @@ def _matched_lines(matched: Matched) -> list[str]:
     if (replaced := matched.replacement) is not None:
         lines.append(f"  replace   {replaced.path} (--apply --replace asks first)")
     return lines
+
+
+def apply_start(plans: Sequence[ImportPlan], files: Sequence[ScannedFile]) -> str:
+    total = decimal(sum(scanned.stamp.size for scanned in files))
+    counted = plural(len(files), "file")
+    return f"applying {plural(len(plans), 'plan')} ({counted}, {total})"
+
+
+def skipped(decision: Skipped) -> str:
+    return f"skipped {decision.plan.folder}: {decision.reason}"
+
+
+def apply_summary(report: ApplyReport, *, dry_run: bool) -> str:
+    imported = "would import" if dry_run else "imported"
+    parts = [
+        f"{imported} {plural(report.imported, 'album')}",
+        f"skipped {report.skipped}",
+    ]
+    if report.interrupted:
+        parts.append("interrupted")
+    return f"{'; '.join(parts)} in {report.duration_seconds:.1f} s"
+
+
+def album_changes(changes: AlbumChanges) -> list[str]:
+    decision = changes.decision
+    plan = decision.plan
+    folder = plan.folder
+    lines = [str(folder), f"  -> {plan.destination}"]
+    lines.extend(
+        f"  rename {r.source.relative_to(folder)} -> {r.destination.name}"
+        for r in changes.renames
+    )
+    lines.extend(
+        f"  copy {f.source.relative_to(folder)} -> {f.destination}"
+        for f in changes.files
+    )
+    lines.extend(
+        f"  set {name} = {_field(value)}" for name, value in decision.fields().items()
+    )
+    if decision.replace and plan.replacement is not None:
+        old = plan.replacement
+        target = changes.replaced_target or old.folder
+        lines += [
+            f"  remove album {old.album_id} from the library, keeping its files",
+            f"  move {old.folder} -> {target}",
+        ]
+    return [*lines, *_leftover_lines(changes.leftovers, folder)]
+
+
+def album_unmatched(plan: ImportPlan, reason: str) -> str:
+    return f"{plan.folder}: beets would skip it: {reason}"
+
+
+def _field(value: FieldValue) -> str:
+    if isinstance(value, tuple):
+        return "; ".join(value) or "(none)"
+    return str(value)
+
+
+def _leftover_lines(leftovers: Leftovers, folder: Path) -> list[str]:
+    if leftovers.kept_for is not None:
+        return [f"  keep {folder}, which still contains {leftovers.kept_for.name}"]
+    return [
+        *(f"  image: {path.relative_to(folder)}" for path in leftovers.images),
+        *(f"  deleted: {path.relative_to(folder)}" for path in leftovers.deleted),
+        f"  remove {folder}",
+    ]
+
+
+def cache_stats(stats: CacheStats) -> list[str]:
+    return [
+        f"{rows.analyzer}: {rows.current} current, {rows.stale} stale"
+        for rows in stats.analyzers
+    ]
+
+
+def cache_summary(stats: CacheStats, path: Path) -> str:
+    total = sum(rows.current + rows.stale for rows in stats.analyzers)
+    return f"{plural(total, 'row')} in {path} ({decimal(stats.file_bytes)})"
+
+
+def audit_start(albums: int, files: int) -> str:
+    return f"auditing {plural(files, 'file')} of {plural(albums, 'album')}"
+
+
+def missing_file(path: Path) -> str:
+    return f"{path}: audit: the library file is missing"
+
+
+def doctor_summary(results: Sequence[ProbeResult]) -> str:
+    counts = Counter(result.status for result in results)
+    return (
+        f"{counts[Status.OK]} ok, {plural(counts[Status.WARNING], 'warning')},"
+        f" {plural(counts[Status.FAILURE], 'failure')}"
+    )

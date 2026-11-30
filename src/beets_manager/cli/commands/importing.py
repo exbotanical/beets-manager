@@ -1,43 +1,108 @@
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import App, Parameter
 
-from beets_manager.checks.suite import CheckSuite
+from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
+from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.cli import render
 from beets_manager.cli.context import AppContext
-from beets_manager.cli.engines import check_engine
-from beets_manager.cli.library import scratch_library
+from beets_manager.cli.engines import check_scanned, scan_folders
+from beets_manager.cli.library import (
+    album_services,
+    folder_rules,
+    mutating,
+    replaced_places,
+    scratch_library,
+)
+from beets_manager.importing.apply import (
+    ApplyReport,
+    ApplyService,
+    album_changes,
+    decide,
+    values_in_use,
+    verify_plans,
+)
 from beets_manager.importing.plan import PlanStore
 from beets_manager.importing.propose import (
     FolderProposal,
     ProposeService,
     resolve_folders,
 )
+from beets_manager.importing.questions import Decision, Questions, Skipped
+from beets_manager.importing.replacement import replaced_target
+from beets_manager.importing.transaction import AlbumTransaction
+from beets_manager.journal.journal import JournalStore
+from beets_manager.library.backend import NoMatch
 from beets_manager.runtime.errors import ExitCode, UsageError
-from beets_manager.runtime.fs import PathPatterns
+from beets_manager.runtime.metrics import MetricsRecorder
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from beets_manager.importing.plan import ImportPlan
+    from beets_manager.library.backend import LibraryBackend, Matcher
 
 app = App(name="import")
 
+type Flag = Annotated[bool, Parameter(negative=())]
+NO_PLANS = "no saved plans; run beets-manager import on the folders first"
+
+
+@Parameter(name="*")
+@dataclass(frozen=True, kw_only=True)
+class ApplyOptions:
+    """How the plans are applied.
+
+    Parameters
+    ----------
+    apply
+        Import each folder as its plan says, after asking about each album.
+    replace
+        With --apply, also import the albums whose plan replaces a library album.
+    dry_run
+        With --apply, ask the questions and print every change without making it.
+
+    """
+
+    apply: Flag = False
+    replace: Flag = False
+    dry_run: Flag = False
+
+
+@dataclass(frozen=True, slots=True)
+class _Request:
+    paths: Sequence[Path]
+    skip: Sequence[str]
+    replace: bool
+
+
+DEFAULT_OPTIONS = ApplyOptions()
+
 
 @app.default
-def propose(
+def import_folders(
     paths: list[Path] | None = None,
     /,
     *,
+    options: ApplyOptions = DEFAULT_OPTIONS,
     release_id: Annotated[str | None, Parameter(name=["--id", "-i"])] = None,
     skip: Annotated[
         tuple[str, ...], Parameter(name=["--skip", "-s"], negative=())
     ] = (),
     ctx: Annotated[AppContext, Parameter(parse=False)],
 ) -> ExitCode:
-    """Check and match each folder, print how it would be imported, and save a plan.
+    """Check and match each folder and save a plan; with --apply, import the plans.
 
     Parameters
     ----------
     paths
-        Album folders; without any, each folder in paths.downloads.
+        Album folders; without any, each folder in paths.downloads, or with
+        --apply, the folder of each saved plan.
+    options
+        How the plans are applied.
     release_id
         Match the one folder only against this MusicBrainz or Discogs release, at
         any similarity.
@@ -47,12 +112,30 @@ def propose(
         The services of this invocation.
 
     """
-    folders = resolve_folders(paths or [], ctx.settings.paths)
+    folders = paths or []
+    if options.apply:
+        if release_id is not None:
+            message = "--id cannot be given with --apply"
+            raise UsageError(message)
+        request = _Request(folders, skip, replace=options.replace)
+        return _apply(ctx, request, dry_run=options.dry_run)
+    if options.replace or options.dry_run:
+        message = "--replace and --dry-run need --apply"
+        raise UsageError(message)
+    return _propose(ctx, folders, release_id, skip)
+
+
+def _propose(
+    ctx: AppContext,
+    paths: Sequence[Path],
+    release_id: str | None,
+    skip: Sequence[str],
+) -> ExitCode:
+    folders = resolve_folders(paths, ctx.settings.paths)
     if release_id is not None and len(folders) != 1:
         message = "--id takes exactly one folder"
         raise UsageError(message)
-    checker = check_engine(ctx, CheckSuite.from_settings(ctx.settings.check))
-    files = checker.scan(folders, PathPatterns(()))
+    engine, files = scan_folders(ctx, folders)
     ctx.notify(render.propose_start(folders, files))
     with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
         library, matcher = scratch_library(ctx, Path(scratch_dir))
@@ -64,22 +147,112 @@ def propose(
             shutdown=ctx.shutdown,
             audio_extensions=ctx.settings.check.audio_extensions,
         )
-        patterns = PathPatterns(skip)
-        checked = [scanned for scanned in files if not patterns.matches(scanned.path)]
-        ctx.notify(render.check_start(checked, checker.workers))
-        check = checker.check(checked)
-        for line in render.check_findings(check.findings):
-            ctx.emit(line)
-        ctx.notify(render.check_summary(check))
+        check = check_scanned(ctx, engine, files, skip)
         proposals: list[FolderProposal] = []
         for proposal in service.propose(folders, files, check, release_id):
             proposals.append(proposal)
             for line in render.proposal(proposal):
                 ctx.emit(line)
     failed = [proposal.folder for proposal in proposals if proposal.plan is None]
-    ctx.notify(render.propose_summary(len(folders), len(proposals), failed))
+    summary = render.propose_summary(len(folders), len(proposals), failed)
+    (ctx.warn if failed else ctx.notify)(summary)
     for folder in failed:
         ctx.notify_detail(f"  {folder}")
     if (signal_code := ctx.shutdown.exit_code()) is not None:
         return signal_code
     return ExitCode.FAILURE if failed else ExitCode.OK
+
+
+def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
+    ctx.shutdown.drain_notice = (
+        "finishing the album in progress; press Ctrl+C again to abort"
+    )
+    if dry_run:
+        with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
+            library, matcher = scratch_library(ctx, Path(scratch_dir))
+            report = _preview(ctx, library, matcher, request)
+    else:
+        runtime = BeetsRuntime.start(ctx.settings.beets, ctx.redactor, IMPORT_OVERLAY)
+        library, importer = runtime.open_importer()
+        # The lock comes first: recovery may settle a plan before it is read.
+        with mutating(ctx, lambda: library, dry_run=False):
+            decisions = _decisions(ctx, library, request)
+            transaction = AlbumTransaction(
+                services=album_services(ctx, library),
+                journals=JournalStore(ctx.dirs.journals),
+                importer=importer,
+                abort_checkpoint=ctx.shutdown.checkpoint,
+                metrics=MetricsRecorder(1),
+            )
+            report = ApplyService(transaction, ctx.progress(), ctx.shutdown).apply(
+                decisions
+            )
+    ctx.notify(render.apply_summary(report, dry_run=dry_run))
+    if (signal_code := ctx.shutdown.exit_code()) is not None:
+        return signal_code
+    return ExitCode.OK
+
+
+def _preview(
+    ctx: AppContext, library: LibraryBackend, matcher: Matcher, request: _Request
+) -> ApplyReport:
+    decisions = _decisions(ctx, library, request)
+    rules = folder_rules(ctx)
+    previewed = 0
+    for decision in decisions:
+        if not isinstance(decision, Decision):
+            continue
+        plan = decision.plan
+        sources = [planned.source for planned in plan.files]
+        outcome = matcher.match(sources, plan.release_id)
+        if isinstance(outcome, NoMatch):
+            ctx.emit(render.album_unmatched(plan, outcome.reason))
+            continue
+        replacement = plan.replacement if decision.replace else None
+        files = matcher.preview(None if replacement is None else replacement.album_id)
+        target = (
+            None
+            if replacement is None
+            else replaced_target(
+                replacement.folder, library.directory, replaced_places(ctx)
+            )
+        )
+        for line in render.album_changes(album_changes(decision, files, target, rules)):
+            ctx.emit(line)
+        previewed += 1
+    return ApplyReport(
+        imported=previewed,
+        skipped=len(decisions) - previewed,
+        duration_seconds=0,
+        interrupted=False,
+    )
+
+
+def _decisions(
+    ctx: AppContext, library: LibraryBackend, request: _Request
+) -> list[Decision | Skipped]:
+    plans = _plans(ctx, request.paths)
+    engine, files = scan_folders(ctx, [plan.folder for plan in plans])
+    ctx.notify(render.apply_start(plans, files))
+    check = check_scanned(ctx, engine, files, request.skip)
+    ctx.shutdown.stop_if_draining()
+    verify_plans(plans, files, check, library.directory)
+    questions = Questions(
+        prompter=ctx.prompter(),
+        say=ctx.notify_detail,
+        in_use=values_in_use(library),
+        replace_allowed=request.replace,
+    )
+    decisions = decide(plans, questions)
+    for decision in decisions:
+        if isinstance(decision, Skipped):
+            ctx.warn(render.skipped(decision))
+    return decisions
+
+
+def _plans(ctx: AppContext, paths: Sequence[Path]) -> list[ImportPlan]:
+    store = PlanStore(ctx.dirs.plans)
+    folders = resolve_folders(paths, ctx.settings.paths) if paths else store.folders()
+    if not folders:
+        raise UsageError(NO_PLANS)
+    return [store.load(folder) for folder in folders]

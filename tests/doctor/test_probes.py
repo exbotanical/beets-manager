@@ -1,0 +1,201 @@
+import time
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+import pytest
+
+from beets_manager.checks.analyzers import old_signatures_notice
+from beets_manager.config.loader import load_settings
+from beets_manager.doctor.probes import (
+    ClamdProbe,
+    DirectoriesProbe,
+    DoctorServices,
+    JournalsProbe,
+    LockProbe,
+    PassingRun,
+    Probe,
+    ShareDriftProbe,
+    SignaturesProbe,
+    Status,
+    ToolVersionsProbe,
+    passing_runs,
+)
+from beets_manager.runtime.dirs import AppDirs
+from beets_manager.runtime.lock import MutationLock
+from beets_manager.runtime.processes import Tool, ToolSet
+from beets_manager.sharing.rules import ArtistRule
+from tests.fakes import TOOL_PATHS, RecordedRunner, Recording
+from tests.sharing.scenario import Scenario
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from beets_manager.sharing.service import ShareService
+
+ALL_TOOLS = frozenset(Tool)
+INTERRUPTED = "an interrupted import; import --apply settles it"
+NOW = time.mktime(time.strptime("Sun Nov 29 12:00:00 2026", "%a %b %d %H:%M:%S %Y"))
+TESTED = (
+    PassingRun(
+        system="test",
+        date="2026-11-29",
+        versions={"ffmpeg": "ffmpeg version 8.0", "clamscan": "ClamAV 1.5.4"},
+    ),
+)
+VERSIONS = [
+    (("*/ffmpeg", "-version"), Recording(stdout=b"ffmpeg version 8.0\nbuilt\n")),
+    (("*/ffprobe", "-version"), Recording(stdout=b"ffprobe version 8.0\n")),
+    (("*/flac", "--version"), Recording(stdout=b"flac 1.5.0\n")),
+    (("*/file", "--version"), Recording(stdout=b"file-5.46\n")),
+    (
+        ("*/clam*scan", "--version"),
+        Recording(stdout=b"ClamAV 1.5.4/28194/Tue Nov 24 22:26:59 2026\n"),
+    ),
+]
+
+
+def _services(
+    tmp_path: Path,
+    recordings: list[tuple[tuple[str, ...], Recording]] | None = None,
+    tools: frozenset[Tool] = ALL_TOOLS,
+    share: Callable[[], ShareService] | None = None,
+) -> DoctorServices:
+    state = tmp_path / "state"
+    scenario = Scenario(tmp_path)
+    return DoctorServices(
+        settings=load_settings(None),
+        dirs=AppDirs(state, state, state, state, state),
+        runner=RecordedRunner(recordings if recordings is not None else VERSIONS),
+        tools=ToolSet({tool: TOOL_PATHS[tool] for tool in tools}),
+        tested=TESTED,
+        share=share or scenario.service,
+        clock=lambda: NOW,
+    )
+
+
+def _results(probe: Probe, services: DoctorServices) -> list[str]:
+    return [result.render() for result in probe.run(services)]
+
+
+def test_versions_are_compared_with_the_tested_ones(tmp_path: Path) -> None:
+    services = _services(tmp_path, tools=frozenset(Tool) - {Tool.FLAC, Tool.CLAMDSCAN})
+    beets = next(ToolVersionsProbe().run(services))
+    assert (beets.status, _results(ToolVersionsProbe(), services)[1:]) == (
+        Status.WARNING,
+        [
+            "ok       ffmpeg: ffmpeg version 8.0",
+            "warning  ffprobe: ffprobe version 8.0, untested (tested: none)",
+            "failure  flac: not installed",
+            "warning  file: file-5.46, untested (tested: none)",
+            "ok       clamscan: ClamAV 1.5.4",
+            "warning  clamdscan: not installed",
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("tools", "ping", "expected"),
+    [
+        (frozenset(Tool), 0, ["ok       clamd: clamd answers"]),
+        (
+            frozenset(Tool),
+            2,
+            ["warning  clamd: clamd does not answer; checks use clamscan"],
+        ),
+        (
+            frozenset({Tool.CLAMSCAN}),
+            0,
+            ["warning  clamd: clamd does not answer; checks use clamscan"],
+        ),
+    ],
+)
+def test_clamd(
+    tmp_path: Path, tools: frozenset[Tool], ping: int, expected: list[str]
+) -> None:
+    recordings = [(("*/clamdscan", "--ping"), Recording(returncode=ping))]
+    assert _results(ClamdProbe(), _services(tmp_path, recordings, tools)) == expected
+
+
+@pytest.mark.parametrize(
+    ("date", "expected"),
+    [
+        ("Fri Nov 27 12:00:00 2026", ["ok       signatures: 2 days old"]),
+        (
+            "Tue Nov 17 12:00:00 2026",
+            [f"warning  signatures: {old_signatures_notice(12)}"],
+        ),
+        ("", ["warning  signatures: no date in 'ClamAV 1.5.4/28194/'"]),
+    ],
+)
+def test_signature_age(tmp_path: Path, date: str, expected: list[str]) -> None:
+    line = f"ClamAV 1.5.4/28194/{date}\n".encode()
+    recordings = [(("*/clamscan", "--version"), Recording(stdout=line))]
+    assert _results(SignaturesProbe(), _services(tmp_path, recordings)) == expected
+
+
+def test_signatures_without_clamscan_report_nothing(tmp_path: Path) -> None:
+    services = _services(tmp_path, tools=frozenset())
+    assert _results(SignaturesProbe(), services) == []
+
+
+def test_missing_directories(tmp_path: Path) -> None:
+    services = _services(tmp_path)
+    paths = services.settings.paths.model_copy(
+        update={
+            "share": tmp_path / "share",
+            "replaced": tmp_path,
+            "replaced_log": tmp_path / "replaced.log",
+        }
+    )
+    settings = services.settings.model_copy(update={"paths": paths})
+    first = _results(DirectoriesProbe(), replace(services, settings=settings))
+    (tmp_path / "share").mkdir()
+    second = _results(DirectoriesProbe(), replace(services, settings=settings))
+    assert (first, second) == (
+        [f"warning  directories: missing: paths.share {tmp_path / 'share'}"],
+        ["ok       directories: every configured folder exists"],
+    )
+
+
+def test_a_held_lock_is_reported(tmp_path: Path) -> None:
+    services = _services(tmp_path)
+    free = _results(LockProbe(), services)
+    with MutationLock(services.dirs.lock_file):
+        held = _results(LockProbe(), services)
+    lock = services.dirs.lock_file
+    assert (free, held) == (
+        [f"ok       lock: {lock} is free"],
+        [f"warning  lock: another beets-manager process holds {lock}"],
+    )
+
+
+def test_pending_journals_are_reported(tmp_path: Path) -> None:
+    services = _services(tmp_path)
+    before = _results(JournalsProbe(), services)
+    journal = services.dirs.journals / "plan-1.jsonl"
+    journal.parent.mkdir(parents=True)
+    _ = journal.write_text("{}\n")
+    assert (before, _results(JournalsProbe(), services)) == (
+        ["ok       journals: no interrupted import"],
+        [f"warning  journals: {journal}: {INTERRUPTED}"],
+    )
+
+
+def test_share_drift(tmp_path: Path) -> None:
+    scenario = Scenario(tmp_path)
+    services = _services(tmp_path, share=scenario.service)
+    without_rules = _results(ShareDriftProbe(), services)
+    scenario.service().store.add(ArtistRule(artist="Flagged"))
+    drifted = _results(ShareDriftProbe(), services)
+    _ = scenario.service().store.path.write_text("rule = [")
+    broken = [result.status for result in ShareDriftProbe().run(services)]
+    assert (without_rules, drifted, broken) == (
+        ["ok       share: no share rules"],
+        ["warning  share: 1 link changes pending; run beets-manager share sync"],
+        [Status.FAILURE],
+    )
+
+
+def test_the_packaged_tested_versions_load() -> None:
+    assert all(run.versions for run in passing_runs())

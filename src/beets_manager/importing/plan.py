@@ -5,15 +5,16 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import ValidationError
 
+from beets_manager.checks.analyzers import FileSubject
 from beets_manager.config.model import FrozenModel
 from beets_manager.library.backend import PlannedFile
 from beets_manager.runtime.errors import PlanError
-from beets_manager.runtime.fs import atomic_write
+from beets_manager.runtime.fs import atomic_write, sha256_file
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
-    from beets_manager.checks.analyzers import FileSubject
+    from beets_manager.runtime.fs import ScannedFile
 
 SCHEMA_VERSION = 1
 
@@ -66,6 +67,21 @@ def manifest(
     )
 
 
+def files_in(folder: Path, files: Iterable[ScannedFile]) -> list[ScannedFile]:
+    return [scanned for scanned in files if scanned.path.is_relative_to(folder)]
+
+
+def folder_manifest(
+    folder: Path, files: Iterable[ScannedFile], hashed: Mapping[Path, FileSubject]
+) -> tuple[ManifestEntry, ...]:
+    """Return the manifest of ``folder``, hashing the files the checks skipped."""
+    subjects = (
+        hashed.get(f.path) or FileSubject(f.path, sha256_file(f.path), f.stamp)
+        for f in files_in(folder, files)
+    )
+    return manifest(folder, subjects)
+
+
 class PlanStore:
     """One JSON plan per folder, named by the SHA-256 of the folder's path."""
 
@@ -81,19 +97,26 @@ class PlanStore:
         atomic_write(self.path(plan.folder), plan.model_dump_json(indent=2).encode())
 
     def load(self, folder: Path) -> ImportPlan:
-        try:
-            text = self.path(folder).read_bytes()
-        except FileNotFoundError:
+        path = self.path(folder)
+        if not path.is_file():
             message = f"no plan for {folder}; run beets-manager import on it first"
-            raise PlanError(message) from None
-        try:
-            return ImportPlan.model_validate_json(text)
-        except ValidationError:
-            message = (
-                f"the plan for {folder} is not valid;"
-                " run beets-manager import on it again"
-            )
-            raise PlanError(message) from None
+            raise PlanError(message)
+        return self.load_file(path)
 
     def remove(self, folder: Path) -> None:
         self.path(folder).unlink(missing_ok=True)
+
+    def folders(self) -> list[Path]:
+        """Return the folder of every saved plan, sorted."""
+        if not self.directory.is_dir():
+            return []
+        return sorted(
+            self.load_file(path).folder for path in self.directory.glob("*.json")
+        )
+
+    def load_file(self, path: Path) -> ImportPlan:
+        try:
+            return ImportPlan.model_validate_json(path.read_bytes())
+        except ValidationError:
+            message = f"the plan {path} is not valid; run beets-manager import again"
+            raise PlanError(message) from None

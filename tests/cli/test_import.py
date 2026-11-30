@@ -1,7 +1,7 @@
 import re
 from typing import TYPE_CHECKING
 
-from beets_manager.cli.commands.importing import propose
+from beets_manager.cli.commands.importing import import_folders
 from beets_manager.importing.plan import PlanStore
 from beets_manager.runtime.errors import ExitCode
 from tests.audio import write_flac
@@ -60,7 +60,7 @@ def test_propose_prints_the_plan_and_saves_it(
     folder = tmp_path / "downloads/drumming"
     recordings = _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    code = harness.run(lambda ctx: propose([folder], ctx=ctx), recordings)
+    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
     notices = [re.sub(r"\d+ bytes", "B bytes", line) for line in harness.notice_lines()]
     assert (
         code,
@@ -106,7 +106,7 @@ def test_failed_folders_are_listed_and_exit_1(
     folder = tmp_path / "downloads/drumming"
     recordings = _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    code = harness.run(lambda ctx: propose([folder], ctx=ctx), recordings)
+    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
     assert (code, harness.output_lines(), harness.notice_lines()[-2:]) == (
         ExitCode.FAILURE,
         [str(folder), "  result    FAIL: no candidates"],

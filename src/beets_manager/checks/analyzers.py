@@ -341,17 +341,29 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
         version_line = capture(self._context.runner, argv).stdout.decode(
             errors="replace"
         )
-        # The line reads "ClamAV 1.5.4/28194/Tue Nov 24 22:26:59 2026".
-        built_text = version_line.strip().rpartition("/")[2]
-        try:
-            built = time.mktime(time.strptime(built_text, CLAMAV_DATE_FORMAT))
-        except ValueError:
-            return
-        age_days = int((self._context.clock() - built) // SECONDS_PER_DAY)
-        if age_days > self._context.settings.signature_max_age_days:
-            self._context.notify(
-                f"the ClamAV signatures are {age_days} days old; run sudo freshclam"
-            )
+        age_days = signature_age_days(version_line, self._context.clock())
+        if (
+            age_days is not None
+            and age_days > self._context.settings.signature_max_age_days
+        ):
+            self._context.notify(old_signatures_notice(age_days))
+
+
+def signature_age_days(version_line: str, now: float) -> int | None:
+    """Return the age of the signatures that ``clamscan --version`` reports, if any.
+
+    The line reads "ClamAV 1.5.4/28194/Tue Nov 24 22:26:59 2026".
+    """
+    built_text = version_line.strip().rpartition("/")[2]
+    try:
+        built = time.mktime(time.strptime(built_text, CLAMAV_DATE_FORMAT))
+    except ValueError:
+        return None
+    return int((now - built) // SECONDS_PER_DAY)
+
+
+def old_signatures_notice(age_days: int) -> str:
+    return f"the ClamAV signatures are {age_days} days old; run sudo freshclam"
 
 
 def parse_clamav_findings(output: str, paths: Sequence[str]) -> dict[str, str]:

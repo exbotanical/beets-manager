@@ -1,0 +1,14 @@
+# The tool versions on which `uv run pytest -m integration` passed, one [[run]] per
+# run. Each version is the first line the tool prints, cut as doctor cuts it. A
+# tool the run lacked, and whose tests it skipped, is absent. Add a [[run]] for each
+# machine, with the versions that `beets-manager doctor` prints there.
+
+[[run]]
+system = "Ubuntu 24.04.5 LTS"
+date = "2026-11-29"
+
+[run.versions]
+beets = "beets 2.14.1"
+ffmpeg = "ffmpeg version 6.1.1-3ubuntu5+esm15 Copyright (c) 2000-2023 the FFmpeg developers"
+ffprobe = "ffprobe version 6.1.1-3ubuntu5+esm15 Copyright (c) 2007-2023 the FFmpeg developers"
+file = "file-5.45"

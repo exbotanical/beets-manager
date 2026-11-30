@@ -7,6 +7,7 @@ from rich.console import Console
 
 from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
+from beets_manager.cli.prompts import ConsolePrompter
 from beets_manager.runtime.logs import RedactingFilter
 from beets_manager.runtime.progress import (
     PREFIX,
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from beets_manager.config.model import Settings
+    from beets_manager.importing.questions import Prompter
     from beets_manager.runtime.dirs import AppDirs
     from beets_manager.runtime.processes import ChildRegistry, CommandRunner
     from beets_manager.runtime.signals import ShutdownController
@@ -41,6 +43,8 @@ class AppContext:
     verbose: bool = False
     quiet: bool = False
     search_path: str | None = None
+    # The answers to questions; the console's standard input when None.
+    answers: Prompter | None = None
     redactor: RedactingFilter = field(default_factory=RedactingFilter)
     output: Console = field(default_factory=lambda: Console(soft_wrap=True))
     notices: Console = field(
@@ -63,6 +67,12 @@ class AppContext:
         self.output.out(line, highlight=False)
 
     def notify(self, message: str) -> None:
+        """Print an informational notice, unless ``quiet``."""
+        if not self.quiet:
+            write_notice(self.notices, message)
+
+    def warn(self, message: str) -> None:
+        """Print a warning or an error, which ``quiet`` keeps."""
         write_notice(self.notices, message)
 
     def notify_detail(self, line: str) -> None:
@@ -74,6 +84,9 @@ class AppContext:
         tsv = self.settings.paths.legacy_check_cache
         _ = LegacyTsvImporter(cache, tsv).import_once()
         return cache
+
+    def prompter(self) -> Prompter:
+        return self.answers or ConsolePrompter(self.notices)
 
     def progress(self) -> ProgressSink:
         if self.quiet:

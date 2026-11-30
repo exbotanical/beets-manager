@@ -2,14 +2,15 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from beets_manager.importing.transaction import PHASES, AlbumState, Outcome, settle
+from beets_manager.importing.phase import AlbumState
+from beets_manager.importing.transaction import PHASES, Outcome, settle
 from beets_manager.journal.journal import AlbumJournal
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from beets_manager.importing.transaction import AlbumServices, Phase
+    from beets_manager.importing.phase import AlbumServices, Phase
     from beets_manager.journal.journal import JournalStore
 
 log = logging.getLogger(__name__)

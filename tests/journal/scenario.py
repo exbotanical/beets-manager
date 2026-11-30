@@ -1,14 +1,15 @@
 import os
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from beets.library import Item, Library
 
 from beets_manager.checks.analyzers import FileSubject
+from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
 from beets_manager.importing.plan import ImportPlan, PlanStore, manifest
-from beets_manager.importing.transaction import AlbumServices, AlbumTransaction
+from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import JournalStore
 from beets_manager.journal.recovery import Recovery
 from beets_manager.library.backend import (
@@ -22,7 +23,7 @@ from beets_manager.library.backend import (
 from beets_manager.library.records import AlbumRecord, ItemRecord
 from beets_manager.runtime.fs import FileStamp, sha256_file
 from beets_manager.runtime.metrics import MetricsRecorder
-from tests.fakes import FakeLibrary
+from tests.fakes import FakeLibrary, content_mime_type
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -40,6 +41,8 @@ ARCHIVE = Path("music_archive/A/B")
 TITLES = ("One", "Two")
 FIELDS: dict[str, FieldValue] = {"archive": 1, "category": "noise", "missing": 0}
 TAGGED = b" tagged"
+IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png"}
+AUDIO_EXTENSIONS = frozenset({"flac", "mp3"})
 
 
 class SimulatedCrash(BaseException):
@@ -175,7 +178,7 @@ class ScriptedImporter:
     ) -> None:
         folder = request.folder
         # beets copies a file without an extension to one with it, in place.
-        _ = shutil.copyfile(folder / "untitled", folder / "untitled.flac")
+        _ = shutil.copyfile(folder / "untitled", folder / "untitled.txt")
         sources = [(title, folder / f"0{n}.flac") for n, title in enumerate(TITLES, 1)]
         album_dir = self.library_dir / ARCHIVE
         destinations = [album_dir / f"0{n} {t}.flac" for n, t in enumerate(TITLES, 1)]
@@ -184,12 +187,15 @@ class ScriptedImporter:
             for d in (album_dir, album_dir.parent, album_dir.parent.parent)
             if not d.exists()
         ]
+        art = album_dir / "cover.jpg"
         album_id, item_ids = self.writer.add_album(request, sources)
         observe(
             AlbumAdded(
                 album_id=album_id,
                 item_ids=item_ids,
+                sources=tuple(source for _, source in sources),
                 planned_destinations=tuple(destinations),
+                planned_art=() if art.exists() else (art,),
                 created_dirs=tuple(created),
             )
         )
@@ -204,7 +210,6 @@ class ScriptedImporter:
             if self.write_tags:
                 _ = destination.write_bytes(destination.read_bytes() + TAGGED)
                 observe(ItemWritten(item_id=item_id))
-        art = album_dir / "cover.jpg"
         _ = shutil.copyfile(folder / "cover.jpg", art)
         self.writer.set_art(album_id, art)
         observe(ArtSet(path=art))
@@ -221,6 +226,7 @@ class Scenario:
     root: Path
     library: LibraryBackend
     writer: LibraryWriter
+    emitted: list[str] = field(default_factory=list[str])
 
     @classmethod
     def fake(cls, root: Path) -> Scenario:
@@ -242,7 +248,9 @@ class Scenario:
         for name, content in (
             ("01.flac", b"one"),
             ("02.flac", b"two"),
+            ("back.png", b"png back"),
             ("cover.jpg", b"jpeg"),
+            ("inlay.png", b"jpeg inlay"),
             ("untitled", b"x"),
         ):
             _ = (folder / name).write_bytes(content)
@@ -289,7 +297,15 @@ class Scenario:
         return plan
 
     def services(self, notices: list[str]) -> AlbumServices:
-        return AlbumServices(self.library, self.plans, "music_archive", notices.append)
+        return AlbumServices(
+            library=self.library,
+            plans=self.plans,
+            archive_subfolder="music_archive",
+            folders=FolderRules(content_mime_type, IMAGE_TYPES, AUDIO_EXTENSIONS),
+            replaced=ReplacedPlaces(self.root / "replaced", self.root / "replaced.log"),
+            notify=notices.append,
+            emit=self.emitted.append,
+        )
 
     def transaction(
         self,

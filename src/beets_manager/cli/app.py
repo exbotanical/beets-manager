@@ -12,12 +12,27 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     (
         "import",
         "beets_manager.cli.commands.importing:app",
-        "Check and match album folders, and save a plan to import each.",
+        "Check and match album folders and save plans; --apply imports them.",
     ),
     (
         "share",
         "beets_manager.cli.commands.share:app",
         "Share the albums that rules select, as symlinks.",
+    ),
+    (
+        "audit",
+        "beets_manager.cli.commands.audit:app",
+        "Decode and test the library's files to find damage on disk.",
+    ),
+    (
+        "cache",
+        "beets_manager.cli.commands.cache:app",
+        "Show the measurement cache, or delete rows of it.",
+    ),
+    (
+        "doctor",
+        "beets_manager.cli.commands.doctor:app",
+        "Report the tools, configuration, locks, journals, and share drift.",
     ),
 )
 

@@ -13,6 +13,7 @@ from beets.dbcore.query import MatchQuery, Query
 from beets.library import Album, Item
 from beets.library.exceptions import ReadError
 
+from beets_manager.adapter.beets.gateway import BeetsLibrary
 from beets_manager.adapter.beets.records import album_record
 from beets_manager.library.backend import (
     Candidate,
@@ -24,12 +25,12 @@ from beets_manager.library.backend import (
 from beets_manager.runtime.errors import LibraryError
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
+    from contextlib import AbstractContextManager
 
     from beets.autotag.hooks import AlbumInfo
     from beets.library import Library
 
-    from beets_manager.adapter.beets.gateway import BeetsLibrary
     from beets_manager.library.backend import MatchOutcome
     from beets_manager.library.records import AlbumRecord
 
@@ -57,9 +58,11 @@ class BeetsMatcher:
     The library is a scratch copy: a preview adds the album to it and removes it again.
     """
 
-    def __init__(self, library: Library, gateway: BeetsLibrary) -> None:
+    def __init__(
+        self, library: Library, fork: Callable[[], AbstractContextManager[Library]]
+    ) -> None:
         self._library: Library = library
-        self._gateway: BeetsLibrary = gateway
+        self._fork: Callable[[], AbstractContextManager[Library]] = fork
         self._last: AlbumMatch | None = None
 
     def match(self, files: Sequence[Path], release_id: str | None) -> MatchOutcome:
@@ -107,31 +110,12 @@ class BeetsMatcher:
         if match is None:
             message = "no match to preview"
             raise LibraryError(message)
-        if replacing is not None:
-            self._gateway.remove_album(replacing)
-        if not match.items:
-            return ()
-        match.apply_metadata()
-        for item in match.items:
-            item[ARCHIVE_FIELD] = 1
-        album = self._library.add_album(match.items)
-        files = tuple(
-            sorted(
-                (
-                    PlannedFile(
-                        source=Path(os.fsdecode(item.path)),
-                        destination=Path(
-                            os.fsdecode(item.destination(relative_to_libdir=True))
-                        ),
-                    )
-                    for item in match.items
-                ),
-                key=lambda planned: planned.source,
-            )
-        )
-        if album.id is not None:
-            self._gateway.remove_album(album.id)
-        return files
+        if replacing is None:
+            return _destinations(self._library, match)
+        # Later folders must still find the album that this one would replace.
+        with self._fork() as library:
+            BeetsLibrary(library).remove_album(replacing)
+            return _destinations(library, match)
 
     def _release_album(self, info: AlbumInfo) -> Album:
         # As ImportTask.find_duplicates builds it, so that computed fields resolve.
@@ -141,6 +125,33 @@ class BeetsMatcher:
 
     def _albums(self, query: Query) -> tuple[AlbumRecord, ...]:
         return tuple(album_record(album) for album in self._library.albums(query))
+
+
+def _destinations(library: Library, match: AlbumMatch) -> tuple[PlannedFile, ...]:
+    # Adds the album to compute its paths, then removes it again.
+    if not match.items:
+        return ()
+    match.apply_metadata()
+    for item in match.items:
+        item[ARCHIVE_FIELD] = 1
+    album = library.add_album(match.items)
+    files = tuple(
+        sorted(
+            (
+                PlannedFile(
+                    source=Path(os.fsdecode(item.path)),
+                    destination=Path(
+                        os.fsdecode(item.destination(relative_to_libdir=True))
+                    ),
+                )
+                for item in match.items
+            ),
+            key=lambda planned: planned.source,
+        )
+    )
+    if album.id is not None:
+        BeetsLibrary(library).remove_album(album.id)
+    return files
 
 
 @contextmanager

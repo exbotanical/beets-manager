@@ -1,101 +1,50 @@
 import logging
-import os
 import time
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Literal, override
+from typing import TYPE_CHECKING, ClassVar, override
 
-from beets_manager.journal.events import Begin, Committed, Snapshot
+from beets_manager.importing.images import ImagesPhase
+from beets_manager.importing.leftovers import LeftoversPhase
+from beets_manager.importing.phase import (
+    AlbumRun,
+    AlbumState,
+    Phase,
+    PhaseKind,
+    not_as_planned,
+    walk_files,
+)
+from beets_manager.importing.replacement import ReplacePhase
+from beets_manager.journal.events import Begin, Committed, ImageRenamed, Snapshot
 from beets_manager.library.backend import (
     AlbumAdded,
     AlbumImported,
-    ArtSet,
     ImportRequest,
+    ItemCopied,
     ItemWritten,
 )
-from beets_manager.runtime.errors import ImportVerificationError, JournalError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+    from pathlib import Path
 
-    from beets_manager.importing.plan import ImportPlan, PlanStore
+    from beets_manager.importing.phase import AlbumServices
+    from beets_manager.importing.plan import ImportPlan, Replacement
     from beets_manager.journal.journal import AlbumJournal, JournalStore
     from beets_manager.library.backend import (
         AlbumImporter,
         FieldValue,
         ImportEvent,
-        LibraryBackend,
     )
     from beets_manager.library.records import AlbumRecord
     from beets_manager.runtime.metrics import MetricsRecorder
 
 log = logging.getLogger(__name__)
 
-type PhaseKind = Literal["compensable", "commit", "roll_forward"]
-
 
 class Outcome(StrEnum):
     ROLLED_BACK = "rolled back"
     COMPLETED = "completed"
-
-
-@dataclass(frozen=True, slots=True)
-class AlbumServices:
-    """What every phase uses, both to import an album and to recover one."""
-
-    library: LibraryBackend
-    plans: PlanStore
-    archive_subfolder: str
-    notify: Callable[[str], None]
-
-
-@dataclass(slots=True)
-class AlbumState:
-    services: AlbumServices
-    journal: AlbumJournal
-
-    @property
-    def begin(self) -> Begin:
-        begin = self.journal.begin
-        if begin is None:
-            message = f"{self.journal.path} does not start with a begin record"
-            raise JournalError(message)
-        return begin
-
-    @property
-    def folder(self) -> Path:
-        return self.begin.folder
-
-
-@dataclass(slots=True)
-class AlbumRun:
-    state: AlbumState
-    plan: ImportPlan
-    importer: AlbumImporter
-    fields: Mapping[str, FieldValue]
-    replacing: int | None
-    # False once the album is committed or rolling back, both of which run to the end.
-    abortable: bool = True
-    album: AlbumRecord | None = None
-
-
-class Phase(ABC):
-    """One step of an album import; ``recover`` settles it from the journal alone.
-
-    A compensable phase's ``recover`` undoes it; a roll-forward phase's ``recover``
-    finishes it. Each checks the current state first, so it can run again.
-    """
-
-    name: ClassVar[str]
-    kind: ClassVar[PhaseKind]
-
-    @abstractmethod
-    def run(self, album: AlbumRun) -> None: ...
-
-    @abstractmethod
-    def recover(self, album: AlbumState) -> None: ...
 
 
 class BeginPhase(Phase):
@@ -111,7 +60,7 @@ class BeginPhase(Phase):
                 release_id=plan.release_id,
                 folder=plan.folder,
                 manifest=plan.manifest,
-                replacing=album.replacing,
+                replacement=album.replacement,
             )
         )
 
@@ -131,14 +80,16 @@ class SnapshotPhase(Phase):
 
     @override
     def run(self, album: AlbumRun) -> None:
-        files = tuple(sorted(_files(album.plan.folder)))
+        files = tuple(walk_files(album.plan.folder))
         album.state.journal.append(Snapshot(files=files))
 
     @override
     def recover(self, album: AlbumState) -> None:
+        # An image renamed before the snapshot may have its old name back already.
+        renamed = {rename.source for rename in album.journal.of_kind(ImageRenamed)}
         for snapshot in album.journal.of_kind(Snapshot):
-            kept = set(snapshot.files)
-            for path in _files(album.folder):
+            kept = {*snapshot.files, *renamed}
+            for path in walk_files(album.folder):
                 if path not in kept:
                     log.info("rollback: deleting %s, which beets added", path)
                     path.unlink()
@@ -156,27 +107,28 @@ class ImportPhase(Phase):
     @override
     def run(self, album: AlbumRun) -> None:
         journal = album.state.journal
+        replacement = album.replacement
         request = ImportRequest(
             folder=album.plan.folder,
             release_id=album.plan.release_id,
             fields=album.fields,
-            replacing=album.replacing,
+            replacing=None if replacement is None else replacement.album_id,
         )
         album.importer.import_album(request, lambda event: _record(journal, event))
         imported = journal.of_kind(AlbumImported)
         if not imported:
-            raise _not_as_planned(album.plan, "not imported")
+            raise not_as_planned(album.plan, "not imported")
         album.album = album.state.services.library.album(imported[-1].album_id)
 
     @override
     def recover(self, album: AlbumState) -> None:
         journal = album.journal
         library_dir = album.services.library.directory
+        copied = [event.destination for event in journal.of_kind(ItemCopied)]
         for added in journal.of_kind(AlbumAdded):
-            created = [
-                *added.planned_destinations,
-                *(art.path for art in journal.of_kind(ArtSet)),
-            ]
+            # Each of these paths had no file before the import; an art file that
+            # beets replaced is in none of them, so it stays.
+            created = [*added.planned_destinations, *added.planned_art, *copied]
             for path in created:
                 if path.is_file():
                     log.info("rollback: deleting %s", path)
@@ -190,9 +142,7 @@ class ImportPhase(Phase):
         record = library.album(added.album_id)
         if record is None:
             return
-        begin = album.begin
-        sources = (begin.folder / entry.path for entry in begin.manifest)
-        allowed = {*added.planned_destinations, *sources}
+        allowed = {*added.planned_destinations, *added.sources}
         items = library.album_items(added.album_id)
         if (
             record.mb_albumid == album.begin.release_id
@@ -215,9 +165,9 @@ class CommitPhase(Phase):
     def run(self, album: AlbumRun) -> None:
         record = album.album
         if record is None:
-            raise _not_as_planned(album.plan, "not imported")
+            raise not_as_planned(album.plan, "not imported")
         if problem := self._difference(album, record):
-            raise _not_as_planned(album.plan, problem)
+            raise not_as_planned(album.plan, problem)
         album.state.journal.append(Committed(album_id=record.id))
         album.abortable = False
 
@@ -266,9 +216,12 @@ class DonePhase(Phase):
 
 PHASES: tuple[Phase, ...] = (
     BeginPhase(),
+    ImagesPhase(),
     SnapshotPhase(),
     ImportPhase(),
     CommitPhase(),
+    ReplacePhase(),
+    LeftoversPhase(),
     DonePhase(),
 )
 
@@ -289,7 +242,7 @@ class AlbumTransaction:
         self,
         plan: ImportPlan,
         fields: Mapping[str, FieldValue],
-        replacing: int | None = None,
+        replacement: Replacement | None = None,
     ) -> AlbumRecord:
         album: AlbumRun | None = None
 
@@ -300,7 +253,7 @@ class AlbumTransaction:
 
         journal = self.journals.create(plan.plan_id, checkpoint, self.metrics)
         album = AlbumRun(
-            AlbumState(self.services, journal), plan, self.importer, fields, replacing
+            AlbumState(self.services, journal), plan, self.importer, fields, replacement
         )
         try:
             self._run(album, self._before_commit())
@@ -312,7 +265,7 @@ class AlbumTransaction:
             raise
         self._run(album, self._after_commit())
         if album.album is None:
-            raise _not_as_planned(plan, "not imported")
+            raise not_as_planned(plan, "not imported")
         return album.album
 
     def _before_commit(self) -> list[Phase]:
@@ -350,21 +303,8 @@ def _record(journal: AlbumJournal, event: ImportEvent) -> None:
     journal.append(event, checkpoint=not isinstance(event, AlbumAdded))
 
 
-def _not_as_planned(plan: ImportPlan, detail: str) -> ImportVerificationError:
-    return ImportVerificationError(
-        f"beets did not import {plan.folder} as proposed: {detail}"
-    )
-
-
-def _files(folder: Path) -> Iterable[Path]:
-    for parent, _, names in os.walk(folder):
-        for name in names:
-            yield Path(parent, name)
-
-
 def _remove_created(directories: Iterable[Path], library_dir: Path) -> None:
-    # A folder that the import created holds only what the import put there, such as
-    # an album art file that beets copied before it reported art_set.
+    # A folder that the import created holds only what the import put there.
     inside = [
         d for d in directories if d.is_relative_to(library_dir) and d != library_dir
     ]

@@ -1,5 +1,6 @@
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import TYPE_CHECKING
 
 from beets_manager.cache.store import MeasurementCache
@@ -14,6 +15,7 @@ ROWS = 1000
 
 WRITER = """
 import sys
+from functools import partial
 from pathlib import Path
 from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import CacheRow, MeasurementCache
@@ -59,3 +61,27 @@ def test_two_processes_write_the_same_rows_and_import_once(tmp_path: Path) -> No
         [0, 1],
         [None],
     )
+
+
+OPENER = """
+import sys
+from functools import partial
+from pathlib import Path
+from beets_manager.cache.store import MeasurementCache
+
+MeasurementCache.open(Path(sys.argv[1])).close()
+"""
+# Before first-open was made safe, about one pair in five failed.
+NEW_CACHES = 20
+
+
+def test_concurrent_first_opens_of_new_caches_all_succeed(tmp_path: Path) -> None:
+    runner = SubprocessRunner(ChildRegistry())
+    argvs = [
+        [sys.executable, "-c", OPENER, str(tmp_path / f"{index}/checks.sqlite3")]
+        for index in range(NEW_CACHES)
+        for _ in range(2)
+    ]
+    with ThreadPoolExecutor(2) as pool:
+        statuses = [r.returncode for r in pool.map(partial(capture, runner), argvs)]
+    assert statuses == [0] * len(argvs)

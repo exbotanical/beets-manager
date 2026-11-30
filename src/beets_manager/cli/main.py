@@ -46,7 +46,7 @@ def launch(
     verbose
         Print a line for each file done.
     quiet
-        Print no progress or heartbeat lines.
+        Print only warnings and errors: no progress, heartbeat, or other notices.
 
     """
     dirs = AppDirs.from_platformdirs()
@@ -113,10 +113,10 @@ def _invoke(
         result = command()
         code = result if isinstance(result, ExitCode) else ExitCode.OK
     except BeetsManagerError as error:
-        context.notify(str(error))
+        context.warn(str(error))
         code = error.exit_code
     except OSError as error:
-        context.notify(str(error))
+        context.warn(str(error))
         code = ExitCode.USAGE
     log.info("exit %d after %.3f s", code, time.monotonic() - started)
     return code

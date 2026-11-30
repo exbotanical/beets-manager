@@ -15,12 +15,13 @@ from beets_manager.runtime.priority import worker_count
 from beets_manager.runtime.processes import ToolSet
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
     from pathlib import Path
 
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
     from beets_manager.cli.context import AppContext
+    from beets_manager.runtime.fs import ScannedFile
     from beets_manager.sharing.service import AlbumChecker
 
 
@@ -32,7 +33,8 @@ def check_engine(context: AppContext, suite: CheckSuite) -> CheckEngine:
         required_tools(kinds), optional_tools(kinds), context.search_path
     )
     settings = context.settings
-    analyzers = AnalyzerContext(context.runner, tools, settings.check, context.notify)
+    # The analyzers report only warnings: an old signature set, the clamscan fallback.
+    analyzers = AnalyzerContext(context.runner, tools, settings.check, context.warn)
     return CheckEngine(
         suite=suite,
         registry=AnalyzerRegistry(kinds, analyzers),
@@ -46,13 +48,45 @@ def check_engine(context: AppContext, suite: CheckSuite) -> CheckEngine:
 
 
 def run_checks(
-    context: AppContext, paths: Sequence[Path], skip: PathPatterns
+    context: AppContext,
+    paths: Sequence[Path],
+    skip: PathPatterns,
+    checks: Collection[str] | None = None,
 ) -> CheckReport:
-    """Check every file under ``paths`` and print the findings between notices."""
-    engine = check_engine(context, CheckSuite.from_settings(context.settings.check))
+    """Check every file under ``paths`` and print the findings between notices.
+
+    ``checks`` names the checks to run; None runs every check.
+    """
+    suite = CheckSuite.from_settings(context.settings.check)
+    engine = check_engine(context, suite if checks is None else suite.select(checks))
     files = engine.scan(paths, skip)
     context.notify(render.check_start(files, engine.workers))
     report = engine.check(files)
+    for line in render.check_findings(report.findings):
+        context.emit(line)
+    context.notify(render.check_summary(report))
+    return report
+
+
+def scan_folders(
+    context: AppContext, folders: Sequence[Path]
+) -> tuple[CheckEngine, list[ScannedFile]]:
+    """Scan every file of ``folders``, which a plan's manifest covers in full."""
+    engine = check_engine(context, CheckSuite.from_settings(context.settings.check))
+    return engine, engine.scan(folders, PathPatterns(()))
+
+
+def check_scanned(
+    context: AppContext,
+    engine: CheckEngine,
+    files: Sequence[ScannedFile],
+    skip: Sequence[str],
+) -> CheckReport:
+    """Check the files that no ``skip`` glob matches, printing as ``run_checks``."""
+    patterns = PathPatterns(skip)
+    checked = [scanned for scanned in files if not patterns.matches(scanned.path)]
+    context.notify(render.check_start(checked, engine.workers))
+    report = engine.check(checked)
     for line in render.check_findings(report.findings):
         context.emit(line)
     context.notify(render.check_summary(report))

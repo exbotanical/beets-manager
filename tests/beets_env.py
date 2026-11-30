@@ -62,8 +62,10 @@ class BeetsEnv:
         config = {
             "library": str(library_path),
             "directory": str(music),
-            "plugins": ["fakesource"],
+            "plugins": ["fakesource", "fetchart"],
             "pluginpath": [str(PLUGINS)],
+            # Plugins read their options once per process; the first test's count.
+            "fetchart": {"sources": ["filesystem"]},
             # Plugin defaults are added once per process; a later test clears them.
             "fakesource": {
                 "releases": str(releases),

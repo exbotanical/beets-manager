@@ -2,14 +2,15 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from beets_manager.adapter.beets.runtime import BeetsRuntime
+from beets_manager.importing.mime import mime_type_reader
+from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
 from beets_manager.importing.plan import PlanStore
-from beets_manager.importing.transaction import AlbumServices
 from beets_manager.journal.journal import JournalStore
 from beets_manager.journal.recovery import Recovery
 from beets_manager.runtime.lock import MutationLock
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
     from beets_manager.cli.context import AppContext
@@ -42,26 +43,47 @@ def scratch_library(
 
 
 def album_services(context: AppContext, library: LibraryBackend) -> AlbumServices:
+    settings = context.settings
     return AlbumServices(
         library=library,
         plans=PlanStore(context.dirs.plans),
-        archive_subfolder=context.settings.paths.archive_subfolder,
-        notify=context.notify,
+        archive_subfolder=settings.paths.archive_subfolder,
+        folders=folder_rules(context),
+        replaced=replaced_places(context),
+        notify=context.warn,
+        emit=context.emit,
+    )
+
+
+def replaced_places(context: AppContext) -> ReplacedPlaces:
+    paths = context.settings.paths
+    return ReplacedPlaces(paths.replaced, paths.replaced_log)
+
+
+def folder_rules(context: AppContext) -> FolderRules:
+    settings = context.settings
+    return FolderRules(
+        mime_type=mime_type_reader(context.runner, context.search_path),
+        image_types=settings.import_.image_types,
+        audio_extensions=settings.check.audio_extensions,
     )
 
 
 @contextmanager
 def mutating(
-    context: AppContext, library: LibraryBackend, *, dry_run: bool
+    context: AppContext, library: Callable[[], LibraryBackend], *, dry_run: bool
 ) -> Generator[None]:
     """Hold the mutation lock, after settling interrupted imports, unless ``dry_run``.
 
-    A dry run changes nothing, so it takes no lock.
+    A dry run changes nothing, so it takes no lock. ``library`` is opened only when
+    an interrupted import needs it.
     """
     if dry_run:
         yield
         return
     with MutationLock(context.dirs.lock_file):
         journals = JournalStore(context.dirs.journals)
-        _ = Recovery(journals, album_services(context, library)).recover_all()
+        if journals.pending():
+            services = album_services(context, library())
+            _ = Recovery(journals, services).recover_all()
         yield

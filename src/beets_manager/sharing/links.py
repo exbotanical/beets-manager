@@ -87,10 +87,11 @@ class LinkTree:
         ):
             message = f"not a link, so left as it is: {self.root / blocked[0]}"
             raise ShareError(message)
+        # As soulseek_share does, a link whose target changed is removed, then added.
         removals: list[Action] = [
             RemoveLink(self.root, name)
-            for name in sorted(existing)
-            if name not in wanted
+            for name, target in sorted(existing.items())
+            if wanted.get(name) != target
         ]
         additions: list[Action] = [
             CreateLink(self.root, name, target)

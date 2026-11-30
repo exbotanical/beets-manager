@@ -99,10 +99,18 @@ class Matcher(Protocol):
 
 
 class AlbumAdded(FrozenModel):
+    """The album's rows exist; its files are about to be copied from ``sources``.
+
+    ``planned_art`` lists every path the album art may get that no file had yet, so
+    that rollback deletes an art file copied before ``art_set`` was reported.
+    """
+
     kind: Literal["album_added"] = "album_added"
     album_id: int
     item_ids: tuple[int, ...]
+    sources: tuple[Path, ...]
     planned_destinations: tuple[Path, ...]
+    planned_art: tuple[Path, ...]
     created_dirs: tuple[Path, ...]
 
 

@@ -43,9 +43,10 @@ def test_heartbeat_thread_emits_lines_while_the_phase_runs() -> None:
         _ = Event().wait(0.01)
     progress.advanced(Path("/a.flac"), 10)
     progress.end()
-    assert (lines[0], lines[-1]) == (
+    # The heartbeat thread may emit once more between the done line and end().
+    assert (lines[0], "beets-manager: done /a.flac" in lines) == (
         "beets-manager: checking 0 of 1 files, 0 bytes of 10 bytes",
-        "beets-manager: done /a.flac",
+        True,
     )
 
 
