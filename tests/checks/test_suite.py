@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.fs import Digest, FileStamp
 
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.checks.measurements import (
@@ -13,7 +14,6 @@ from beets_manager.checks.measurements import (
     StreamMeasurement,
 )
 from beets_manager.checks.suite import CheckSuite
-from beets_manager.runtime.fs import Digest, FileStamp
 from tests.fakes import StaticFacts
 
 if TYPE_CHECKING:

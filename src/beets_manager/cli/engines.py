@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 from music_manager_runtime.priority import worker_count
 from music_manager_runtime.processes import ToolSet
+from music_manager_runtime.scan import FolderScanner, PathPatterns
 
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.checks.engine import CheckEngine
@@ -13,17 +14,17 @@ from beets_manager.checks.facts import (
 )
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
-from beets_manager.runtime.fs import FolderScanner, PathPatterns
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.scan import ScannedFile
+
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
     from beets_manager.cli.context import AppContext
-    from beets_manager.runtime.fs import ScannedFile
     from beets_manager.sharing.service import AlbumChecker
 
 

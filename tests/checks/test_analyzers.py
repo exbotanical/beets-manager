@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from music_manager_runtime.fs import Digest, FileStamp
 
 from beets_manager.checks.analyzers import (
     CLAMAV_DATE_FORMAT,
@@ -25,7 +26,6 @@ from beets_manager.checks.measurements import (
     StreamMeasurement,
 )
 from beets_manager.errors import ToolError
-from beets_manager.runtime.fs import Digest, FileStamp
 from beets_manager.tools import Tool
 from tests.fakes import (
     TOOL_PATHS,

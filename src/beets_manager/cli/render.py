@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.scan import ScannedFile
+
     from beets_manager.cache.store import CacheStats
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
@@ -27,7 +29,6 @@ if TYPE_CHECKING:
     from beets_manager.importing.propose import FolderProposal, Matched
     from beets_manager.importing.questions import Skipped
     from beets_manager.library.backend import Candidate, FieldValue
-    from beets_manager.runtime.fs import ScannedFile
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.service import Selection, SyncPlan, SyncReport
 

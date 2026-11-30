@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING
 
-from beets_manager.runtime.fs import PathPatterns
+from music_manager_runtime.scan import PathPatterns
+
 from beets_manager.sharing.rules import ArtistRule, QueryRule
 from tests.sharing.scenario import Scenario
 

@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.lock import Flock
 from music_manager_runtime.processes import ToolSet
 
 from beets_manager.adapter.beets.compatibility import (
@@ -14,7 +15,6 @@ from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPl
 from beets_manager.importing.plan import PlanStore
 from beets_manager.journal.journal import JournalStore
 from beets_manager.journal.recovery import Recovery
-from beets_manager.runtime.lock import MutationLock
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
@@ -52,7 +52,8 @@ def scratch_library(
     progress.started(live)
     try:
         library, matcher = runtime.open_scratch(scratch_dir)
-        progress.advanced(live, size)
+        progress.flushed(size)
+        progress.finished(live)
     finally:
         progress.end()
     return library, matcher
@@ -97,7 +98,7 @@ def mutating(
     if dry_run:
         yield
         return
-    with MutationLock(context.dirs.lock_file):
+    with Flock(context.dirs.lock_file, shared=False):
         journals = JournalStore(context.dirs.journals)
         if journals.pending():
             services = album_services(context, library())

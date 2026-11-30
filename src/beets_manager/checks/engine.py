@@ -6,32 +6,28 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.errors import AbortedError, AppError
+from music_manager_runtime.fs import FileStamp, sha256_file
+from music_manager_runtime.metrics import MetricsRecorder, PerfSummary
 
 from beets_manager.cache.store import CacheRow
 from beets_manager.checks.analyzers import BatchAnalyzer, FileSubject
 from beets_manager.checks.checks import Finding, Severity
 from beets_manager.checks.facts import Facts
-from beets_manager.runtime.fs import FileStamp, sha256_file
-from beets_manager.runtime.metrics import MetricsRecorder, PerfSummary
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.fs import Digest
     from music_manager_runtime.processes import ChildRegistry
+    from music_manager_runtime.progress import ProgressSink
+    from music_manager_runtime.scan import FolderScanner, PathPatterns, ScannedFile
     from music_manager_runtime.signals import ShutdownController
 
     from beets_manager.cache.store import MeasurementCache
     from beets_manager.checks.facts import AnalyzerRegistry
     from beets_manager.checks.measurements import Measurement
     from beets_manager.checks.suite import CheckSuite
-    from beets_manager.runtime.fs import (
-        Digest,
-        FolderScanner,
-        PathPatterns,
-        ScannedFile,
-    )
-    from beets_manager.runtime.progress import ProgressSink
 
 CACHE_BATCH_ROWS = 100
 QUEUED_TASKS_PER_WORKER = 2
@@ -158,7 +154,8 @@ class CheckEngine:
     def _hash_one(self, scanned: ScannedFile) -> FileSubject:
         self.progress.started(scanned.path)
         subject = FileSubject(scanned.path, sha256_file(scanned.path), scanned.stamp)
-        self.progress.advanced(scanned.path, scanned.stamp.size)
+        self.progress.flushed(scanned.stamp.size)
+        self.progress.finished(scanned.path)
         return subject
 
     def _load_cached(
@@ -245,7 +242,8 @@ class CheckEngine:
 
     def _record(self, result: _GroupResult, run: _Run) -> None:
         for subject in result.subjects:
-            self.progress.advanced(subject.path, subject.size)
+            self.progress.flushed(subject.size)
+            self.progress.finished(subject.path)
         for timing in result.facts.timings:
             run.metrics.record_task(timing)
             run.hits += timing.cache_hit

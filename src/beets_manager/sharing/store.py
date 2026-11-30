@@ -1,13 +1,13 @@
 from typing import TYPE_CHECKING
 
 import tomlkit
+from music_manager_runtime.fs import atomic_write
 from pydantic import TypeAdapter, ValidationError
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import AoT
 
 from beets_manager.config.loader import describe_invalid
 from beets_manager.errors import RuleError, RulesMissingError
-from beets_manager.runtime.fs import atomic_write
 from beets_manager.sharing.rules import RulesFile, ShareRule
 
 if TYPE_CHECKING:

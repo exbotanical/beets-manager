@@ -2,9 +2,9 @@ from functools import partial
 from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import App, Parameter
+from music_manager_runtime.actions import ActionRunner
 from music_manager_runtime.processes import ToolSet
 
-from beets_manager.actions import ActionRunner
 from beets_manager.cache.maintenance import (
     ClearRows,
     PruneStale,
@@ -22,7 +22,7 @@ from beets_manager.cli.library import live_library, mutating
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
-    from beets_manager.actions import Action
+    from music_manager_runtime.actions import Action
 
 app = App(name="cache", help="Show the measurement cache, or delete rows of it.")
 

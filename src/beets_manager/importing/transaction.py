@@ -28,6 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.metrics import MetricsRecorder
+
     from beets_manager.importing.phase import AlbumServices
     from beets_manager.importing.plan import ImportPlan, Replacement
     from beets_manager.journal.journal import AlbumJournal, JournalStore
@@ -37,7 +39,6 @@ if TYPE_CHECKING:
         ImportEvent,
     )
     from beets_manager.library.records import AlbumRecord
-    from beets_manager.runtime.metrics import MetricsRecorder
 
 log = logging.getLogger(__name__)
 

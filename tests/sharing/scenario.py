@@ -2,7 +2,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from beets_manager.actions import ActionRunner
+from music_manager_runtime.actions import ActionRunner
+
 from beets_manager.checks.checks import Finding
 from beets_manager.sharing.links import LinkTree
 from beets_manager.sharing.service import ShareService, ShareSettings
@@ -12,7 +13,7 @@ from tests.fakes import FakeLibrary, album_record
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from beets_manager.runtime.fs import PathPatterns
+    from music_manager_runtime.scan import PathPatterns
 
 # The albums of soulseek_share's shpec, by id: the library directory is "lib".
 ALBUMS: tuple[tuple[int, str, str, str], ...] = (

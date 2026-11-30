@@ -3,9 +3,10 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.fs import Digest
+
 from beets_manager.cache.store import CacheRow
 from beets_manager.checks.measurements import MALWARE_ANALYZER, MalwareMeasurement
-from beets_manager.runtime.fs import Digest
 
 if TYPE_CHECKING:
     from pathlib import Path

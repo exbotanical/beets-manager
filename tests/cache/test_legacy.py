@@ -2,11 +2,11 @@ import hashlib
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.fs import Digest
 
 from beets_manager.cache.legacy import LegacyImport, LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.measurements import MalwareMeasurement
-from beets_manager.runtime.fs import Digest
 
 if TYPE_CHECKING:
     from contextlib import ExitStack

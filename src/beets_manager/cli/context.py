@@ -4,18 +4,21 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Self
 
 from music_manager_runtime.logs import RedactingFilter
+from music_manager_runtime.progress import (
+    HeartbeatProgress,
+    ProgressSink,
+    ProgressState,
+    RichProgress,
+    print_plain,
+    redraws_in_place,
+    results_console,
+)
 from rich.console import Console
 
 from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.cli.prompts import ConsolePrompter
 from beets_manager.dirs import APP_NAME
-from beets_manager.runtime.progress import (
-    HeartbeatProgress,
-    ProgressSink,
-    ProgressState,
-    RichProgress,
-)
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -72,11 +75,9 @@ class AppContext:
         through the progress console, which prints it above a live display.
         """
         console = (
-            self.notices
-            if self._live_progress() and self.output.is_terminal
-            else self.output
+            self.output if self.quiet else results_console(self.output, self.notices)
         )
-        console.print(line, markup=False, highlight=False, emoji=False)
+        print_plain(console, line)
 
     def notify(self, message: str) -> None:
         """Print an informational notice, unless ``quiet``."""
@@ -103,7 +104,7 @@ class AppContext:
     def progress(self) -> ProgressSink:
         if self.quiet:
             return ProgressState()
-        if self._live_progress():
+        if redraws_in_place(self.notices):
             return RichProgress(self.notices, prefix=APP_NAME, verbose=self.verbose)
         return HeartbeatProgress(
             self.notices.out,
@@ -111,8 +112,3 @@ class AppContext:
             prefix=APP_NAME,
             verbose=self.verbose,
         )
-
-    def _live_progress(self) -> bool:
-        # A dumb terminal cannot move the cursor, so it gets heartbeat lines.
-        notices = self.notices
-        return not self.quiet and notices.is_terminal and not notices.is_dumb_terminal

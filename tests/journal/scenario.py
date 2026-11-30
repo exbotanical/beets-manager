@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from beets.library import Item, Library
+from music_manager_runtime.fs import FileStamp, sha256_file
+from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
@@ -21,8 +23,6 @@ from beets_manager.library.backend import (
     PlannedFile,
 )
 from beets_manager.library.records import AlbumRecord, ItemRecord
-from beets_manager.runtime.fs import FileStamp, sha256_file
-from beets_manager.runtime.metrics import MetricsRecorder
 from tests.fakes import FakeLibrary, content_mime_type
 
 if TYPE_CHECKING:

@@ -9,7 +9,7 @@ from beets_manager.errors import ShareError
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from beets_manager.actions import Action
+    from music_manager_runtime.actions import Action
 
 
 def link_name(album: Path, library: Path, archive_subfolder: str) -> Path:

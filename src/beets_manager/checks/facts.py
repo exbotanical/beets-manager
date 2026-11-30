@@ -2,9 +2,10 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.metrics import TaskTiming
+
 from beets_manager.cache.store import AnalyzerVersions, CacheRow
 from beets_manager.checks.analyzers import ANALYZER_TYPES, Analyzer, BatchAnalyzer
-from beets_manager.runtime.metrics import TaskTiming
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -115,7 +116,7 @@ class Facts:
             self.new_rows.append(self._row(analyzer, measurement))
         self.timings.append(
             TaskTiming(
-                analyzer=analyzer.name,
+                category=analyzer.name,
                 submitted_ns=self._submitted_ns,
                 started_ns=started_ns,
                 ended_ns=time.perf_counter_ns(),

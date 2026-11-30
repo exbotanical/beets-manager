@@ -3,17 +3,17 @@ import os
 import time
 from typing import TYPE_CHECKING, Self
 
+from music_manager_runtime.fs import fsync_directory
 from pydantic import TypeAdapter, ValidationError
 
 from beets_manager.errors import JournalError
 from beets_manager.journal.events import Begin, Committed, JournalEvent
-from beets_manager.runtime.fs import fsync_directory
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from beets_manager.runtime.metrics import MetricsRecorder
+    from music_manager_runtime.metrics import MetricsRecorder
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +90,7 @@ class AlbumJournal:
             handle.flush()
             os.fsync(handle.fileno())
         if created:
-            fsync_directory(self.path)
+            fsync_directory(self.path.parent)
         if self._metrics is not None:
             self._metrics.record_span(FSYNC_SPAN, time.perf_counter_ns() - started_ns)
         self._events.append(event)
@@ -99,7 +99,7 @@ class AlbumJournal:
     def delete(self) -> None:
         self._checkpoint()
         self.path.unlink(missing_ok=True)
-        fsync_directory(self.path)
+        fsync_directory(self.path.parent)
         log.info("journal %s: deleted", self.path.name)
 
 

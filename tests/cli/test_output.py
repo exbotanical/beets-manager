@@ -64,7 +64,8 @@ def test_results_printed_during_a_phase_stay_above_the_live_region(
     drawn = len(screen.getvalue())
     # The display redraws itself at least once more before the phase ends.
     _wait(lambda: "a.flac" in screen.getvalue()[drawn:])
-    progress.advanced(FILE, 10)
+    progress.flushed(10)
+    progress.finished(FILE)
     progress.end()
     assert Screen(screen.getvalue()).lines() == [
         "FAIL /downloads/x",

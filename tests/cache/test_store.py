@@ -2,6 +2,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.fs import Digest
 
 from beets_manager.cache.store import (
     AnalyzerRows,
@@ -9,7 +10,6 @@ from beets_manager.cache.store import (
     CacheRow,
     MeasurementCache,
 )
-from beets_manager.runtime.fs import Digest
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

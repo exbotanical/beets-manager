@@ -3,9 +3,9 @@ from functools import partial
 from typing import Annotated
 
 from cyclopts import App, Parameter
+from music_manager_runtime.actions import ActionRunner
 from music_manager_runtime.processes import ToolSet
 
-from beets_manager.actions import ActionRunner
 from beets_manager.adapter.beets.compatibility import COMPATIBILITY_TOOLS
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode

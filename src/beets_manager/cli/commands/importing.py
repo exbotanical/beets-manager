@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import App, Parameter
 from music_manager_runtime.errors import UsageError
+from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
 from beets_manager.cli import render
@@ -38,7 +39,6 @@ from beets_manager.importing.replacement import replaced_target
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import JournalStore
 from beets_manager.library.backend import NoMatch
-from beets_manager.runtime.metrics import MetricsRecorder
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

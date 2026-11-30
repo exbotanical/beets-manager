@@ -4,9 +4,8 @@ from pathlib import Path
 from typing import Annotated, ClassVar, Literal
 
 from music_manager_runtime.priority import IoClass
+from music_manager_runtime.scan import GLOB_CHARACTERS
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-
-from beets_manager.runtime.fs import GLOB_CHARACTERS
 
 
 def _expand_absolute(path: Path) -> Path:

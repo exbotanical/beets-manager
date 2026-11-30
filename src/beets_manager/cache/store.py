@@ -6,9 +6,8 @@ from itertools import batched
 from typing import TYPE_CHECKING, Self
 
 from filelock import FileLock
+from music_manager_runtime.fs import Digest
 from pydantic import TypeAdapter
-
-from beets_manager.runtime.fs import Digest
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Iterable, Mapping

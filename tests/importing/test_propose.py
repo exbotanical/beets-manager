@@ -5,6 +5,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.errors import UsageError
+from music_manager_runtime.fs import sha256_file
+from music_manager_runtime.metrics import MetricsRecorder
+from music_manager_runtime.progress import ProgressState
+from music_manager_runtime.scan import FolderScanner, PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.checks.analyzers import FileSubject
@@ -20,18 +24,16 @@ from beets_manager.library.backend import (
     ReleaseTrack,
 )
 from beets_manager.library.records import ItemRecord
-from beets_manager.runtime.fs import FolderScanner, PathPatterns, sha256_file
-from beets_manager.runtime.metrics import MetricsRecorder
-from beets_manager.runtime.progress import ProgressState
 from tests.fakes import FakeLibrary, album_record
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from music_manager_runtime.scan import ScannedFile
+
     from beets_manager.config.model import Settings
     from beets_manager.library.backend import MatchOutcome
-    from beets_manager.runtime.fs import ScannedFile
 
 NO_SKIP = PathPatterns(())
 TWO_TRACKS = (

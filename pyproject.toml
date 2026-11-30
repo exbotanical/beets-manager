@@ -103,12 +103,6 @@ root_package = "beets_manager"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "runtime and actions import no other beets_manager package"
-type = "forbidden"
-source_modules = ["beets_manager.runtime", "beets_manager.actions"]
-forbidden_modules = ["beets_manager.*"]
-
-[[tool.importlinter.contracts]]
 name = "only the beets adapter imports beets and confuse"
 type = "protected"
 protected_modules = ["beets", "confuse"]

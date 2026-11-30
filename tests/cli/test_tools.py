@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.errors import MissingToolError
+from music_manager_runtime.scan import PathPatterns
 
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.audit import AUDIT_CHECKS, audit
@@ -9,7 +10,6 @@ from beets_manager.cli.commands.check import check
 from beets_manager.cli.commands.doctor import doctor
 from beets_manager.cli.engines import run_checks
 from beets_manager.errors import BeetsVersionError
-from beets_manager.runtime.fs import PathPatterns
 from beets_manager.tools import Tool
 from tests.cli.harness import Harness
 from tests.fakes import Recording

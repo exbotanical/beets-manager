@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from beets import __version__ as beets_version
+from music_manager_runtime.lock import Flock
 from music_manager_runtime.processes import ToolSet
 
 from beets_manager.checks.analyzers import old_signatures_notice
@@ -23,7 +24,6 @@ from beets_manager.doctor.probes import (
     ToolVersionsProbe,
     passing_runs,
 )
-from beets_manager.runtime.lock import MutationLock
 from beets_manager.sharing.rules import ArtistRule
 from beets_manager.tools import Tool
 from tests.fakes import TOOL_PATHS, RecordedRunner, Recording
@@ -191,7 +191,7 @@ def test_missing_directories(tmp_path: Path) -> None:
 def test_a_held_lock_is_reported(tmp_path: Path) -> None:
     services = _services(tmp_path)
     free = _results(LockProbe(), services)
-    with MutationLock(services.dirs.lock_file):
+    with Flock(services.dirs.lock_file, shared=False):
         held = _results(LockProbe(), services)
     lock = services.dirs.lock_file
     assert (free, held) == (

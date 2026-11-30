@@ -4,11 +4,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, override
 
+from music_manager_runtime.fs import sha256_file
+
+from beets_manager.files import file_extension
 from beets_manager.importing.images import free_path, image_extension
 from beets_manager.importing.phase import Phase, PhaseKind, walk_files
 from beets_manager.journal.events import LeftoverStep
 from beets_manager.library.backend import AlbumAdded
-from beets_manager.runtime.fs import file_extension, sha256_file
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable

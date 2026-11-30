@@ -9,11 +9,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
-    from beets_manager.actions import ActionRunner
+    from music_manager_runtime.actions import ActionRunner
+    from music_manager_runtime.scan import PathPatterns
+
     from beets_manager.checks.checks import Finding
     from beets_manager.library.backend import LibraryBackend
     from beets_manager.library.records import AlbumRecord
-    from beets_manager.runtime.fs import PathPatterns
     from beets_manager.sharing.links import LinkTree
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.store import RuleStore

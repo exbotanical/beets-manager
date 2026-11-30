@@ -2,11 +2,11 @@ from pathlib import Path
 from typing import Annotated
 
 from cyclopts import App, Parameter
+from music_manager_runtime.scan import PathPatterns
 
 from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import run_checks
-from beets_manager.runtime.fs import PathPatterns
 
 app = App()
 

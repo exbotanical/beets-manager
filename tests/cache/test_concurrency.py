@@ -3,11 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.fs import Digest
 from music_manager_runtime.processes import ChildRegistry, SubprocessRunner, capture
 
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.measurements import MalwareMeasurement
-from beets_manager.runtime.fs import Digest
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -20,7 +20,7 @@ from functools import partial
 from pathlib import Path
 from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import CacheRow, MeasurementCache
-from beets_manager.runtime.fs import Digest
+from music_manager_runtime.fs import Digest
 
 cache = MeasurementCache.open(Path(sys.argv[1]))
 importer = LegacyTsvImporter(cache, Path(sys.argv[2]))

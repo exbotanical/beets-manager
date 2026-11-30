@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.progress import ProgressSink
+    from music_manager_runtime.scan import ScannedFile
     from music_manager_runtime.signals import ShutdownController
 
     from beets_manager.checks.engine import CheckReport
@@ -30,8 +32,6 @@ if TYPE_CHECKING:
         LibraryBackend,
         PlannedFile,
     )
-    from beets_manager.runtime.fs import ScannedFile
-    from beets_manager.runtime.progress import ProgressSink
 
 CHECKS_CHANGED = (
     "files failed the checks since the proposal; run beets-manager import again"
@@ -145,7 +145,8 @@ class ProgressImporter:
                     self.progress.started(destination)
                 case ItemWritten(item_id=item_id) if item_id in copied:
                     path = copied[item_id]
-                    self.progress.advanced(path, path.stat().st_size)
+                    self.progress.flushed(path.stat().st_size)
+                    self.progress.finished(path)
                 case _:
                     pass
 

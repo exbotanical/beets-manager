@@ -3,18 +3,18 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Self
 
+from music_manager_runtime.fs import atomic_write, sha256_file
 from pydantic import ValidationError
 
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.config.model import FrozenModel
 from beets_manager.errors import PlanError
 from beets_manager.library.backend import PlannedFile
-from beets_manager.runtime.fs import atomic_write, sha256_file
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from beets_manager.runtime.fs import ScannedFile
+    from music_manager_runtime.scan import ScannedFile
 
 SCHEMA_VERSION = 1
 

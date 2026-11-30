@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.errors import UsageError
+from music_manager_runtime.scan import PathPatterns
 
 from beets_manager.checks.checks import Severity, TypeCheck
+from beets_manager.files import file_extension
 from beets_manager.importing.plan import (
     ImportPlan,
     Replacement,
@@ -24,11 +26,12 @@ from beets_manager.importing.proposals import (
 )
 from beets_manager.library.backend import NoMatch
 from beets_manager.library.selectors import FieldEquals
-from beets_manager.runtime.fs import PathPatterns, file_extension
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
+    from music_manager_runtime.progress import ProgressSink
+    from music_manager_runtime.scan import ScannedFile
     from music_manager_runtime.signals import ShutdownController
 
     from beets_manager.checks.analyzers import FileSubject
@@ -42,8 +45,6 @@ if TYPE_CHECKING:
         PlannedFile,
     )
     from beets_manager.library.records import AlbumRecord
-    from beets_manager.runtime.fs import ScannedFile
-    from beets_manager.runtime.progress import ProgressSink
 
 LOOKING_UP = "looking up releases"
 
@@ -127,9 +128,8 @@ class ProposeService:
                     folder, by_folder[folder], failing, release_id, passed
                 )
                 plan = self._store(proposal, by_folder[folder], subjects)
-                self.progress.advanced(
-                    folder, sum(f.stamp.size for f in by_folder[folder])
-                )
+                self.progress.flushed(sum(f.stamp.size for f in by_folder[folder]))
+                self.progress.finished(folder)
                 yield replace(proposal, plan=plan)
         finally:
             self.progress.end()

@@ -23,15 +23,16 @@ from beets_manager.checks.measurements import (
 )
 from beets_manager.checks.spectrum import CHUNK_BYTES, BandAccumulator
 from beets_manager.errors import ToolError
-from beets_manager.runtime.fs import file_extension
+from beets_manager.files import file_extension
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.fs import Digest, FileStamp
+
     from beets_manager.config.model import CheckSettings
-    from beets_manager.runtime.fs import Digest, FileStamp
 
 VERSION_DIGEST_LENGTH = 16
 IMAGE_DECODER_LINE = re.compile(r"^\[(png|mjpeg|bmp|gif|webp|tiff) @ ")

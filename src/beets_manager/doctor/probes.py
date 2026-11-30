@@ -6,13 +6,13 @@ from importlib.resources import files
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from music_manager_runtime.errors import AppError, LockHeldError
+from music_manager_runtime.lock import Flock
 from music_manager_runtime.processes import capture
 
 from beets_manager.adapter.beets.compatibility import BeetsCompatibility
 from beets_manager.checks.analyzers import old_signatures_notice, signature_age_days
 from beets_manager.config.model import FrozenModel
 from beets_manager.journal.journal import JournalStore
-from beets_manager.runtime.lock import MutationLock
 from beets_manager.tools import Tool
 
 if TYPE_CHECKING:
@@ -213,7 +213,7 @@ class LockProbe:
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
         path = services.dirs.lock_file
         try:
-            with MutationLock(path):
+            with Flock(path, shared=False):
                 pass
         except LockHeldError:
             detail = f"another beets-manager process holds {path}"
