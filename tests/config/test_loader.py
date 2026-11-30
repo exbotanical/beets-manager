@@ -9,8 +9,6 @@ from beets_manager.runtime.errors import ConfigError
 if TYPE_CHECKING:
     from beets_manager.config.model import Settings
 
-HOME = Path.home()
-
 
 def _write(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "config.toml"
@@ -40,10 +38,11 @@ def _bash_defaults(settings: Settings) -> dict[str, object]:
 
 
 def test_defaults() -> None:
+    home = Path.home()
     assert _bash_defaults(load_settings(None)) == {
-        "share": HOME / "soulseek/share",
-        "replaced": HOME / "music_uncategorized/replaced",
-        "replaced_log": HOME / "music_uncategorized/replaced.log",
+        "share": home / "soulseek/share",
+        "replaced": home / "music_uncategorized/replaced",
+        "replaced_log": home / "music_uncategorized/replaced.log",
         "archive_subfolder": "music_archive",
         "ignore": (),
         "audio_content_pattern": "audio|flac|mpeg|ogg|wave|iso media|asf",
@@ -70,14 +69,15 @@ def test_user_values_replace_defaults_and_keep_the_rest(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ('[paths]\nshare = "~/elsewhere"\n', HOME / "elsewhere"),
+        ('[paths]\nshare = "~/elsewhere"\n', Path("elsewhere")),
         ('[paths]\nshare = "/srv/share"\n', Path("/srv/share")),
     ],
 )
 def test_paths_expand_the_home_directory(
     tmp_path: Path, text: str, expected: Path
 ) -> None:
-    assert load_settings(_write(tmp_path, text)).paths.share == expected
+    # An absolute expected path replaces the home directory it is joined to.
+    assert load_settings(_write(tmp_path, text)).paths.share == Path.home() / expected
 
 
 @pytest.mark.parametrize(

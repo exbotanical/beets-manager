@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -13,7 +14,10 @@ from beets_manager.checks.measurements import (
 )
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.runtime.fs import Digest, FileStamp
-from tests.fakes import StaticFacts, check_settings
+from tests.fakes import StaticFacts
+
+if TYPE_CHECKING:
+    from beets_manager.config.model import Settings
 
 GENUINE = (-45.8, -46.1, -46.4, -46.7, -46.9, -47.2, -47.3)
 TRANSCODED = (-46.2, -46.4, -46.8, -49.7, -102.1, -103.9, -104.7)
@@ -125,19 +129,19 @@ FIXTURES: list[tuple[str, list[Measurement], list[str]]] = [
 
 @pytest.mark.parametrize(("name", "measurements", "expected"), FIXTURES)
 def test_findings(
-    name: str, measurements: list[Measurement], expected: list[str]
+    settings: Settings, name: str, measurements: list[Measurement], expected: list[str]
 ) -> None:
     path = Path("/downloads/album") / name
     subject = FileSubject(path, Digest(bytes(32)), FileStamp(1, 0, 0, 0))
-    suite = CheckSuite.from_settings(check_settings())
+    suite = CheckSuite.from_settings(settings.check)
     findings = suite.evaluate(subject, StaticFacts(measurements), set())
     assert [finding.render() for finding in findings] == [
         f"{path}: {line}" for line in expected
     ]
 
 
-def test_select_and_partition() -> None:
-    suite = CheckSuite.from_settings(check_settings()).select({"decode", "malware"})
+def test_select_and_partition(settings: Settings) -> None:
+    suite = CheckSuite.from_settings(settings.check).select({"decode", "malware"})
     now, later = suite.partition(lambda model: model is MalwareMeasurement)
     assert (suite.names, now.names, later.names) == (
         ("decode", "malware"),

@@ -14,7 +14,6 @@ from beets_manager.checks.spectrum import CHUNK_BYTES
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_engine
-from beets_manager.config.loader import load_settings
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.runtime.fs import PathPatterns
 from beets_manager.runtime.priority import worker_count
@@ -26,6 +25,7 @@ from beets_manager.runtime.processes import (
 )
 from beets_manager.runtime.signals import ShutdownController
 from beets_manager.tools import Tool
+from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 
 # The checks whose tools every development machine has; flac and ClamAV are optional.
 BENCHED_CHECKS = frozenset({"content", "decode", "transcode"})
-WORKERS = worker_count(load_settings(None).resources)
 FILES_PER_WORKER = 2
 TRACK_SECONDS = 180
 BASE_FREQUENCY_HZ = 220
@@ -53,16 +52,18 @@ class Case:
     reset: Callable[[], None] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Tracks:
+    paths: list[Path]
+    # The worker count of the parallel cases; paths has FILES_PER_WORKER per worker.
+    workers: int
+
+
 type CaseFactory = Callable[[Path, Sequence[Path], int], AbstractContextManager[Case]]
 
 
 def _settings(state: Path, workers: int) -> Settings:
-    settings = load_settings(None)
-    resources = settings.resources.model_copy(update={"workers": workers})
-    paths = settings.paths.model_copy(
-        update={"legacy_check_cache": state / "check.tsv"}
-    )
-    return settings.model_copy(update={"resources": resources, "paths": paths})
+    return isolated_settings(state, f"resources.workers = {workers}")
 
 
 def _suite(settings: Settings) -> CheckSuite:
@@ -70,14 +71,16 @@ def _suite(settings: Settings) -> CheckSuite:
 
 
 @pytest.fixture(scope="session")
-def tracks(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
-    kinds = analyzer_types(_suite(load_settings(None)).measurements())
+def tracks(tmp_path_factory: pytest.TempPathFactory) -> Tracks:
+    settings = isolated_settings(tmp_path_factory.mktemp("settings"))
+    kinds = analyzer_types(_suite(settings).measurements())
     if missing := sorted(t for t in required_tools(kinds) if shutil.which(t) is None):
         pytest.skip(f"not installed: {', '.join(missing)}")
     ffmpeg = ToolSet[Tool].resolve([Tool.FFMPEG]).path(Tool.FFMPEG)
     runner = SubprocessRunner(ChildRegistry())
     folder = tmp_path_factory.mktemp("tracks")
-    paths = [folder / f"{index:03}.flac" for index in range(FILES_PER_WORKER * WORKERS)]
+    workers = worker_count(settings.resources)
+    paths = [folder / f"{index:03}.flac" for index in range(FILES_PER_WORKER * workers)]
     for index, path in enumerate(paths):
         # A distinct tone per file, so that no two files share a content digest.
         tone = f"sine=frequency={BASE_FREQUENCY_HZ + index}:duration={TRACK_SECONDS}"
@@ -85,7 +88,7 @@ def tracks(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
         result = capture(runner, [*argv, "-ac", "2", str(path)])
         if result.returncode != 0:
             raise RuntimeError(result.stderr)
-    return paths
+    return Tracks(paths, workers)
 
 
 @contextmanager
@@ -129,17 +132,19 @@ def _decode_case(_state: Path, paths: Sequence[Path], workers: int) -> Generator
 CASES: dict[str, CaseFactory] = {"engine": _engine_case, "ffmpeg decode": _decode_case}
 
 
-@pytest.mark.parametrize("workers", [1, WORKERS], ids=["workers=1", "workers=W"])
+@pytest.mark.parametrize("parallel", [False, True], ids=["workers=1", "workers=W"])
 @pytest.mark.parametrize("pipeline", list(CASES))
 def test_check_throughput(
     benchmark: BenchmarkFixture,
-    tracks: list[Path],
+    tracks: Tracks,
     tmp_path: Path,
     pipeline: str,
-    workers: int,
+    *,
+    parallel: bool,
 ) -> None:
+    workers = tracks.workers if parallel else 1
     durations: list[float] = []
-    with CASES[pipeline](tmp_path, tracks, workers) as case:
+    with CASES[pipeline](tmp_path, tracks.paths, workers) as case:
 
         def timed() -> None:
             started = time.perf_counter()
@@ -152,8 +157,8 @@ def test_check_throughput(
     fastest = min(durations[-ROUNDS:])
     benchmark.extra_info.update(
         workers=workers,
-        files=len(tracks),
-        min_seconds_per_file=fastest / len(tracks),
+        files=len(tracks.paths),
+        min_seconds_per_file=fastest / len(tracks.paths),
     )
 
 

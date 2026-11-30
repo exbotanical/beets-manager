@@ -6,7 +6,6 @@ import pytest
 from beets import __version__ as beets_version
 
 from beets_manager.checks.analyzers import old_signatures_notice
-from beets_manager.config.loader import load_settings
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.doctor.probes import (
     BeetsCompatibilityProbe,
@@ -28,6 +27,7 @@ from beets_manager.runtime.processes import ToolSet
 from beets_manager.sharing.rules import ArtistRule
 from beets_manager.tools import Tool
 from tests.fakes import TOOL_PATHS, RecordedRunner, Recording
+from tests.settings import isolated_settings
 from tests.sharing.scenario import Scenario
 
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ def _services(
     state = tmp_path / "state"
     scenario = Scenario(tmp_path)
     return DoctorServices(
-        settings=load_settings(None),
+        settings=isolated_settings(tmp_path),
         dirs=BeetsManagerDirs(state, state, state, state, state),
         runner=RecordedRunner(recordings if recordings is not None else VERSIONS),
         tools=ToolSet({tool: TOOL_PATHS[tool] for tool in tools}),

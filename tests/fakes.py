@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from beets import __version__ as beets_version
 
 from beets_manager.checks.analyzers import AnalyzerContext
-from beets_manager.config.loader import load_settings
 from beets_manager.errors import NoAnswerError, RuleError
 from beets_manager.library.records import AlbumRecord, ItemRecord
 from beets_manager.library.selectors import (
@@ -88,11 +87,8 @@ def version_recordings(
     ]
 
 
-def check_settings() -> CheckSettings:
-    return load_settings(None).check
-
-
 def analyzer_context(
+    check: CheckSettings,
     runner: RecordedRunner,
     notices: list[str] | None = None,
     clock: Callable[[], float] | None = None,
@@ -100,8 +96,8 @@ def analyzer_context(
 ) -> AnalyzerContext:
     sink = notices if notices is not None else []
     if clock is None:
-        return AnalyzerContext(runner, ToolSet(tools), check_settings(), sink.append)
-    return AnalyzerContext(runner, ToolSet(tools), check_settings(), sink.append, clock)
+        return AnalyzerContext(runner, ToolSet(tools), check, sink.append)
+    return AnalyzerContext(runner, ToolSet(tools), check, sink.append, clock)
 
 
 @dataclass(frozen=True, slots=True)

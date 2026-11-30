@@ -17,9 +17,9 @@ from tests.fakes import (
     RecordedRunner,
     Recording,
     analyzer_context,
-    check_settings,
     version_recordings,
 )
+from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from contextlib import ExitStack
@@ -68,11 +68,12 @@ def _engine(
     ffmpeg: str = "ffmpeg version 8.0",
 ) -> CheckEngine:
     runner = RecordedRunner([*version_recordings(ffmpeg=ffmpeg), *recordings])
-    suite = CheckSuite.from_settings(check_settings())
+    check = isolated_settings(tmp_path).check
+    suite = CheckSuite.from_settings(check)
     kinds = analyzer_types(suite.measurements())
     return CheckEngine(
         suite=suite,
-        registry=AnalyzerRegistry(kinds, analyzer_context(runner)),
+        registry=AnalyzerRegistry(kinds, analyzer_context(check, runner)),
         cache=resources.enter_context(
             MeasurementCache.open(tmp_path / "cache/checks.sqlite3")
         ),

@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.config.loader import load_settings
 from beets_manager.runtime.logs import REDACTED, LoggingSession, RedactingFilter
+from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,7 +17,7 @@ type Emit = Callable[[logging.Logger], None]
 
 def _log_and_read(tmp_path: Path, emit: Emit) -> str:
     log_file = tmp_path / "log/beets-manager.log"
-    settings = load_settings(None).logging
+    settings = isolated_settings(tmp_path).logging
     with LoggingSession(settings, log_file, RedactingFilter([SENTINEL])):
         emit(logging.getLogger("beets.test"))
     return log_file.read_text()

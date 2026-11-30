@@ -1,5 +1,6 @@
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -34,6 +35,9 @@ from tests.fakes import (
     analyzer_context,
     version_recordings,
 )
+
+if TYPE_CHECKING:
+    from beets_manager.config.model import Settings
 
 DAMAGED = "[aist#0:0/mp3 @ 0x5555] Error submitting packet to decoder: Invalid data"
 NOW = time.mktime(time.strptime("Sat Nov 29 12:00:00 2025", CLAMAV_DATE_FORMAT))
@@ -94,17 +98,17 @@ def test_is_lossless(*, codec: str | None, expected: bool) -> None:
     assert is_lossless(codec, ("flac", "alac", "pcm_*")) is expected
 
 
-def test_content_analyzer_reads_the_description() -> None:
+def test_content_analyzer_reads_the_description(settings: Settings) -> None:
     runner = _runner((("*/file", "/a/01.mp3"), Recording(stdout=b"ASCII text\n")))
-    measured = ContentAnalyzer(analyzer_context(runner)).measure(
+    measured = ContentAnalyzer(analyzer_context(settings.check, runner)).measure(
         _subject("/a/01.mp3"), StaticFacts(())
     )
     assert measured == ContentMeasurement(description="ASCII text")
 
 
-def test_content_analyzer_raises_when_file_fails() -> None:
+def test_content_analyzer_raises_when_file_fails(settings: Settings) -> None:
     runner = _runner((("*/file", "/a/01.mp3"), Recording(returncode=1)))
-    analyzer = ContentAnalyzer(analyzer_context(runner))
+    analyzer = ContentAnalyzer(analyzer_context(settings.check, runner))
     with pytest.raises(ToolError):
         _ = analyzer.measure(_subject("/a/01.mp3"), StaticFacts(()))
 
@@ -134,9 +138,11 @@ def test_content_analyzer_raises_when_file_fails() -> None:
         ),
     ],
 )
-def test_stream_analyzer(recording: Recording, expected: StreamMeasurement) -> None:
+def test_stream_analyzer(
+    settings: Settings, recording: Recording, expected: StreamMeasurement
+) -> None:
     runner = _runner((("*/ffprobe", "/a/01.flac"), recording))
-    measured = StreamAnalyzer(analyzer_context(runner)).measure(
+    measured = StreamAnalyzer(analyzer_context(settings.check, runner)).measure(
         _subject("/a/01.flac"), StaticFacts(())
     )
     assert measured == expected
@@ -161,13 +167,14 @@ LOSSY = StreamMeasurement(codec="mp3", sample_rate=44100, audio_streams=1)
     ],
 )
 def test_audio_analyzer(
+    settings: Settings,
     stream: StreamMeasurement,
     recording: tuple[str, Recording],
     expected: tuple[bool, int, int | None],
 ) -> None:
     output, answer = recording
     runner = _runner((("*/ffmpeg", "/a/01.flac", output), answer))
-    measured = AudioAnalyzer(analyzer_context(runner)).measure(
+    measured = AudioAnalyzer(analyzer_context(settings.check, runner)).measure(
         _subject("/a/01.flac"), StaticFacts((stream,))
     )
     bands = measured.band_levels_dbfs
@@ -176,17 +183,19 @@ def test_audio_analyzer(
 
 
 @pytest.mark.parametrize(("returncode", "expected"), [(0, True), (1, False)])
-def test_flac_analyzer(*, returncode: int, expected: bool) -> None:
+def test_flac_analyzer(settings: Settings, *, returncode: int, expected: bool) -> None:
     runner = _runner((("*/flac", "-t", "/a/01.flac"), Recording(returncode=returncode)))
-    measured = FlacAnalyzer(analyzer_context(runner)).measure(
+    measured = FlacAnalyzer(analyzer_context(settings.check, runner)).measure(
         _subject("/a/01.flac"), StaticFacts(())
     )
     assert measured == FlacMeasurement(passed=expected)
 
 
-def test_versions_follow_tool_versions_except_malware() -> None:
+def test_versions_follow_tool_versions_except_malware(settings: Settings) -> None:
     def versions(ffmpeg: str) -> tuple[str, str, str]:
-        context = analyzer_context(RecordedRunner(version_recordings(ffmpeg=ffmpeg)))
+        context = analyzer_context(
+            settings.check, RecordedRunner(version_recordings(ffmpeg=ffmpeg))
+        )
         return (
             AudioAnalyzer(context).version(),
             FlacAnalyzer(context).version(),
@@ -201,10 +210,10 @@ def test_versions_follow_tool_versions_except_malware() -> None:
     )
 
 
-def test_version_raises_when_the_tool_fails() -> None:
+def test_version_raises_when_the_tool_fails(settings: Settings) -> None:
     runner = RecordedRunner([(("*/flac", "--version"), Recording(returncode=1))])
     with pytest.raises(ToolError):
-        _ = FlacAnalyzer(analyzer_context(runner)).version()
+        _ = FlacAnalyzer(analyzer_context(settings.check, runner)).version()
 
 
 def _clam(
@@ -235,10 +244,14 @@ def _clam(
         ),
     ],
 )
-def test_scanner_choice(ping: int, scanner: str, notices: list[str]) -> None:
+def test_scanner_choice(
+    settings: Settings, ping: int, scanner: str, notices: list[str]
+) -> None:
     output = f"/a/01.flac: {scanner}-Signature FOUND\n".encode()
     seen: list[str] = []
-    context = analyzer_context(_clam(ping, output), seen, clock=lambda: NOW)
+    context = analyzer_context(
+        settings.check, _clam(ping, output), seen, clock=lambda: NOW
+    )
     analyzer = MalwareAnalyzer(context)
     measured = analyzer.measure_many(
         [_subject("/a/01.flac"), _subject("/a/02.flac", 1)]
@@ -251,7 +264,7 @@ def test_scanner_choice(ping: int, scanner: str, notices: list[str]) -> None:
     )
 
 
-def test_newline_paths_are_passed_as_arguments() -> None:
+def test_newline_paths_are_passed_as_arguments(settings: Settings) -> None:
     path = "/a/odd\nname.flac"
     runner = RecordedRunner(
         [
@@ -265,13 +278,15 @@ def test_newline_paths_are_passed_as_arguments() -> None:
         ]
     )
     tools = {tool: TOOL_PATHS[tool] for tool in (Tool.CLAMSCAN,)}
-    analyzer = MalwareAnalyzer(analyzer_context(runner, tools=tools))
+    analyzer = MalwareAnalyzer(analyzer_context(settings.check, runner, tools=tools))
     measured = analyzer.measure(_subject(path), StaticFacts(()))
     assert measured == MalwareMeasurement(signature="Odd-Signature")
 
 
-def test_scanner_error_raises() -> None:
-    analyzer = MalwareAnalyzer(analyzer_context(_clam(0, b"", status=2)))
+def test_scanner_error_raises(settings: Settings) -> None:
+    analyzer = MalwareAnalyzer(
+        analyzer_context(settings.check, _clam(0, b"", status=2))
+    )
     with pytest.raises(ToolError):
         _ = analyzer.measure_many([_subject("/a/01.flac")])
 
@@ -287,9 +302,13 @@ def test_scanner_error_raises() -> None:
         ),
     ],
 )
-def test_signature_age_notice(date: str, notices: list[str]) -> None:
+def test_signature_age_notice(
+    settings: Settings, date: str, notices: list[str]
+) -> None:
     seen: list[str] = []
-    context = analyzer_context(_clam(0, b"", date=date), seen, clock=lambda: NOW)
+    context = analyzer_context(
+        settings.check, _clam(0, b"", date=date), seen, clock=lambda: NOW
+    )
     _ = MalwareAnalyzer(context).measure_many([_subject("/a/01.flac")])
     assert seen == notices
 

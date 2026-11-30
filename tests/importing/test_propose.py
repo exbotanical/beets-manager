@@ -8,7 +8,6 @@ import pytest
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.checks.checks import Finding
 from beets_manager.checks.engine import CheckReport
-from beets_manager.config.loader import load_settings
 from beets_manager.importing.plan import PlanStore, Replacement
 from beets_manager.importing.propose import ProposeService, resolve_folders
 from beets_manager.library.backend import (
@@ -25,15 +24,16 @@ from beets_manager.runtime.metrics import MetricsRecorder
 from beets_manager.runtime.progress import ProgressState
 from beets_manager.runtime.signals import ShutdownController
 from tests.fakes import FakeLibrary, album_record
+from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from beets_manager.config.model import Settings
     from beets_manager.library.backend import MatchOutcome
     from beets_manager.runtime.fs import ScannedFile
 
 NO_SKIP = PathPatterns(())
-AUDIO = load_settings(None).check.audio_extensions
 TWO_TRACKS = (
     ReleaseTrack(disc=1, number=1, title="One", matched=True),
     ReleaseTrack(disc=1, number=2, title="Two", matched=True),
@@ -130,6 +130,9 @@ class Scenario:
         self.library_dir: Path = root / "lib"
         self.plans: PlanStore = PlanStore(root / "plans")
         self.shutdown: ShutdownController = ShutdownController(lambda _: None)
+        self.audio_extensions: frozenset[str] = isolated_settings(
+            root
+        ).check.audio_extensions
         old = self.library_dir / "Old Artist/replacing"
         earlier = album_record(1, "A", "Earlier", self.library_dir / "A/Earlier")
         self.library: FakeLibrary = FakeLibrary.of(
@@ -168,7 +171,7 @@ class Scenario:
             plans=self.plans,
             progress=ProgressState(),
             shutdown=self.shutdown,
-            audio_extensions=AUDIO,
+            audio_extensions=self.audio_extensions,
         )
         files = checker.scan(folders, NO_SKIP)
         check = checker.check(files)
@@ -325,28 +328,31 @@ def test_a_signal_stops_before_the_next_folder(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("names", [["b", "a"], []])
-def test_resolve_folders_reads_the_downloads(tmp_path: Path, names: list[str]) -> None:
+def test_resolve_folders_reads_the_downloads(
+    settings: Settings, tmp_path: Path, names: list[str]
+) -> None:
     downloads = tmp_path / "downloads"
     for name in [*names, "incomplete"]:
         (downloads / name).mkdir(parents=True)
     _ = (downloads / "loose.flac").write_text("x")
-    settings = load_settings(None).paths.model_copy(
+    paths = settings.paths.model_copy(
         update={"downloads": downloads, "ignore": (str(downloads / "incomplete"),)}
     )
-    assert resolve_folders([], settings) == [downloads / name for name in sorted(names)]
+    assert resolve_folders([], paths) == [downloads / name for name in sorted(names)]
 
 
 @pytest.mark.parametrize("paths", [[], [Path("absent")]])
-def test_resolve_folders_refuses(tmp_path: Path, paths: list[Path]) -> None:
-    settings = load_settings(None).paths
+def test_resolve_folders_refuses(
+    settings: Settings, tmp_path: Path, paths: list[Path]
+) -> None:
     with pytest.raises(UsageError):
-        _ = resolve_folders([tmp_path / path for path in paths], settings)
+        _ = resolve_folders([tmp_path / path for path in paths], settings.paths)
 
 
 def test_resolve_folders_makes_paths_absolute_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "a").mkdir()
     monkeypatch.chdir(tmp_path)
-    settings = load_settings(None).paths
-    assert resolve_folders([Path("a"), Path("./a/")], settings) == [tmp_path / "a"]
+    paths = [Path("a"), Path("./a/")]
+    assert resolve_folders(paths, settings.paths) == [tmp_path / "a"]

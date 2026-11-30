@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING
 from rich.console import Console
 
 from beets_manager.cli.context import AppContext, write_notice
-from beets_manager.config.loader import load_settings
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.runtime.processes import ChildRegistry
 from beets_manager.runtime.signals import ShutdownController
 from beets_manager.tools import Tool
 from tests.fakes import RecordedRunner, ScriptedPrompter, version_recordings
+from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -40,17 +40,9 @@ class Harness:
         self.output: StringIO = StringIO()
         self.notices: StringIO = StringIO()
         state = tmp_path / "state"
-        config_file = tmp_path / "config.toml"
-        lines = [
-            f'paths.legacy_check_cache = "{tmp_path / "check.tsv"}"',
-            f'paths.share = "{tmp_path / "share"}"',
-            f'paths.replaced = "{tmp_path / "replaced"}"',
-            f'paths.replaced_log = "{tmp_path / "replaced.log"}"',
-            "resources.workers = 2",
-            *config,
-        ]
-        _ = config_file.write_text("\n".join(lines))
-        self.settings: Settings = load_settings(config_file)
+        self.settings: Settings = isolated_settings(
+            tmp_path, "resources.workers = 2", *config
+        )
         self.dirs: BeetsManagerDirs = BeetsManagerDirs(
             state, state, state, state, state
         )
