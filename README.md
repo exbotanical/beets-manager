@@ -258,11 +258,12 @@ uv run pytest --benchmark-only --benchmark-compare --benchmark-compare-fail=min:
 
 Before each commit, the hooks of `.pre-commit-config.yaml` end each text file with
 one newline, remove trailing whitespace, and run `uv lock`, `ruff check --fix`,
-`ruff format`, `tombi lint` on TOML files, `yamllint` on YAML files, and
-`lint-imports`; a hook that changes a file stops the commit so that the change can
-be staged. The commit-msg hook rejects a message that breaks the Conventional
-Commits rules of `@commitlint/config-conventional`, which `[tool.commitizen]` in
-`pyproject.toml` encodes.
+`ruff format`, `tombi format` and `tombi lint` on TOML files, `yamllint` on YAML
+files, `mdformat` on Markdown files, and `lint-imports`; a hook that changes a file
+stops the commit so that the change can be staged. The commit-msg hook rejects a
+message that breaks the Conventional Commits rules of
+`@commitlint/config-conventional`, which `[tool.commitizen]` in `pyproject.toml`
+encodes.
 
 On each push to `master` and on each pull request against `master`, GitHub Actions
 runs `scripts/check.bash` in one job. A second job installs ffmpeg, flac, file, and
