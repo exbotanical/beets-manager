@@ -353,7 +353,7 @@ def test_signature_age_notice(
     assert seen == notices
 
 
-def test_measure_many_reads_the_signature_date_from_the_inspected_version(
+def test_the_signature_notice_reads_the_inspected_version_once(
     settings: Settings,
 ) -> None:
     seen: list[str] = []
@@ -369,7 +369,7 @@ def test_measure_many_reads_the_signature_date_from_the_inspected_version(
     analyzer = MalwareAnalyzer(replace(context, runner=scans))
     for index in range(2):
         _ = analyzer.measure_many([_subject("/a/01.flac", index)])
-    assert seen == [old_signatures_notice(12)] * 2
+    assert seen == [old_signatures_notice(12)]
 
 
 @pytest.mark.parametrize(

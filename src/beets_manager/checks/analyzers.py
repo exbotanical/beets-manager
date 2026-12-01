@@ -302,6 +302,11 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.CLAMSCAN})
     optional_tools: ClassVar[frozenset[Tool]] = frozenset({Tool.CLAMDSCAN})
 
+    def __init__(self, context: AnalyzerContext) -> None:
+        super().__init__(context)
+        # Each command builds one analyzer, which judges the signatures once.
+        self._signatures_judged: bool = False
+
     @override
     def version(self) -> str:
         return self.name
@@ -354,6 +359,9 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
         return (self._tool(Tool.CLAMSCAN),)
 
     def _warn_old_signatures(self) -> None:
+        if self._signatures_judged:
+            return
+        self._signatures_judged = True
         version_line = self._context.version_line(Tool.CLAMSCAN)
         age_days = signature_age_days(version_line, self._context.clock())
         if (
