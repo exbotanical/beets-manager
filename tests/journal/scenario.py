@@ -114,6 +114,7 @@ class FakeWriter:
                 title=title,
                 disc=1,
                 track=number,
+                format="FLAC",
             )
         return album_id, item_ids
 

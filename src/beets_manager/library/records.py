@@ -10,6 +10,8 @@ class ItemRecord(FrozenModel):
     title: str
     disc: int
     track: int
+    # beets' name of the file format, such as FLAC or AAC; empty when unknown.
+    format: str
 
 
 class AlbumRecord(FrozenModel):

@@ -38,6 +38,8 @@ class AlbumSpec:
     mb_albumid: str = ""
     year: int = 2000
     genres: Sequence[str] = ()
+    # beets reads the format from the file; these items have no file.
+    format: str = "FLAC"
     flexible: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
@@ -107,6 +109,7 @@ class BeetsEnv:
                 mb_albumid=spec.mb_albumid,
                 year=spec.year,
                 genres=list(spec.genres),
+                format=spec.format,
             )
             for number, title in enumerate(spec.titles, start=1)
         ]

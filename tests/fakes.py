@@ -126,6 +126,7 @@ class FakeLibrary:
                 title="One",
                 disc=1,
                 track=1,
+                format="FLAC",
             )
             for album in albums
             if album.path is not None

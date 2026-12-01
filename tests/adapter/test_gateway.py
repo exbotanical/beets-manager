@@ -92,7 +92,10 @@ def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
     assert album is not None
     assert (
         album.model_dump(exclude={"id"}),
-        [(item.track, item.title, item.path) for item in library.album_items(album_id)],
+        [
+            (item.track, item.title, item.path, item.format)
+            for item in library.album_items(album_id)
+        ],
     ) == (
         {
             "albumartist": "Steve Reich",
@@ -108,8 +111,8 @@ def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
             "missing_note": "",
         },
         [
-            (1, "Part I", folder / "01 Part I.flac"),
-            (2, "Part II", folder / "02 Part II.flac"),
+            (1, "Part I", folder / "01 Part I.flac", "FLAC"),
+            (2, "Part II", folder / "02 Part II.flac", "FLAC"),
         ],
     )
 

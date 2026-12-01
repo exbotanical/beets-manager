@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from beets_manager.files import file_extension
 from beets_manager.importing.sheet import (
     SheetErrors,
     new_values,
@@ -139,7 +138,7 @@ class Questions:
         if album is None:
             return f"the library album in {folder}"
         items = self.library.album_items(album.id)
-        formats = sorted({file_extension(item.path).upper() for item in items} - {""})
+        formats = sorted({item.format for item in items} - {""})
         details = [str(album.year)] if album.year else []
         if formats:
             details.append("/".join(formats))

@@ -134,7 +134,8 @@ because beets reads no MusicBrainz genres without it.
 questions of an album with missing tracks include `import it incomplete? [y/N]`.
 When a plan replaces a library album outside the archive, the questions of that album
 include `replace it? [y/N]`, after a warning that names the library album by album
-artist, album, year, file formats, and folder. An answer of `y` or `yes` imports
+artist, album, year, the file formats that beets records for its tracks (such as
+`AAC`, `ALAC`, `FLAC`, and `MP3`), and folder. An answer of `y` or `yes` imports
 the album, removes the library album's rows without deleting its files, moves its
 folder to `paths.replaced`, appends the move to `paths.replaced_log`, and moves the
 imported album to the path it has without the old album beside it; the old folder

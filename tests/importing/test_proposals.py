@@ -156,7 +156,13 @@ def test_artist_genres_are_most_common_first() -> None:
 
 def _item(item_id: int, path: Path) -> ItemRecord:
     return ItemRecord(
-        id=item_id, album_id=7, path=path, title="t", disc=1, track=item_id
+        id=item_id,
+        album_id=7,
+        path=path,
+        title="t",
+        disc=1,
+        track=item_id,
+        format="MP3",
     )
 
 

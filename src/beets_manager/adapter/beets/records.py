@@ -54,6 +54,7 @@ def item_record(item: Item) -> ItemRecord:
             "title": item.title,
             "disc": item.disc,
             "track": item.track,
+            "format": item.format,
         }
     )
 

@@ -285,8 +285,18 @@ def _mixed(folder: Path) -> FakeLibrary:
         folder.parent, [album_record(7, "Old Artist", "replacing", folder)]
     )
     item = library.items[7]
-    library.items[8] = item.model_copy(update={"id": 8, "path": folder / "02.mp3"})
-    library.items[9] = item.model_copy(update={"id": 9, "path": folder / "cover"})
+    library.items[8] = item.model_copy(
+        update={"id": 8, "path": folder / "02.mp3", "format": "MP3"}
+    )
+    library.items[9] = item.model_copy(
+        update={"id": 9, "path": folder / "03.m4a", "format": "AAC"}
+    )
+    library.items[10] = item.model_copy(
+        update={"id": 10, "path": folder / "04.m4a", "format": "ALAC"}
+    )
+    library.items[11] = item.model_copy(
+        update={"id": 11, "path": folder / "cover", "format": ""}
+    )
     return library
 
 
@@ -296,12 +306,12 @@ def _mixed(folder: Path) -> FakeLibrary:
         (LIBRARY, "Old Artist - replacing (2000, FLAC) in /music/Old Artist/replacing"),
         (
             _mixed(OLD_FOLDER),
-            "Old Artist - replacing (2000, FLAC/MP3) in /music/Old Artist/replacing",
+            f"Old Artist - replacing (2000, AAC/ALAC/FLAC/MP3) in {OLD_FOLDER}",
         ),
         (_undated(OLD_FOLDER), "Old Artist - replacing in /music/Old Artist/replacing"),
         (_gone(OLD_FOLDER), "the library album in /music/Old Artist/replacing"),
     ],
-    ids=["one-format", "two-formats", "no-year-or-files", "gone"],
+    ids=["one-format", "beets-formats", "no-year-or-files", "gone"],
 )
 def test_the_replacement_question_names_the_library_album(
     library: FakeLibrary, notice: str

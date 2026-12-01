@@ -151,7 +151,13 @@ class Scenario:
             ],
         )
         self.library.items[7] = ItemRecord(
-            id=7, album_id=7, path=old / "01.mp3", title="t", disc=1, track=1
+            id=7,
+            album_id=7,
+            path=old / "01.mp3",
+            title="t",
+            disc=1,
+            track=1,
+            format="MP3",
         )
 
     def folder(self, name: str, *extra: str) -> Path:
