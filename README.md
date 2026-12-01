@@ -58,6 +58,7 @@ them. An invalid file stops every command with exit code 2.
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `[paths]`     | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced`, `replaced_log`, `archive_subfolder`, `legacy_check_cache`                            |
 | `[beets]`     | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                     |
+| `[lookup]`    | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`)                                                                                                                                                          |
 | `[check]`     | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days` |
 | `[import]`    | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                 |
 | `[resources]` | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                           |
@@ -129,6 +130,13 @@ an earlier source proposed, in any letter case, is proposed once, and a genre
 that library albums have in another letter case takes the spelling of the most
 albums. Every command sets the beets option `musicbrainz.genres` to `yes`,
 because beets reads no MusicBrainz genres without it.
+
+`import` sets the beets option `musicbrainz.search_limit` to
+`lookup.musicbrainz_search_limit`, and `discogs.search_limit` to
+`lookup.discogs_search_limit` when that is set. Each option sets how many candidates
+beets fetches from its source for a folder: one search, then one lookup per
+candidate. beets sends at most one MusicBrainz request per second and retries a
+failed request up to 6 times.
 
 `import --apply` asks every question of every album before the first import. The
 questions of an album with missing tracks include `import it incomplete? [y/N]`.

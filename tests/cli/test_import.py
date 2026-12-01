@@ -1,6 +1,7 @@
 import re
 from typing import TYPE_CHECKING
 
+from beets import config
 from music_manager_runtime.testing import Recording
 
 from beets_manager.cli.codes import ExitCode
@@ -102,6 +103,26 @@ def test_propose_prints_the_plan_and_saves_it(
         ],
         "rel-drumming",
     )
+
+
+def test_propose_sets_the_search_limit_of_each_source(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
+    folder = tmp_path / "downloads/drumming"
+    recordings = _album(folder)
+    harness = Harness(
+        tmp_path,
+        f'beets.config_dir = "{beets_env.root}"',
+        "lookup.musicbrainz_search_limit = 4",
+        "lookup.discogs_search_limit = 6",
+    )
+    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    assert (
+        code,
+        config["musicbrainz"]["search_limit"].get(int),
+        config["discogs"]["search_limit"].get(int),
+    ) == (ExitCode.OK, 4, 6)
 
 
 def test_failed_folders_are_listed_with_their_reasons_and_exit_1(

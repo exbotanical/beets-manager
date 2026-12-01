@@ -11,6 +11,9 @@ legacy_check_cache = "~/.cache/soulseek/check.tsv"
 [beets]
 disabled_plugins = ["chroma", "proposal", "candidates"]
 
+[lookup]
+musicbrainz_search_limit = 3
+
 [check]
 audio_extensions = [
   "aac", "aif", "aiff", "alac", "ape", "flac", "m4a", "m4p",

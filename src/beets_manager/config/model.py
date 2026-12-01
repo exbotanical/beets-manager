@@ -57,6 +57,12 @@ class BeetsSettings(FrozenModel):
     disabled_plugins: tuple[str, ...]
 
 
+class LookupSettings(FrozenModel):
+    musicbrainz_search_limit: Annotated[int, Field(ge=1)]
+    # None keeps the discogs.search_limit of the beets configuration.
+    discogs_search_limit: Annotated[int, Field(ge=1)] | None = None
+
+
 class CheckSettings(FrozenModel):
     audio_extensions: Extensions
     image_extensions: Extensions
@@ -79,6 +85,7 @@ class ImportSettings(FrozenModel):
 class Settings(FrozenModel):
     paths: PathSettings
     beets: BeetsSettings
+    lookup: LookupSettings
     check: CheckSettings
     import_: Annotated[ImportSettings, Field(alias="import")]
     resources: ResourceSettings

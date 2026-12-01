@@ -8,6 +8,7 @@ from music_manager_runtime.errors import UsageError
 from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
+from beets_manager.adapter.beets.runtime import lookup_overlay
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
@@ -138,7 +139,8 @@ def _propose(
     engine, files = scan_folders(ctx, folders)
     ctx.notify(render.propose_start(folders, files))
     with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
-        library, matcher = scratch_library(ctx, Path(scratch_dir))
+        overlay = lookup_overlay(ctx.settings.lookup)
+        library, matcher = scratch_library(ctx, Path(scratch_dir), overlay)
         service = ProposeService(
             library=library,
             matcher=matcher,

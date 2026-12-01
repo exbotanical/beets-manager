@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from music_manager_runtime.logs import RedactingFilter
 
     from beets_manager.adapter.beets.compatibility import BeetsGuard
-    from beets_manager.config.model import BeetsSettings
+    from beets_manager.config.model import BeetsSettings, LookupSettings
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +37,16 @@ NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
 SOURCE_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType(
     {"musicbrainz.genres": True}
 )
+
+
+def lookup_overlay(settings: LookupSettings) -> dict[str, OverlayValue]:
+    """Return the options that set how many candidates each source fetches."""
+    overlay: dict[str, OverlayValue] = {
+        "musicbrainz.search_limit": settings.musicbrainz_search_limit
+    }
+    if settings.discogs_search_limit is not None:
+        overlay["discogs.search_limit"] = settings.discogs_search_limit
+    return overlay
 
 
 class BeetsRuntime:

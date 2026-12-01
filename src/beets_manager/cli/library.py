@@ -34,10 +34,12 @@ def live_library(context: AppContext) -> LibraryBackend:
 
 
 def scratch_library(
-    context: AppContext, scratch_dir: Path
+    context: AppContext,
+    scratch_dir: Path,
+    overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
 ) -> tuple[LibraryBackend, Matcher]:
     """Copy the live library into ``scratch_dir`` and open the copy."""
-    runtime = beets_runtime(context)
+    runtime = beets_runtime(context, overlay)
     live = runtime.library_path
     size = live.stat().st_size if live.is_file() else 0
     progress = context.progress()
