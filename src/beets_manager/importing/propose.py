@@ -19,6 +19,7 @@ from beets_manager.importing.plan import (
 from beets_manager.importing.proposals import (
     GenreSource,
     Tally,
+    Unreplaceable,
     artist_genres,
     failure_reason,
     genre_spellings,
@@ -60,6 +61,7 @@ class Matched:
     report: MatchReport
     files: tuple[PlannedFile, ...]
     replacement: AlbumRecord | None
+    unreplaceable: Unreplaceable | None
     # The source name of the album artist's library albums.
     artist_albums: str
     category: Tally
@@ -202,7 +204,9 @@ class ProposeService:
             return FolderProposal(folder, None, outcome.reason, None)
         matched = self._matched(outcome, run.spellings)
         reason = failure_reason(
-            outcome, forced=release_id is not None, replaced=matched.replacement
+            outcome,
+            forced=release_id is not None,
+            unreplaceable=matched.unreplaceable,
         )
         if reason is None and not matched.files:
             reason = NO_PLANNED_FILE
@@ -219,14 +223,16 @@ class ProposeService:
         artist_albums = f"albums by {artist}"
         # Read before the preview, which removes a replaced album from the copy.
         by_artist = self.library.albums(FieldEquals("albumartist", artist))
-        replacement = replacement_target(
+        target = replacement_target(
             report, self.library.album_items, self.library.directory
         )
+        replacement = None if isinstance(target, Unreplaceable) else target
         files = self.matcher.preview(None if replacement is None else replacement.id)
         return Matched(
             report=report,
             files=files,
             replacement=replacement,
+            unreplaceable=target if isinstance(target, Unreplaceable) else None,
             artist_albums=artist_albums,
             category=most_common(album.category for album in by_artist),
             genres=proposed_genres(

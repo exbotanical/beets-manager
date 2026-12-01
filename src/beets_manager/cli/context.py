@@ -2,6 +2,7 @@ import logging
 import sys
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, Self
 
@@ -61,6 +62,7 @@ class AppContext:
         default_factory=lambda: Console(stderr=True, soft_wrap=True)
     )
     resources: ExitStack = field(default_factory=ExitStack)
+    started: datetime = field(default_factory=lambda: datetime.now(UTC).astimezone())
 
     def __enter__(self) -> Self:
         return self

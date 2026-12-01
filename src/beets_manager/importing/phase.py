@@ -35,14 +35,6 @@ class FolderRules:
 
 
 @dataclass(frozen=True, slots=True)
-class ReplacedPlaces:
-    """Where a replaced album's folder goes, and the log of each such move."""
-
-    directory: Path
-    log: Path
-
-
-@dataclass(frozen=True, slots=True)
 class AlbumServices:
     """What every phase uses, both to import an album and to recover one."""
 
@@ -50,7 +42,8 @@ class AlbumServices:
     plans: PlanStore
     archive_subfolder: str
     folders: FolderRules
-    replaced: ReplacedPlaces
+    # This run's folder in paths.replaced, where each replaced album's folder goes.
+    replaced: Path
     measurements: MeasurementCache
     # Notices go to stderr; results, such as the files moved, to stdout.
     notify: Callable[[str], None]

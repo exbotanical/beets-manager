@@ -106,28 +106,46 @@ def proposed_genres(
     return tuple(proposed.values())[:MAX_GENRES]
 
 
+@dataclass(frozen=True, slots=True)
+class Unreplaceable:
+    """Why the import may not replace the library albums that block it."""
+
+    reason: str
+
+
 def replacement_target(
     report: MatchReport,
     items_of: Callable[[int], Sequence[ItemRecord]],
     library: Path,
-) -> AlbumRecord | None:
-    """Return the one album that blocks the import, if the import may replace it.
+) -> AlbumRecord | Unreplaceable | None:
+    """Return the one album that blocks the import, or why it cannot be replaced.
 
-    It must be outside the archive, with every file in one folder in the library.
+    None means that no album blocks the import. The album that the import replaces
+    has every file in one folder inside the library.
     """
     blocking = {album.id: album for album in (*report.existing, *report.duplicates)}
-    if len(blocking) != 1:
+    if not blocking:
         return None
+    if len(blocking) > 1:
+        paths = ", ".join(str(album.path) for album in blocking.values())
+        count = len(blocking)
+        return Unreplaceable(
+            f"{count} library albums block it, and only one can be replaced: {paths}"
+        )
     (album,) = blocking.values()
     folders = {item.path.parent for item in items_of(album.id)}
-    if album.archive or len(folders) != 1:
-        return None
+    blocked = f"{_blocked_by(report, album)}, which cannot be replaced, because"
+    if len(folders) != 1:
+        in_folders = plural(len(folders), "folder")
+        return Unreplaceable(f"{blocked} its files are in {in_folders}")
     (folder,) = folders
-    return album if folder.is_relative_to(library) and folder != library else None
+    if not folder.is_relative_to(library) or folder == library:
+        return Unreplaceable(f"{blocked} its folder is not a folder inside {library}")
+    return album
 
 
 def failure_reason(
-    report: MatchReport, *, forced: bool, replaced: AlbumRecord | None
+    report: MatchReport, *, forced: bool, unreplaceable: Unreplaceable | None
 ) -> str | None:
     """Return why the import cannot go ahead, or None.
 
@@ -141,11 +159,10 @@ def failure_reason(
         )
     if report.unmatched_files:
         return f"{report.unmatched_files} files match no track of the release"
-    replaced_id = None if replaced is None else replaced.id
-    for album in report.existing:
-        if album.id != replaced_id:
-            return f"the release is already in the library at {album.path}"
-    for album in report.duplicates:
-        if album.id != replaced_id:
-            return f"beets would skip it as a duplicate of {album.path}"
-    return None
+    return None if unreplaceable is None else unreplaceable.reason
+
+
+def _blocked_by(report: MatchReport, album: AlbumRecord) -> str:
+    if album in report.existing:
+        return f"the release is already in the library at {album.path}"
+    return f"beets would skip it as a duplicate of {album.path}"

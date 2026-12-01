@@ -3,8 +3,7 @@
 [paths]
 ignore = []
 share = "~/soulseek/share"
-replaced = "~/music_uncategorized/replaced"
-replaced_log = "~/music_uncategorized/replaced.log"
+replaced = "/tmp/beets-manager/replaced"
 archive_subfolder = "music_archive"
 legacy_check_cache = "~/.cache/soulseek/check.tsv"
 

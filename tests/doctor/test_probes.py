@@ -204,7 +204,6 @@ def test_missing_directories(tmp_path: Path) -> None:
         update={
             "share": tmp_path / "share",
             "replaced": tmp_path,
-            "replaced_log": tmp_path / "replaced.log",
         }
     )
     settings = services.settings.model_copy(update={"paths": paths})

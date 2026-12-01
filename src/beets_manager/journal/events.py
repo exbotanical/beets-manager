@@ -46,7 +46,7 @@ class Committed(FrozenModel):
 
 
 type ReplaceStepName = Literal[
-    "old_removed", "old_kept", "old_moving", "old_copied", "old_moved", "logged"
+    "old_removed", "old_kept", "old_moving", "old_copied", "old_moved"
 ]
 
 

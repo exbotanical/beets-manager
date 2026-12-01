@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
 REPLACING = release("rel-replacing", "Old Artist", "replacing", ["One", "Two"])
 APPLY = ApplyOptions(apply=True)
 DRY_RUN = ApplyOptions(apply=True, dry_run=True)
+# The run's folder in paths.replaced is named by the time the command started.
+RUN = re.compile(r"/\d{8}T\d{6}/")
 
 
 @pytest.fixture
@@ -42,7 +45,7 @@ class Outcome:
     archived: bool
     old_kept: bool
     retired: list[str]
-    logged: int
+    moved: list[str]
     plan_kept: bool
     skipped: list[str]
     previewed: list[str]
@@ -52,7 +55,7 @@ UNCHANGED = Outcome(
     archived=False,
     old_kept=True,
     retired=[],
-    logged=0,
+    moved=[],
     plan_kept=True,
     skipped=[],
     previewed=[],
@@ -61,8 +64,8 @@ REPLACED = replace(
     UNCHANGED,
     archived=True,
     old_kept=False,
-    retired=["Old Artist/replacing/01 One.flac"],
-    logged=1,
+    retired=["RUN/Old Artist/replacing/01 One.flac"],
+    moved=["replaced: {old} moved to {replaced}/RUN/Old Artist/replacing"],
     plan_kept=False,
 )
 # "y" replaces the album, then confirms the category noise that the file sets.
@@ -81,7 +84,7 @@ CASES: list[tuple[ApplyOptions, list[str], Outcome]] = [
             UNCHANGED,
             previewed=[
                 "  remove album 1 from the library, keeping its files",
-                "  move {old} -> {replaced}/Old Artist/replacing",
+                "  move {old} -> {replaced}/RUN/Old Artist/replacing",
             ],
         ),
     ),
@@ -99,15 +102,21 @@ def test_a_replacement_happens_only_when_confirmed(
     folder = world.folder("replacing", REPLACING)
     assert world.propose([folder]) == ExitCode.OK
     code = world.apply([folder], answers, [_noise(folder)], options)
-    log = world.root / "replaced.log"
     replaced = world.root / "replaced"
     (row,) = world.rows()
     reason = f"  {folder}: "
     outcome = Outcome(
         archived=row[1],
         old_kept=old.exists(),
-        retired=world.files("replaced") if replaced.exists() else [],
-        logged=len(log.read_text().splitlines()) if log.exists() else 0,
+        retired=[
+            _run_named(f"/{path}").removeprefix("/")
+            for path in (world.files("replaced") if replaced.exists() else [])
+        ],
+        moved=[
+            _run_named(line.removeprefix("beets-manager:").strip())
+            for line in world.harness.notice_lines()
+            if "replaced: " in line
+        ],
         plan_kept=world.has_plan(folder),
         skipped=[
             line.removeprefix(reason)
@@ -115,17 +124,22 @@ def test_a_replacement_happens_only_when_confirmed(
             if line.startswith(reason)
         ],
         previewed=[
-            line
+            _run_named(line)
             for line in world.harness.output_lines()
             if line.startswith(("  remove album", "  move"))
         ],
     )
     expected = replace(
         expected,
+        moved=[m.format(old=old, replaced=replaced) for m in expected.moved],
         skipped=[s.format(old=old) for s in expected.skipped],
         previewed=[p.format(old=old, replaced=replaced) for p in expected.previewed],
     )
     assert (code, outcome) == (ExitCode.OK, expected)
+
+
+def _run_named(text: str) -> str:
+    return RUN.sub("/RUN/", text)
 
 
 def test_the_new_album_loses_the_disambiguation(world: World) -> None:

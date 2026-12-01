@@ -10,7 +10,7 @@ from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.analyzers import FileSubject
-from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
+from beets_manager.importing.phase import AlbumServices, FolderRules
 from beets_manager.importing.plan import ImportPlan, PlanStore, Proposed, manifest
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import album_journals
@@ -324,7 +324,7 @@ class Scenario:
             plans=self.plans,
             archive_subfolder="music_archive",
             folders=FolderRules(content_mime_type, IMAGE_TYPES, AUDIO_EXTENSIONS),
-            replaced=ReplacedPlaces(self.root / "replaced", self.root / "replaced.log"),
+            replaced=self.root / "replaced",
             measurements=self.cache,
             notify=notices.append,
             emit=self.emitted.append,

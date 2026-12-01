@@ -194,7 +194,6 @@ class DirectoriesProbe:
             "paths.downloads": paths.downloads,
             "paths.share": paths.share,
             "paths.replaced": paths.replaced,
-            "the folder of paths.replaced_log": paths.replaced_log.parent,
             "beets.config_dir": services.settings.beets.config_dir,
         }
         missing = [

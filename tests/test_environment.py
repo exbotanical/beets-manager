@@ -20,8 +20,6 @@ def _default_paths() -> list[Path]:
         dirs.log,
         paths.legacy_check_cache,
         paths.share,
-        paths.replaced,
-        paths.replaced_log,
     ]
 
 

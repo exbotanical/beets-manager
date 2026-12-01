@@ -1,6 +1,5 @@
-import logging
+import errno
 import shutil
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -11,28 +10,24 @@ from beets_manager.importing.phase import AlbumRun, AlbumState
 from beets_manager.journal.events import ReplaceStep
 
 if TYPE_CHECKING:
-    from beets_manager.importing.phase import ReplacedPlaces
     from beets_manager.importing.plan import Replacement
     from beets_manager.journal.events import ReplaceStepName
 
-log = logging.getLogger(__name__)
 
+def replaced_target(old: Path, library: Path, run_directory: Path) -> Path:
+    """Return the free path under ``run_directory`` that ``old`` moves to.
 
-def log_line(old: Path, target: Path, now: datetime) -> str:
-    return f"{now.isoformat(timespec='seconds')}\t{old}\t{target}\n"
-
-
-def replaced_target(old: Path, library: Path, places: ReplacedPlaces) -> Path:
-    """Return the free path in the replaced directory that ``old`` moves to."""
-    return free_path(places.directory / old.relative_to(library), Path.exists)
+    It is ``old``'s path in the library, below the run's directory.
+    """
+    return free_path(run_directory / old.relative_to(library), Path.exists)
 
 
 class ReplacePhase(Phase[AlbumRun, AlbumState]):
     """Retires the album the import replaces, once the new album is committed.
 
     It removes the old album's rows, keeping its files, moves its folder to the
-    replaced directory unless other library items lie in it, logs that move, and
-    moves the new album to the path it gets without the old one beside it.
+    run's replaced directory unless other library items lie in it, and moves the
+    new album to the path it gets without the old one beside it.
     """
 
     name: ClassVar[str] = "replace"
@@ -52,7 +47,7 @@ class ReplacePhase(Phase[AlbumRun, AlbumState]):
         if "old_removed" not in done:
             library.remove_album(replacement.album_id)
             _record(state, "old_removed")
-        if not done & {"old_kept", "logged"}:
+        if not done & {"old_kept", "old_moved"}:
             self._retire_folder(state, replacement)
         _ = library.move_album(state.album_id)
 
@@ -75,8 +70,6 @@ class ReplacePhase(Phase[AlbumRun, AlbumState]):
             target = replaced_target(old, services.library.directory, services.replaced)
             _record(album, "old_moving", target)
         _move_folder(album, old, target)
-        _append_log(services.replaced.log, old, target)
-        _record(album, "logged")
         services.notify(f"  replaced: {old} moved to {target}")
 
 
@@ -84,32 +77,32 @@ def _move_folder(album: AlbumState, old: Path, target: Path) -> None:
     # Within one filesystem a rename moves the folder at once; across two, the copy
     # is journaled before the original goes, so recovery never deletes both.
     done = {step.step for step in album.journal.of_kind(ReplaceStep)}
-    if "old_moved" in done or not old.exists():
+    if not old.exists():
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if old.stat().st_dev == target.parent.stat().st_dev:
-        _ = old.rename(target)
-    else:
-        if "old_copied" not in done:
-            if target.exists():
-                shutil.rmtree(target)
-            _ = shutil.copytree(old, target, symlinks=True)
+    if "old_copied" not in done:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Only an interrupted copy, never the sole copy, is at the target here.
+        if target.exists():
+            shutil.rmtree(target)
+        try:
+            _ = old.rename(target)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            _copy_folder(old, target)
             _record(album, "old_copied", target)
+    if old.exists():
         shutil.rmtree(old)
     _record(album, "old_moved", target)
 
 
-def _append_log(path: Path, old: Path, target: Path) -> None:
-    # A crash after the append and before its record must not log the move twice.
-    entry = f"\t{old}\t{target}\n"
-    if path.is_file() and any(
-        line.endswith(entry) for line in path.read_text().splitlines(keepends=True)
-    ):
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as handle:
-        _ = handle.write(log_line(old, target, datetime.now(UTC).astimezone()))
-    log.info("logged the move of %s to %s in %s", old, target, path)
+def _copy_folder(old: Path, target: Path) -> None:
+    # A copy that fails, as on a full tmpfs, leaves the original and no partial copy.
+    try:
+        _ = shutil.copytree(old, target, symlinks=True)
+    except OSError:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
 
 
 def _record(

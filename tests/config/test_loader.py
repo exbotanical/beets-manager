@@ -20,8 +20,6 @@ def _bash_defaults(settings: Settings) -> dict[str, object]:
     check = settings.check
     return {
         "share": settings.paths.share,
-        "replaced": settings.paths.replaced,
-        "replaced_log": settings.paths.replaced_log,
         "archive_subfolder": settings.paths.archive_subfolder,
         "ignore": settings.paths.ignore,
         "audio_content_pattern": check.audio_content_pattern.pattern,
@@ -41,8 +39,6 @@ def test_defaults() -> None:
     home = Path.home()
     assert _bash_defaults(load_settings(None)) == {
         "share": home / "soulseek/share",
-        "replaced": home / "music_uncategorized/replaced",
-        "replaced_log": home / "music_uncategorized/replaced.log",
         "archive_subfolder": "music_archive",
         "ignore": (),
         "audio_content_pattern": "audio|flac|mpeg|ogg|wave|iso media|asf",

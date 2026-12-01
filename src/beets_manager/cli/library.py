@@ -6,7 +6,7 @@ from music_manager_runtime.lock import Flock
 from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import NO_OVERLAY, BeetsRuntime
 from beets_manager.importing.mime import mime_type_reader
-from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
+from beets_manager.importing.phase import AlbumServices, FolderRules
 from beets_manager.importing.plan import PlanStore
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import LibraryBackend, Matcher
 
 COPYING = "copying the beets library"
+RUN_STAMP = "%Y%m%dT%H%M%S"
 
 
 def beets_runtime(
@@ -65,7 +66,7 @@ def album_services(context: AppContext, library: LibraryBackend) -> AlbumService
         plans=PlanStore(context.dirs.plans),
         archive_subfolder=settings.paths.archive_subfolder,
         folders=folder_rules(context),
-        replaced=replaced_places(context),
+        replaced=replaced_directory(context),
         measurements=context.cache,
         notify=context.warn,
         emit=context.emit,
@@ -73,9 +74,10 @@ def album_services(context: AppContext, library: LibraryBackend) -> AlbumService
     )
 
 
-def replaced_places(context: AppContext) -> ReplacedPlaces:
-    paths = context.settings.paths
-    return ReplacedPlaces(paths.replaced, paths.replaced_log)
+def replaced_directory(context: AppContext) -> Path:
+    """Return the run's folder in ``paths.replaced``, named by its start time."""
+    stamp = context.started.strftime(RUN_STAMP)
+    return context.settings.paths.replaced / stamp
 
 
 def folder_rules(context: AppContext) -> FolderRules:

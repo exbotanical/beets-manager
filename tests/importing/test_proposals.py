@@ -7,6 +7,7 @@ from beets_manager.importing.plan import Proposed
 from beets_manager.importing.proposals import (
     GenreSource,
     Tally,
+    Unreplaceable,
     artist_genres,
     describe_candidate,
     failure_reason,
@@ -167,6 +168,12 @@ def _item(item_id: int, path: Path) -> ItemRecord:
 
 
 ONE_FOLDER = [_item(1, OLD_FOLDER / "01.mp3"), _item(2, OLD_FOLDER / "02.mp3")]
+ARCHIVED = OLD.model_copy(update={"archive": True})
+OTHER = album_record(8, "X", "Y", LIBRARY / "X/Y")
+IS_IN = "the release is already in the library at /lib/Old Artist/replacing"
+DUPLICATE = "beets would skip it as a duplicate of /lib/Old Artist/replacing"
+CANNOT = ", which cannot be replaced, because its"
+BOTH = "/lib/Old Artist/replacing, /lib/X/Y"
 
 
 @pytest.mark.parametrize(
@@ -175,26 +182,54 @@ ONE_FOLDER = [_item(1, OLD_FOLDER / "01.mp3"), _item(2, OLD_FOLDER / "02.mp3")]
         ((OLD,), (), ONE_FOLDER, OLD),
         ((), (OLD,), ONE_FOLDER, OLD),
         ((OLD,), (OLD,), ONE_FOLDER, OLD),
+        ((ARCHIVED,), (), ONE_FOLDER, ARCHIVED),
         ((), (), ONE_FOLDER, None),
-        ((OLD,), (album_record(8, "X", "Y", LIBRARY / "X/Y"),), ONE_FOLDER, None),
-        ((OLD.model_copy(update={"archive": True}),), (), ONE_FOLDER, None),
-        ((OLD,), (), [*ONE_FOLDER, _item(3, LIBRARY / "Elsewhere/03.mp3")], None),
-        ((OLD,), (), [_item(1, Path("/outside/01.mp3"))], None),
-        ((OLD,), (), [_item(1, LIBRARY / "01.mp3")], None),
+        (
+            (OLD,),
+            (OTHER,),
+            ONE_FOLDER,
+            f"2 library albums block it, and only one can be replaced: {BOTH}",
+        ),
+        (
+            (OLD,),
+            (),
+            [*ONE_FOLDER, _item(3, LIBRARY / "Elsewhere/03.mp3")],
+            f"{IS_IN}{CANNOT} files are in 2 folders",
+        ),
+        (
+            (),
+            (OLD,),
+            [],
+            f"{DUPLICATE}{CANNOT} files are in 0 folders",
+        ),
+        (
+            (OLD,),
+            (),
+            [_item(1, Path("/outside/01.mp3"))],
+            f"{IS_IN}{CANNOT} folder is not a folder inside /lib",
+        ),
+        (
+            (),
+            (OLD,),
+            [_item(1, LIBRARY / "01.mp3")],
+            f"{DUPLICATE}{CANNOT} folder is not a folder inside /lib",
+        ),
     ],
 )
 def test_replacement_target(
     existing: tuple[AlbumRecord, ...],
     duplicates: tuple[AlbumRecord, ...],
     items: list[ItemRecord],
-    expected: AlbumRecord | None,
+    expected: AlbumRecord | str | None,
 ) -> None:
     report = replace(REPORT, existing=existing, duplicates=duplicates)
-    assert replacement_target(report, lambda _: items, LIBRARY) == expected
+    target = replacement_target(report, lambda _: items, LIBRARY)
+    found = target.reason if isinstance(target, Unreplaceable) else target
+    assert found == expected
 
 
 @pytest.mark.parametrize(
-    ("report", "forced", "replaced", "expected"),
+    ("report", "forced", "unreplaceable", "expected"),
     [
         (REPORT, False, None, None),
         (
@@ -212,32 +247,22 @@ def test_replacement_target(
         (
             replace(REPORT, unmatched_files=2),
             True,
-            None,
+            Unreplaceable("blocked"),
             "2 files match no track of the release",
         ),
-        (
-            replace(REPORT, existing=(OLD,)),
-            False,
-            None,
-            "the release is already in the library at /lib/Old Artist/replacing",
-        ),
-        (
-            replace(REPORT, duplicates=(OLD,)),
-            False,
-            None,
-            "beets would skip it as a duplicate of /lib/Old Artist/replacing",
-        ),
-        (replace(REPORT, existing=(OLD,), duplicates=(OLD,)), False, OLD, None),
+        (replace(REPORT, existing=(OLD,)), False, Unreplaceable("blocked"), "blocked"),
     ],
 )
 def test_failure_reason(
     report: MatchReport,
     *,
     forced: bool,
-    replaced: AlbumRecord | None,
+    unreplaceable: Unreplaceable | None,
     expected: str | None,
 ) -> None:
-    assert failure_reason(report, forced=forced, replaced=replaced) == expected
+    assert (
+        failure_reason(report, forced=forced, unreplaceable=unreplaceable) == expected
+    )
 
 
 @pytest.mark.parametrize(

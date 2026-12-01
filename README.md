@@ -56,7 +56,7 @@ them. An invalid file stops every command with exit code 2.
 
 | Table         | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`     | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced`, `replaced_log`, `archive_subfolder`, `legacy_check_cache`                                                                                                                                                              |
+| `[paths]`     | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced` (where `import --apply` moves the folder of each album that it replaces), `archive_subfolder`, `legacy_check_cache`                                                                                                     |
 | `[beets]`     | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
 | `[lookup]`    | `musicbrainz` (`false` matches without MusicBrainz, as `import --no-musicbrainz` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_musicbrainz_errors`                                                                                                                                                                   |
 | `[check]`     | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
@@ -170,17 +170,29 @@ not look up, such as one that fails its checks, leaves the count as it is.
 
 `import --apply` asks every question of every album before the first import. The
 questions of an album with missing tracks include `import it incomplete? [y/N]`.
-When a plan replaces a library album outside the archive, the questions of that album
+`import` plans to replace the library album that blocks a folder, because the
+album has the folder's release or beets would skip the folder as its duplicate,
+when exactly one library album blocks the folder, every file of that album is in
+one folder, and that folder is inside the library and is not the library folder.
+When one of these conditions is false, the folder fails with a reason that names
+the condition. When a plan replaces a library album, the questions of that album
 include `replace it? [y/N]`, after a warning that names the library album by album
 artist, album, year, the file formats that beets records for its tracks (such as
 `AAC`, `ALAC`, `FLAC`, and `MP3`), and folder. An answer of `y` or `yes` imports
 the album, removes the library album's rows without deleting its files, moves its
-folder to `paths.replaced`, appends the move to `paths.replaced_log`, and moves the
-imported album to the path it has without the old album beside it; the old folder
-stays in place when other library tracks are in it. Any other answer skips the
-album with the reason `not replacing FOLDER` and keeps its plan. With `--dry-run`,
-the command asks the same question and prints the removal and the move without
-making them.
+folder to `paths.replaced/RUN/PATH`, prints `replaced: FOLDER moved to TARGET`, and
+moves the imported album to the path it has without the old album beside it; the
+old folder stays in place when other library tracks are in it. `RUN` is the date
+and time that the command started, such as `20261201T221500`, and `PATH` is the
+folder's path in the library; a `TARGET` that exists already gets ` (2)`, ` (3)`,
+and so on. The default `paths.replaced` is `/tmp/beets-manager/replaced`, so a
+replaced folder stays until the next reboot clears `/tmp`. When `paths.replaced` is
+on another filesystem than the library, such as a tmpfs `/tmp`, the move copies the
+folder and then deletes it; a copy that fails, such as on a full filesystem,
+deletes the partial copy and keeps the folder, and the next command that settles
+interrupted imports tries the move again. Any other answer skips the album with the
+reason `not replacing FOLDER` and keeps its plan. With `--dry-run`, the command asks
+the same question and prints the removal and the move without making them.
 
 After those questions, `import --apply` writes one TOML file, the sheet, with an
 `[[album]]` table for each album that the answers keep. The sheet is a new file in

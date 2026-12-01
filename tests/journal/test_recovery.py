@@ -1,3 +1,7 @@
+import errno
+import os
+import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -18,7 +22,6 @@ from tests.journal.scenario import (
 if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import ExitStack
-    from pathlib import Path
 
     from beets_manager.library.backend import ImportEvent
     from tests.beets_env import BeetsEnv
@@ -254,8 +257,16 @@ def test_a_journal_without_a_begin_record_is_removed(
     )
 
 
-# Retiring the old album adds old_removed, old_moving, old_moved, and logged.
-REPLACE_STEPS = 4
+# Retiring the old album adds old_removed, old_moving, and old_moved; a move to
+# another filesystem adds old_copied between the last two.
+REPLACE_STEPS = {"same": 3, "other": 4}
+REPLACEMENT_CRASHES = [
+    (filesystem, checkpoint)
+    for filesystem, steps in REPLACE_STEPS.items()
+    for checkpoint in range(1, CHECKPOINTS + steps)
+]
+OLD_IN_PLACE = ["downloads/album/01.flac", "music/Old/B/01.flac"]
+OLD_REPLACED = ["replaced/Old/B/01.flac"]
 
 
 def _old_album(scenario: Scenario) -> Replacement:
@@ -268,23 +279,53 @@ def _old_album(scenario: Scenario) -> Replacement:
     return Replacement(album_id=album_id, folder=folder)
 
 
-def _replaced_state(scenario: Scenario) -> tuple[list[str], list[str], int]:
-    # The albums by release, where each file named 01.flac is, and the log lines.
-    log = scenario.root / "replaced.log"
+def _replaced_state(scenario: Scenario) -> tuple[list[str], list[str]]:
+    # The albums by release, and where each file named 01.flac is.
     return (
         [album.mb_albumid for album in scenario.library.albums()],
         sorted(
             str(p.relative_to(scenario.root)) for p in scenario.root.rglob("01.flac")
         ),
-        len(log.read_text().splitlines()) if log.exists() else 0,
     )
 
 
+def _replaced_elsewhere(monkeypatch: pytest.MonkeyPatch, scenario: Scenario) -> None:
+    # rename(2) fails with EXDEV when its target is on another filesystem.
+    replaced = scenario.root / "replaced"
+    rename = Path.rename
+
+    def across(path: Path, target: str | os.PathLike[str]) -> Path:
+        if Path(target).is_relative_to(replaced):
+            raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", across)
+
+
+class FilesystemFullError(OSError):
+    """ENOSPC, which OSError raises as no subclass of its own."""
+
+
+def _full_filesystem(monkeypatch: pytest.MonkeyPatch) -> None:
+    # As on a full tmpfs: the copy writes part of the folder, then fails.
+    def copytree(source: Path, target: Path, **_options: object) -> Path:
+        target.mkdir(parents=True)
+        _ = (target / "01.flac").write_bytes((source / "01.flac").read_bytes()[:1])
+        raise FilesystemFullError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(shutil, "copytree", copytree)
+
+
 @pytest.mark.parametrize("backend", BACKENDS)
-@pytest.mark.parametrize("checkpoint", range(1, CHECKPOINTS + REPLACE_STEPS))
+@pytest.mark.parametrize(("filesystem", "checkpoint"), REPLACEMENT_CRASHES)
 def test_recovery_of_a_replacement_at_each_checkpoint(
-    checkpoint: int, scenario: Scenario
+    filesystem: str,
+    checkpoint: int,
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    if filesystem == "other":
+        _replaced_elsewhere(monkeypatch, scenario)
     old = _old_album(scenario)
     plan = scenario.plan().model_copy(update={"replacement": old})
     scenario.plans.save(plan)
@@ -293,7 +334,29 @@ def test_recovery_of_a_replacement_at_each_checkpoint(
     _ = scenario.recovery([]).recover_all()
     rolled_back = checkpoint <= COMMIT
     assert _replaced_state(scenario) == (
-        (["rel-old"], ["downloads/album/01.flac", "music/Old/B/01.flac"], 0)
-        if rolled_back
-        else (["rel-1"], ["replaced/Old/B/01.flac"], 1)
+        (["rel-old"], OLD_IN_PLACE) if rolled_back else (["rel-1"], OLD_REPLACED)
+    )
+
+
+def test_a_failed_copy_keeps_the_old_folder_until_recovery_moves_it(
+    tmp_path: Path, resources: ExitStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario.fake(tmp_path, resources)
+    _replaced_elsewhere(monkeypatch, scenario)
+    old = _old_album(scenario)
+    plan = scenario.plan().model_copy(update={"replacement": old})
+    scenario.plans.save(plan)
+    with monkeypatch.context() as full:
+        _full_filesystem(full)
+        with pytest.raises(FilesystemFullError):
+            _ = scenario.transaction([], FaultAt(None)).run(plan, FIELDS, old)
+        failed = (
+            _replaced_state(scenario),
+            (old.folder / "01.flac").read_bytes(),
+            len(scenario.plan_and_journals()[1]),
+        )
+    _ = scenario.recovery([]).recover_all()
+    assert (failed, _replaced_state(scenario)) == (
+        ((["rel-1"], OLD_IN_PLACE), b"old", 1),
+        (["rel-1"], OLD_REPLACED),
     )

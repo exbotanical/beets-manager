@@ -15,7 +15,6 @@ def write_config(directory: Path, *lines: str) -> Path:
         f'paths.legacy_check_cache = "{directory / "check.tsv"}"',
         f'paths.share = "{directory / "share"}"',
         f'paths.replaced = "{directory / "replaced"}"',
-        f'paths.replaced_log = "{directory / "replaced.log"}"',
     ]
     _ = config.write_text("\n".join([*paths, *lines]))
     return config

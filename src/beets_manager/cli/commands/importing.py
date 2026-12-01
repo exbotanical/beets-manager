@@ -19,7 +19,7 @@ from beets_manager.cli.library import (
     beets_runtime,
     folder_rules,
     mutating,
-    replaced_places,
+    replaced_directory,
     scratch_library,
 )
 from beets_manager.importing.apply import (
@@ -293,7 +293,7 @@ def _preview(
             None
             if replacement is None
             else replaced_target(
-                replacement.folder, library.directory, replaced_places(ctx)
+                replacement.folder, library.directory, replaced_directory(ctx)
             )
         )
         for line in render.album_changes(album_changes(decision, files, target, rules)):
