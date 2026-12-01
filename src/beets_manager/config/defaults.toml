@@ -18,8 +18,22 @@ stop_after_musicbrainz_errors = 2
 
 [check]
 audio_extensions = [
-  "aac", "aif", "aiff", "alac", "ape", "flac", "m4a", "m4p",
-  "mp3", "mp4", "mpc", "ogg", "opus", "wav", "wma", "wv",
+  "aac",
+  "aif",
+  "aiff",
+  "alac",
+  "ape",
+  "flac",
+  "m4a",
+  "m4p",
+  "mp3",
+  "mp4",
+  "mpc",
+  "ogg",
+  "opus",
+  "wav",
+  "wma",
+  "wv",
 ]
 image_extensions = ["jpg", "jpeg", "png", "webp"]
 note_extensions = ["cue", "log", "nfo", "txt"]
