@@ -62,7 +62,7 @@ def test_results_printed_during_a_phase_stay_above_the_live_region(
     progress.begin("looking up releases", 1, 10, unit="folders")
     progress.started(FILE)
     _wait(lambda: "a.flac" in screen.getvalue())
-    for line in render.proposal(_failed()):
+    for line in render.proposal(_failed(), (), files=False):
         context.emit(line)
     drawn = len(screen.getvalue())
     # The display redraws itself at least once more before the phase ends.
@@ -109,7 +109,7 @@ def test_outcome_markers_are_coloured_only_on_a_colour_terminal(
     stream = StringIO()
     output = Console(file=stream, force_terminal=terminal, no_color=no_color)
     context = _context(tmp_path, output, Console(file=StringIO()))
-    context.emit(render.proposal(_failed())[0])
+    context.emit(render.proposal(_failed(), (), files=False)[0])
     text = stream.getvalue()
     assert (RED_BOLD in text, Screen(text).lines()) == (
         coloured,

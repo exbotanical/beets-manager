@@ -53,6 +53,8 @@ class AlbumServices:
     # Notices go to stderr; results, such as the files moved, to stdout.
     notify: Callable[[str], None]
     emit: Callable[[str], None]
+    # Results printed only with --verbose, such as each file deleted.
+    detail: Callable[[str], None]
 
 
 @dataclass(slots=True)

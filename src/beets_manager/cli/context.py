@@ -1,3 +1,4 @@
+import logging
 import sys
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ from beets_manager.cli.prompts import ConsolePrompter
 from beets_manager.dirs import APP_NAME
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from types import TracebackType
 
     from music_manager_runtime.processes import ChildRegistry, CommandRunner
@@ -33,6 +35,8 @@ if TYPE_CHECKING:
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
     from beets_manager.importing.questions import Prompter
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -80,6 +84,22 @@ class AppContext:
         )
         print_plain(console, line)
 
+    def emit_condensed(
+        self, condensed: Sequence[str | Text], full: Sequence[str | Text]
+    ) -> None:
+        """Print ``full`` under ``verbose`` and ``condensed`` otherwise.
+
+        The log file records each line of ``full`` either way.
+        """
+        for line in full:
+            log.info("%s", line)
+        for line in full if self.verbose else condensed:
+            self.emit(line)
+
+    def emit_verbose(self, line: str) -> None:
+        """Print a result under ``verbose`` only; the log file records it either way."""
+        self.emit_condensed((), (line,))
+
     def notify(self, message: str) -> None:
         """Print an informational notice, unless ``quiet``."""
         if not self.quiet:
@@ -91,6 +111,12 @@ class AppContext:
 
     def notify_detail(self, line: str) -> None:
         self.notices.out(line, highlight=False)
+
+    def notify_detail_verbose(self, line: str) -> None:
+        """Print a detail line under ``verbose`` only; the log file records it."""
+        log.info("%s", line.strip())
+        if self.verbose:
+            self.notify_detail(line)
 
     @cached_property
     def cache(self) -> MeasurementCache:

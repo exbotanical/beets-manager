@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from beets_manager.config.model import CheckSettings
 
 WARNING_SUFFIX = " (warning)"
+NOT_MEDIA = "neither audio nor artwork"
 FLAC_EXTENSION = "flac"
 
 
@@ -95,7 +96,7 @@ class TypeCheck(Check):
     def evaluate(
         self, subject: FileSubject, facts: MeasurementSource
     ) -> Iterator[Finding]:
-        yield self._finding(subject, "neither audio nor artwork")
+        yield self._finding(subject, NOT_MEDIA)
 
 
 class ContentCheck(Check):

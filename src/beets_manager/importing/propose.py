@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from music_manager_runtime.signals import ShutdownController
 
     from beets_manager.checks.analyzers import FileSubject
+    from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
     from beets_manager.config.model import PathSettings
     from beets_manager.importing.plan import ManifestEntry, PlanStore
@@ -102,13 +103,13 @@ class MusicBrainzStopped:
     remaining: tuple[Path, ...]
 
 
+def blocks_import(finding: Finding) -> bool:
+    """Return whether ``finding`` stops an import; a type finding does not."""
+    return finding.severity is Severity.FAILURE and finding.check != TypeCheck.name
+
+
 def blocking_paths(check: CheckReport) -> set[Path]:
-    """Return the files whose findings stop an import; a type finding does not."""
-    return {
-        finding.path
-        for finding in check.findings
-        if finding.severity is Severity.FAILURE and finding.check != TypeCheck.name
-    }
+    return {finding.path for finding in check.findings if blocks_import(finding)}
 
 
 def resolve_folders(paths: Sequence[Path], settings: PathSettings) -> list[Path]:

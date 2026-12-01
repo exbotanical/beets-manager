@@ -319,6 +319,7 @@ class Scenario:
             replaced=ReplacedPlaces(self.root / "replaced", self.root / "replaced.log"),
             notify=notices.append,
             emit=self.emitted.append,
+            detail=lambda _: None,
         )
 
     def transaction(

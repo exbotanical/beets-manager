@@ -38,9 +38,11 @@ class Harness:
         tmp_path: Path,
         *config: str,
         quiet: bool = False,
+        verbose: bool = False,
         tools: Iterable[Tool] = ALL_TOOLS,
     ) -> None:
         self.quiet: bool = quiet
+        self.verbose: bool = verbose
         self.output: StringIO = StringIO()
         self.notices: StringIO = StringIO()
         state = tmp_path / "state"
@@ -75,6 +77,7 @@ class Harness:
             output=Console(file=self.output, soft_wrap=True),
             notices=notices,
             quiet=self.quiet,
+            verbose=self.verbose,
             answers=self.prompter,
             stdin=Tty() if terminal else Pipe(),
         )

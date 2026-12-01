@@ -1,3 +1,5 @@
+import logging
+import os
 import re
 from typing import TYPE_CHECKING
 
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
     from tests.beets_env import BeetsEnv
 
 PROBE = b'{"streams": [{"codec_name": "mp3", "sample_rate": "44100"}]}'
+DAMAGED = b"[aist#0:0/mp3 @ 0x5555] Error submitting packet to decoder: Invalid data\n"
 RELEASE = FakeRelease(
     album_id="rel-drumming",
     artist="Steve Reich",
@@ -32,6 +35,17 @@ RELEASE = FakeRelease(
         FakeTrack(title="Part I", medium_index=1),
         FakeTrack(title="Part II", medium_index=2),
     ],
+)
+
+# The files of no media that Soulseek downloads carry.
+EXTRAS = (
+    ".DS_Store",
+    "Thumbs.db",
+    "album.m3u",
+    "album.m3u8",
+    "album.sfv",
+    "album.url",
+    "Scans/Thumbs.db",
 )
 
 
@@ -85,8 +99,6 @@ def test_propose_prints_the_plan_and_saves_it(
                 " FakeSource rel-drumming"
             ),
             "  folder    music_archive/Steve Reich/Drumming",
-            "  file      01.flac -> 01 Part I.flac",
-            "  file      02.flac -> 02 Part II.flac",
             "  missing   none",
             "  category  ? (from 0 albums by Steve Reich)",
             (
@@ -107,6 +119,103 @@ def test_propose_prints_the_plan_and_saves_it(
             ),
         ],
         "rel-drumming",
+    )
+
+
+def _extras(folder: Path) -> list[str]:
+    """Write the ``EXTRAS`` into ``folder``; return their findings, sorted."""
+    for name in EXTRAS:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (folder / name).write_text("extra\n")
+    return sorted(
+        (f"{folder}/{name}: type: neither audio nor artwork" for name in EXTRAS),
+        key=os.fsencode,
+    )
+
+
+@pytest.mark.parametrize("verbose", [False, True], ids=["default", "verbose"])
+def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    verbose: bool,
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
+    damaged = tmp_path / "downloads/damaged"
+    damaged.mkdir(parents=True)
+    _ = (damaged / "01.flac").write_bytes(b"\x00" * 64)
+    folder = tmp_path / "downloads/drumming"
+    recordings = [
+        (("*/file", str(damaged / "01.flac")), Recording(stdout=b"data\n")),
+        *_album(folder),
+    ]
+    not_media = sorted([*_extras(damaged), *_extras(folder)], key=os.fsencode)
+    harness = Harness(
+        tmp_path, f'beets.config_dir = "{beets_env.root}"', verbose=verbose
+    )
+    with caplog.at_level(logging.INFO):
+        code = harness.run(
+            lambda ctx: import_folders([damaged, folder], ctx=ctx), recordings
+        )
+    failure = f"{damaged}/01.flac: content: data"
+    files = [
+        "  file      01.flac -> 01 Part I.flac",
+        "  file      02.flac -> 02 Part II.flac",
+    ]
+    assert (
+        code,
+        harness.output_lines(),
+        [message for message in caplog.messages if ": type: " in message],
+        [line for line in harness.notice_lines() if " checked " in line],
+    ) == (
+        ExitCode.FAILURE,
+        [
+            *(sorted([failure, *not_media], key=os.fsencode) if verbose else [failure]),
+            f"FAIL {damaged}",
+            "  reason    1 of its files failed the checks",
+            f"PASS {folder}",
+            (
+                "  match     100.0%  Steve Reich - Drumming (1974), 2 tracks,"
+                " FakeSource rel-drumming"
+            ),
+            "  folder    music_archive/Steve Reich/Drumming",
+            *(files if verbose else []),
+            "  missing   none",
+            "  category  ? (from 0 albums by Steve Reich)",
+            (
+                "  genres    Minimalism, Percussion (from FakeSource release);"
+                " Classical (from the files' tags)"
+            ),
+            (
+                "  extras    7 files neither audio nor artwork"
+                " (.db, .ds_store, .m3u, .m3u8, .sfv, .url), deleted after import"
+            ),
+        ],
+        not_media,
+        [
+            (
+                "beets-manager: checked 18 files in T s; 1 failure, 0 warnings,"
+                " 14 files neither audio nor artwork; cache 0 hits, 15 misses"
+            )
+        ],
+    )
+
+
+def test_a_warning_shows_as_a_count_in_its_passing_folder(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
+    folder = tmp_path / "downloads/drumming"
+    damaged = Recording(stderr=DAMAGED)
+    recordings = [(("*/ffmpeg", str(folder / "01.flac"), "null"), damaged)]
+    recordings += _album(folder)
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    assert (code, harness.output_lines()[0], harness.output_lines()[-1]) == (
+        ExitCode.OK,
+        f"PASS {folder}",
+        "  warnings  1 file (decode)",
     )
 
 

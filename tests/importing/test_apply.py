@@ -232,7 +232,38 @@ def test_without_an_edited_file_nothing_is_imported(
     assert (world.rows(), world.has_plan(one)) == ([], True)
 
 
-def test_images_move_by_content_and_the_rest_is_deleted(world: World) -> None:
+ARCHIVED = "{root}/music/music_archive/Steve Reich/Drumming"
+LEFTOVERS = [
+    "  image: cover (2).jpg",
+    "  image: front.png",
+    "  image: inlay.jpg",
+    "  image: Scans/Back.jpg",
+    "  deleted: info.nfo",
+    "  deleted: playlist.m3u",
+    "  deleted: setup.exe",
+]
+
+
+@pytest.mark.parametrize(
+    ("verbose", "lines"),
+    [
+        (False, [f"imported {ARCHIVED}", "  art: cover.jpg"]),
+        (
+            True,
+            [
+                "{one}/playlist.m3u: type: neither audio nor artwork",
+                "{one}/setup.exe: type: neither audio nor artwork",
+                f"imported {ARCHIVED}",
+                "  art: cover.jpg",
+                *LEFTOVERS,
+            ],
+        ),
+    ],
+    ids=["default", "verbose"],
+)
+def test_images_move_by_content_and_the_rest_is_deleted(
+    world: World, *, verbose: bool, lines: list[str]
+) -> None:
     images = {
         "Scans/Back.JPEG": JPEG,
         "inlay.png": JPEG,
@@ -243,6 +274,7 @@ def test_images_move_by_content_and_the_rest_is_deleted(world: World) -> None:
     others = ("playlist.m3u", "info.nfo", "setup.exe")
     one = world.folder("one", DRUMMING, images, others)
     assert world.propose([one]) == ExitCode.OK
+    world.harness.verbose = verbose
     code = world.apply([one], CONFIRMED, [_noise(one)])
     assert (
         code,
@@ -261,17 +293,8 @@ def test_images_move_by_content_and_the_rest_is_deleted(world: World) -> None:
             "inlay.jpg",
         ],
         [
-            f"{one}/playlist.m3u: type: neither audio nor artwork",
-            f"{one}/setup.exe: type: neither audio nor artwork",
-            f"imported {world.root}/music/music_archive/Steve Reich/Drumming",
-            "  art: cover.jpg",
-            "  image: cover (2).jpg",
-            "  image: front.png",
-            "  image: inlay.jpg",
-            "  image: Scans/Back.jpg",
-            "  deleted: info.nfo",
-            "  deleted: playlist.m3u",
-            "  deleted: setup.exe",
+            *(line.format(root=world.root, one=one) for line in lines),
+            "  moved 4 images and deleted 3 files",
         ],
         False,
     )

@@ -72,6 +72,7 @@ def _decide(
         list[str]().append,
         IN_USE,
         LIBRARY,
+        list[str]().append,
     )
     outcomes: list[object] = []
     for decision in questions.decide(plans):
@@ -184,7 +185,12 @@ def test_an_invalid_file_opens_again_with_its_errors_on_top(edited: str) -> None
     # The second run saves the file unchanged, with the errors of the first.
     editor = ScriptedEditor([edited, None, NOISE])
     questions = Questions(
-        ScriptedPrompter([]), editor, list[str]().append, IN_USE, LIBRARY
+        ScriptedPrompter([]),
+        editor,
+        list[str]().append,
+        IN_USE,
+        LIBRARY,
+        list[str]().append,
     )
     decisions = questions.decide([_plan()])
     errors = [
@@ -208,36 +214,42 @@ def test_an_invalid_file_opens_again_with_its_errors_on_top(edited: str) -> None
     )
 
 
-def test_the_new_values_are_named_before_the_one_question() -> None:
+def test_only_an_album_with_a_question_is_named_before_the_new_values() -> None:
     prompter = ScriptedPrompter(["y", "y"])
     said: list[str] = []
+    asides: list[str] = []
     edited = sheet(
         (ONE, "Noise", ["Kosmische", "Drone"]), (TWO, "Noise", ["Krautrock"])
     )
     questions = Questions(
-        prompter, ScriptedEditor([edited]), said.append, IN_USE, LIBRARY
+        prompter, ScriptedEditor([edited]), said.append, IN_USE, LIBRARY, asides.append
     )
     _ = questions.decide([_plan(missing=1), _plan(folder=TWO)])
-    assert (prompter.prompts, said) == (
+    assert (prompter.prompts, said, asides) == (
         [
             "  missing 1 of 3: #3 100% $5 {x}; import it incomplete? [y/N]: ",
             "use them? [y/N]: ",
         ],
         [
             "\n/downloads/one\n  -> music_archive/A/one",
-            "\n/downloads/two\n  -> music_archive/A/one",
             (
                 "no library album has these values yet: category Noise;"
                 " genre Kosmische; genre Krautrock"
             ),
         ],
+        ["\n/downloads/two\n  -> music_archive/A/one"],
     )
 
 
 def test_no_editor_opens_when_every_album_is_skipped() -> None:
     editor = ScriptedEditor([])
     questions = Questions(
-        ScriptedPrompter(["n"]), editor, list[str]().append, IN_USE, LIBRARY
+        ScriptedPrompter(["n"]),
+        editor,
+        list[str]().append,
+        IN_USE,
+        LIBRARY,
+        list[str]().append,
     )
     decisions = questions.decide([_plan(missing=1)])
     assert (decisions, editor.seen, editor.finished) == (
@@ -318,7 +330,9 @@ def test_the_replacement_question_names_the_library_album(
 ) -> None:
     prompter = ScriptedPrompter(["n"])
     said: list[str] = []
-    questions = Questions(prompter, ScriptedEditor([]), said.append, IN_USE, library)
+    questions = Questions(
+        prompter, ScriptedEditor([]), said.append, IN_USE, library, said.append
+    )
     _ = questions.decide([_plan(replacement=OLD)])
     assert (prompter.prompts, said[1:]) == (
         ["  replace it? [y/N]: "],

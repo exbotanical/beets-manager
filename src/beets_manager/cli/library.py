@@ -68,6 +68,7 @@ def album_services(context: AppContext, library: LibraryBackend) -> AlbumService
         replaced=replaced_places(context),
         notify=context.warn,
         emit=context.emit,
+        detail=context.emit_verbose,
     )
 
 

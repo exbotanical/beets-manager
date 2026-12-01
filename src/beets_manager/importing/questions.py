@@ -83,6 +83,8 @@ class Questions:
     say: Callable[[str], None]
     in_use: InUse
     library: LibraryBackend
+    # Receives the heading of each album that gets no question.
+    aside: Callable[[str], None]
 
     def decide(self, plans: Sequence[ImportPlan]) -> list[Decision | Skipped]:
         skipped = {
@@ -101,7 +103,8 @@ class Questions:
 
     def _screen(self, plan: ImportPlan) -> str | None:
         """Return why the album is skipped, or None to import it."""
-        self.say(f"\n{plan.folder}\n  -> {plan.destination}")
+        asks = bool(plan.missing) or plan.replacement is not None
+        (self.say if asks else self.aside)(f"\n{plan.folder}\n  -> {plan.destination}")
         if plan.missing and not self._yes(
             f"  {plan.missing_note}; import it incomplete?"
         ):

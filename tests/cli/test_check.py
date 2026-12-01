@@ -1,3 +1,4 @@
+import logging
 import re
 from typing import TYPE_CHECKING
 
@@ -57,7 +58,30 @@ class Run(Harness):
         return self.run(lambda context: check(paths, ctx=context), recordings)
 
 
-def test_sorted_output_and_exit(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("verbose", "not_media"),
+    [
+        (
+            False,
+            ["{album}: type: 2 files neither audio nor artwork (.exe, no extension)"],
+        ),
+        (
+            True,
+            [
+                "{album}/README: type: neither audio nor artwork",
+                "{album}/setup.exe: type: neither audio nor artwork",
+            ],
+        ),
+    ],
+    ids=["one-line-per-folder", "verbose"],
+)
+def test_sorted_output_and_exit(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    verbose: bool,
+    not_media: list[str],
+) -> None:
     album = tmp_path / "downloads/album"
     _write(
         album,
@@ -87,9 +111,15 @@ def test_sorted_output_and_exit(tmp_path: Path) -> None:
         *_file(album / "cover.JPG", b"JPEG image data, JFIF standard 1.01\n"),
         *_clamd(f"{album}/06.mp3: Eicar-Test-Signature FOUND\n"),
     ]
-    run = Run(tmp_path, f'paths.ignore = ["{tmp_path / "downloads/incomplete"}"]')
-    code = run(recordings, [tmp_path / "downloads"])
-    assert (code, run.output.getvalue().splitlines()) == (
+    ignore = f'paths.ignore = ["{tmp_path / "downloads/incomplete"}"]'
+    run = Run(tmp_path, ignore, verbose=verbose)
+    with caplog.at_level(logging.INFO):
+        code = run(recordings, [tmp_path / "downloads"])
+    assert (
+        code,
+        run.output.getvalue().splitlines(),
+        [message for message in caplog.messages if ": type: " in message],
+    ) == (
         ExitCode.FAILURE,
         [
             f"{album}/02.flac: decode: ffmpeg cannot decode the file",
@@ -98,6 +128,9 @@ def test_sorted_output_and_exit(tmp_path: Path) -> None:
             f"{album}/06.mp3: malware: Eicar-Test-Signature",
             f"{album}/07.mp3: decode: 1 damaged frame (warning)",
             f"{album}/08.mp3: decode: 51 damaged frames",
+            *(line.format(album=album) for line in not_media),
+        ],
+        [
             f"{album}/README: type: neither audio nor artwork",
             f"{album}/setup.exe: type: neither audio nor artwork",
         ],

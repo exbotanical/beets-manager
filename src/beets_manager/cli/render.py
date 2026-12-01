@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import groupby
 from typing import TYPE_CHECKING
 
@@ -6,7 +6,9 @@ from music_manager_runtime.errors import AppError
 from rich.filesize import decimal
 from rich.text import Text
 
+from beets_manager.checks.checks import NOT_MEDIA, Severity, TypeCheck
 from beets_manager.doctor.probes import Status
+from beets_manager.files import file_extension
 from beets_manager.importing.proposals import describe_candidate, missing_note
 from beets_manager.text import plural
 
@@ -50,7 +52,29 @@ def check_findings(findings: Iterable[Finding]) -> list[str]:
     return [finding.render() for finding in findings]
 
 
-def check_summary(report: CheckReport) -> str:
+def grouped_findings(findings: Sequence[Finding]) -> list[str]:
+    """Return one line per finding, and one per folder for its files of no media.
+
+    A folder's type findings of two or more files share one line, where the first
+    of them would be.
+    """
+    by_folder: defaultdict[Path, list[Path]] = defaultdict(list)
+    for finding in findings:
+        if finding.check == TypeCheck.name:
+            by_folder[finding.path.parent].append(finding.path)
+    lines: list[str] = []
+    for finding in findings:
+        paths = by_folder.get(finding.path.parent, [])
+        if finding.check != TypeCheck.name or len(paths) == 1:
+            lines.append(finding.render())
+        elif finding.path == paths[0]:
+            folder = finding.path.parent
+            lines.append(f"{folder}: {TypeCheck.name}: {_not_media(paths)}")
+    return lines
+
+
+def check_summary(report: CheckReport, not_media: int = 0) -> str:
+    """Return the run's counts, with ``not_media`` type findings apart from failures."""
     checked = (
         f"checked {report.checked} of {plural(report.files, 'file')}"
         if report.interrupted
@@ -58,9 +82,15 @@ def check_summary(report: CheckReport) -> str:
     )
     hits = plural(report.cache_hits, "hit")
     misses = plural(report.cache_misses, "miss", "misses")
+    counts = (
+        f"{plural(report.failures - not_media, 'failure')},"
+        f" {plural(report.warnings, 'warning')}"
+    )
+    if not_media:
+        counts += f", {plural(not_media, 'file')} {NOT_MEDIA}"
     parts = [
         f"{checked} in {report.duration_seconds:.1f} s",
-        f"{plural(report.failures, 'failure')}, {plural(report.warnings, 'warning')}",
+        counts,
         f"cache {hits}, {misses}",
     ]
     if report.interrupted:
@@ -118,16 +148,24 @@ def outcome(*, passed: bool, subject: str) -> Text:
     return Text.assemble(PASSED if passed else FAILED, " ", subject)
 
 
-def proposal(proposed: FolderProposal) -> list[str | Text]:
-    """Return the folder's outcome line, the reason it failed, then its match."""
+def proposal(
+    proposed: FolderProposal, notes: Sequence[Finding], *, files: bool
+) -> list[str | Text]:
+    """Return the folder's outcome line, the reason it failed, then its match.
+
+    ``notes`` are the findings of the folder's files that do not fail it; a passing
+    folder ends with one line per kind of them. ``files`` adds the file of each
+    track.
+    """
     folder = str(proposed.folder)
-    lines: list[str | Text] = [
-        outcome(passed=proposed.plan is not None, subject=folder)
-    ]
+    passed = proposed.plan is not None
+    lines: list[str | Text] = [outcome(passed=passed, subject=folder)]
     if proposed.reason is not None:
         lines.append(f"  reason    {proposed.reason}")
     if (matched := proposed.matched) is not None:
-        lines.extend(_matched_lines(matched))
+        lines.extend(_matched_lines(matched, files=files))
+    if passed:
+        lines.extend(_note_lines(notes))
     return lines
 
 
@@ -161,7 +199,7 @@ def propose_summary(
     )
 
 
-def _matched_lines(matched: Matched) -> list[str]:
+def _matched_lines(matched: Matched, *, files: bool) -> list[str]:
     report = matched.report
     artist = report.best.artist
     destination = matched.files[0].destination.parent if matched.files else "?"
@@ -172,7 +210,7 @@ def _matched_lines(matched: Matched) -> list[str]:
         f"  folder    {destination}",
         *(
             f"  file      {planned.source.name} -> {planned.destination.name}"
-            for planned in matched.files
+            for planned in (matched.files if files else ())
         ),
         f"  missing   {missing_note(report.tracks) or 'none'}",
         f"  category  {category.value or '?'} ({counted} by {artist})",
@@ -185,6 +223,30 @@ def _matched_lines(matched: Matched) -> list[str]:
     if (replaced := matched.replacement) is not None:
         lines.append(f"  replace   {replaced.path} (--apply asks first)")
     return lines
+
+
+def _note_lines(notes: Sequence[Finding]) -> list[str]:
+    not_media = [note.path for note in notes if note.check == TypeCheck.name]
+    warned = [note for note in notes if note.severity is Severity.WARNING]
+    lines: list[str] = []
+    if not_media:
+        lines.append(f"  extras    {_not_media(not_media)}, deleted after import")
+    if warned:
+        checks = ", ".join(sorted({note.check for note in warned}))
+        counted = plural(len({note.path for note in warned}), "file")
+        lines.append(f"  warnings  {counted} ({checks})")
+    return lines
+
+
+def _not_media(paths: Sequence[Path]) -> str:
+    """Return the count and the extensions of files that are neither audio nor art."""
+    extensions = sorted(
+        {
+            f".{extension}" if (extension := file_extension(path)) else "no extension"
+            for path in paths
+        }
+    )
+    return f"{plural(len(paths), 'file')} {NOT_MEDIA} ({', '.join(extensions)})"
 
 
 def _sourced(proposals: Sequence[Proposed]) -> str:

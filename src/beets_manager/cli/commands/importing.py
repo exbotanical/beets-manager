@@ -35,6 +35,7 @@ from beets_manager.importing.propose import (
     FolderProposal,
     MusicBrainzStopped,
     ProposeService,
+    blocks_import,
     resolve_folders,
 )
 from beets_manager.importing.questions import Decision, Questions, Skipped
@@ -46,6 +47,7 @@ from beets_manager.library.backend import NoMatch
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from beets_manager.checks.checks import Finding
     from beets_manager.importing.plan import ImportPlan
     from beets_manager.library.backend import LibraryBackend, Matcher
 
@@ -174,14 +176,25 @@ def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> Exit
             stop_after_musicbrainz_errors=lookup.stop_after_musicbrainz_errors,
         )
         check = check_scanned(ctx, engine, files, request.skip)
+        notes = [finding for finding in check.findings if not blocks_import(finding)]
         for outcome in service.propose(folders, files, check, release_id):
             if isinstance(outcome, MusicBrainzStopped):
                 stopped = outcome
                 continue
             proposals.append(outcome)
-            for line in render.proposal(outcome):
-                ctx.emit(line)
+            _emit_proposal(ctx, outcome, notes)
     return _summarize_proposals(ctx, len(folders), proposals, stopped)
+
+
+def _emit_proposal(
+    ctx: AppContext, proposed: FolderProposal, notes: Sequence[Finding]
+) -> None:
+    folder = proposed.folder
+    own = [note for note in notes if note.path.is_relative_to(folder)]
+    ctx.emit_condensed(
+        render.proposal(proposed, own, files=False),
+        render.proposal(proposed, own, files=True),
+    )
 
 
 def _summarize_proposals(
@@ -312,6 +325,7 @@ def _decisions(
         prompter=prompter,
         editor=editor,
         say=ctx.notify_detail,
+        aside=ctx.notify_detail_verbose,
         in_use=values_in_use(library),
         library=library,
     )

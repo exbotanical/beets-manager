@@ -12,6 +12,7 @@ from beets_manager.importing.images import free_path, image_extension
 from beets_manager.importing.phase import AlbumRun, AlbumState, walk_files
 from beets_manager.journal.events import LeftoverStep
 from beets_manager.library.backend import AlbumAdded
+from beets_manager.text import plural
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
@@ -90,7 +91,9 @@ class LeftoversPhase(Phase[AlbumRun, AlbumState]):
             return
         self._move_images(state, leftovers.images, record.path)
         for path in leftovers.deleted:
-            services.emit(f"  deleted: {path.relative_to(folder)}")
+            services.detail(f"  deleted: {path.relative_to(folder)}")
+        if summary := _summary(leftovers):
+            services.emit(summary)
         shutil.rmtree(folder)
         state.journal.append(LeftoverStep(step="folder_removed", path=folder))
 
@@ -113,7 +116,20 @@ class LeftoversPhase(Phase[AlbumRun, AlbumState]):
                 )
             target.parent.mkdir(parents=True, exist_ok=True)
             _ = shutil.move(image, target)
-            album.services.emit(f"  image: {target.relative_to(album_dir)}")
+            album.services.detail(f"  image: {target.relative_to(album_dir)}")
+
+
+def _summary(leftovers: Leftovers) -> str:
+    """Return the count of images moved and of files deleted, or "" for neither."""
+    parts = [
+        f"{verb} {plural(len(paths), noun)}"
+        for verb, noun, paths in (
+            ("moved", "image", leftovers.images),
+            ("deleted", "file", leftovers.deleted),
+        )
+        if paths
+    ]
+    return f"  {' and '.join(parts)}" if parts else ""
 
 
 def _consumed(album: AlbumState, record: AlbumRecord) -> list[Path]:

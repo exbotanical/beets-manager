@@ -78,18 +78,35 @@ every `heartbeat_seconds` instead. When stdout is a terminal as well, results ar
 written through the progress display's console on stderr, which prints them above
 the display.
 
-`import` starts the result of each folder with `PASS` or `FAIL` and prints the
-reason for a failure on the next line; its last notice lists each failed folder
-with its reason. `import --apply` lists each skipped folder with its reason after
-its summary. When an album fails to import, beets-manager rolls it back and stops;
-the summary counts the album as failed, and the list ends with its folder and the
-reason. Colour is used on a terminal only, and `NO_COLOR` turns it off.
+`check` prints one line per finding. The files of one folder that are neither
+audio nor artwork, such as `.m3u`, `.sfv`, and `Thumbs.db` files, share one line
+that counts them and lists their extensions; such a file fails `check` and does not
+fail an `import` folder.
+
+`import` prints each finding that fails a folder, then starts the result of each
+folder with `PASS` or `FAIL` and prints the reason for a failure on the next line;
+its last notice lists each failed folder with its reason. The result of a passing
+folder with files that are neither audio nor artwork ends with an `extras` line,
+which counts them, lists their extensions, and states that the import deletes
+them; the result of a passing folder with files that have a warning ends with a
+`warnings` line, which counts them and names the checks. After an album is
+imported, `import --apply` moves the other images of its folder, by the MIME types
+of `import.image_types`, into the album, deletes the folder with its other files,
+and prints one line that counts the images moved and the files deleted.
+`import --apply` lists each skipped folder with its reason after its summary. When
+an album fails to import, beets-manager rolls it back and stops; the summary counts
+the album as failed, and the list ends with its folder and the reason. Colour is
+used on a terminal only, and `NO_COLOR` turns it off.
 
 Every warning and error logged, including those of beets and its libraries, goes
 to the log file with its traceback. `-v` also prints one line for each of them on
-stderr, and a line for each file done. `-q` prints no progress and no
-informational notices, only warnings and errors. `beets-manager COMMAND --help`
-lists each command's options.
+stderr, a line for each file done, and the lines that the default output
+condenses: each file that is neither audio nor artwork, each finding that does not
+fail an `import` folder, the file of each track in an `import` result, the folder
+and destination of each album that `import --apply` asks no question about, and
+each image moved and file deleted by `import --apply`. The log file records those
+lines without `-v`. `-q` prints no progress and no informational notices, only
+warnings and errors. `beets-manager COMMAND --help` lists each command's options.
 
 ```bash
 # Check files for malware, damage, and lossy transcodes.

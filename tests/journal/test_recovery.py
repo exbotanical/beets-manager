@@ -63,10 +63,7 @@ COMPLETED: Snapshot = (
 EMITTED = [
     f"imported {{root}}/{ALBUM}",
     "  art: cover.jpg",
-    "  image: back.png",
-    "  image: inlay.jpg",
-    "  deleted: untitled",
-    "  deleted: untitled.txt",
+    "  moved 2 images and deleted 2 files",
 ]
 
 

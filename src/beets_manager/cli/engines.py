@@ -5,6 +5,7 @@ from music_manager_runtime.priority import worker_count
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 
 from beets_manager.checks.analyzers import AnalyzerContext
+from beets_manager.checks.checks import TypeCheck
 from beets_manager.checks.engine import CheckEngine
 from beets_manager.checks.facts import (
     AnalyzerRegistry,
@@ -14,6 +15,7 @@ from beets_manager.checks.facts import (
 )
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
+from beets_manager.importing.propose import blocks_import
 from beets_manager.tools import programs
 
 if TYPE_CHECKING:
@@ -61,15 +63,18 @@ def run_checks(
 ) -> CheckReport:
     """Check every file under ``paths`` and print the findings between notices.
 
-    ``checks`` names the checks to run; None runs every check.
+    ``checks`` names the checks to run; None runs every check. A folder's files of
+    no media share one line, unless ``verbose``.
     """
     suite = CheckSuite.from_settings(context.settings.check)
     engine = check_engine(context, suite if checks is None else suite.select(checks))
     files = engine.scan(paths, skip)
     context.notify(render.check_start(files, engine.workers))
     report = engine.check(files)
-    for line in render.check_findings(report.findings):
-        context.emit(line)
+    findings = report.findings
+    context.emit_condensed(
+        render.grouped_findings(findings), render.check_findings(findings)
+    )
     context.notify(render.check_summary(report))
     return report
 
@@ -88,14 +93,21 @@ def check_scanned(
     files: Sequence[ScannedFile],
     skip: Sequence[str],
 ) -> CheckReport:
-    """Check the files that no ``skip`` glob matches, printing as ``run_checks``."""
+    """Check the files that no ``skip`` glob matches, for an import.
+
+    Only the findings that stop an import are printed, unless ``verbose``.
+    """
     patterns = PathPatterns(skip)
     checked = [scanned for scanned in files if not patterns.matches(scanned.path)]
     context.notify(render.check_start(checked, engine.workers))
     report = engine.check(checked)
-    for line in render.check_findings(report.findings):
-        context.emit(line)
-    context.notify(render.check_summary(report))
+    findings = report.findings
+    context.emit_condensed(
+        render.check_findings(f for f in findings if blocks_import(f)),
+        render.check_findings(findings),
+    )
+    not_media = sum(finding.check == TypeCheck.name for finding in findings)
+    context.notify(render.check_summary(report, not_media))
     return report
 
 
