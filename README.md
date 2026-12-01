@@ -170,18 +170,19 @@ genres = [
 ```
 
 A file saved unchanged accepts every proposal, and `genres = []` or `genres = "-"`
-sets no genres. When the file is not valid TOML, contains a key other than
-`folder`, `category`, and `genres`, gives a value of another type or an empty
-category, or does not list each album exactly once, the command rewrites the
-sheet with one `# ERROR:` comment per problem at the top, prints its path again,
-and waits for Enter again. When the sheet sets categories or genres that no
-library album has, the command names them and asks `use them? [y/N]` once for the
-whole sheet; any answer other than `y` or `yes` adds an `# ERROR:` comment that
-names the refused values and waits again. An answer of `q` at the path prompt, or
-the end of standard input, imports nothing, keeps the sheet, and exits with code
-1. Once the sheet is accepted, the command removes it and prints its path; with
-`--dry-run`, it keeps the sheet and prints where it is. When standard input is not
-a terminal, the command exits with code 2 before the checks.
+sets no genres. `import --apply` sets the beets option `lastgenre.auto` to `no`, so
+that the `lastgenre` plugin leaves the genres that the sheet sets. When the file is
+not valid TOML, contains a key other than `folder`, `category`, and `genres`, gives
+a value of another type or an empty category, or does not list each album exactly
+once, the command rewrites the sheet with one `# ERROR:` comment per problem at the
+top, prints its path again, and waits for Enter again. When the sheet sets
+categories or genres that no library album has, the command names them and asks
+`use them? [y/N]` once for the whole sheet; any answer other than `y` or `yes` adds
+an `# ERROR:` comment that names the refused values and waits again. An answer of
+`q` at the path prompt, or the end of standard input, imports nothing, keeps the
+sheet, and exits with code 1. Once the sheet is accepted, the command removes it and
+prints its path; with `--dry-run`, it keeps the sheet and prints where it is. When
+standard input is not a terminal, the command exits with code 2 before the checks.
 
 `cache stats` reports the rows of an analyzer whose program is not installed as
 version unknown, and `cache prune` keeps those rows.

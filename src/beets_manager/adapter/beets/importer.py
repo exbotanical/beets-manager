@@ -37,7 +37,8 @@ RELAY_NAME = "beets_manager"
 
 # Copy mode, so that the download folder stays as it was until the album is
 # committed; no state file, no remux that deletes the source WAV; one thread, so
-# that every event arrives in the thread that journals it.
+# that every event arrives in the thread that journals it; no lastgenre import
+# stage, which would replace the genres that the sheet sets.
 IMPORT_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType(
     {
         "import.copy": True,
@@ -56,6 +57,7 @@ IMPORT_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType(
         "import.from_scratch": False,
         "import.remux_mp3_in_wav": False,
         "threaded": False,
+        "lastgenre.auto": False,
     }
 )
 
