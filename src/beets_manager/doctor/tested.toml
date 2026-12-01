@@ -12,3 +12,16 @@ beets = "beets 2.14.1"
 ffmpeg = "ffmpeg version 6.1.1-3ubuntu5+esm15 Copyright (c) 2000-2023 the FFmpeg developers"
 ffprobe = "ffprobe version 6.1.1-3ubuntu5+esm15 Copyright (c) 2007-2023 the FFmpeg developers"
 file = "file-5.45"
+
+[[run]]
+system = "Arch Linux"
+date = "2026-12-01"
+
+[run.versions]
+beets = "beets 2.14.1"
+ffmpeg = "ffmpeg version n9.1 Copyright (c) 2000-2026 the FFmpeg developers"
+ffprobe = "ffprobe version n9.1 Copyright (c) 2007-2026 the FFmpeg developers"
+flac = "flac 1.5.0"
+file = "file-5.48"
+clamscan = "ClamAV 1.5.4"
+clamdscan = "ClamAV 1.5.4"
