@@ -231,7 +231,7 @@ def _preview(
         if isinstance(outcome, NoMatch):
             ctx.emit(render.album_unmatched(plan, outcome.reason))
             continue
-        replacement = plan.replacement if decision.replace else None
+        replacement = plan.replacement
         files = matcher.preview(None if replacement is None else replacement.album_id)
         target = (
             None

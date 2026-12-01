@@ -235,7 +235,7 @@ def album_changes(changes: AlbumChanges) -> list[str]:
     lines.extend(
         f"  set {name} = {_field(value)}" for name, value in decision.fields().items()
     )
-    if decision.replace and plan.replacement is not None:
+    if plan.replacement is not None:
         old = plan.replacement
         target = changes.replaced_target or old.folder
         lines += [

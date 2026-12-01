@@ -51,7 +51,6 @@ class Decision:
     plan: ImportPlan
     category: str
     genres: tuple[str, ...]
-    replace: bool
 
     def fields(self) -> dict[str, FieldValue]:
         """Return the fields that the album and its items get, as literal values."""
@@ -154,6 +153,4 @@ class Questions:
 
 
 def _decision(plan: ImportPlan, album: EditedAlbum) -> Decision:
-    return Decision(
-        plan, album.category, album.genres, replace=plan.replacement is not None
-    )
+    return Decision(plan, album.category, album.genres)

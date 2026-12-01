@@ -78,8 +78,8 @@ def _decide(
         match decision:
             case Skipped(reason=reason):
                 outcomes.append(reason)
-            case Decision(category=category, genres=genres, replace=replacing):
-                outcomes.append((category, genres, replacing))
+            case Decision(plan=plan, category=category, genres=genres):
+                outcomes.append((category, genres, plan.replacement is not None))
     return outcomes
 
 
@@ -199,7 +199,7 @@ def test_an_invalid_file_opens_again_with_its_errors_on_top(edited: str) -> None
         editor.seen[1].startswith(ERROR_PREFIX),
         editor.finished,
     ) == (
-        [Decision(_plan(), "noise", ("Drone",), replace=False)],
+        [Decision(_plan(), "noise", ("Drone",))],
         [],
         True,
         True,
@@ -260,7 +260,7 @@ def test_a_missing_answer_or_a_failed_editor_decides_nothing(
 
 
 def test_fields_are_literal() -> None:
-    decision = Decision(_plan(missing=1), "50% off", (), replace=False)
+    decision = Decision(_plan(missing=1), "50% off", ())
     assert decision.fields() == {
         "archive": 1,
         "category": "50% off",

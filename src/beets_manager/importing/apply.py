@@ -193,8 +193,7 @@ class ApplyService:
             phase = f"album {number}/{len(chosen)}: copying and tagging"
             self.progress.begin(phase, plan.tracks, _audio_bytes(plan), unit="files")
             try:
-                replacement = plan.replacement if decision.replace else None
-                _ = transaction.run(plan, decision.fields(), replacement)
+                _ = transaction.run(plan, decision.fields(), plan.replacement)
             except Exception as error:
                 failed = FailedAlbum(plan.folder, error)
                 report = self._report(decisions, imported, started, failed)
