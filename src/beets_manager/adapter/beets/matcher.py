@@ -99,6 +99,7 @@ class BeetsMatcher:
             tracks=_tracks(best),
             unmatched_files=len(best.extra_items),
             tag_genres=tag_genres,
+            release_genres=tuple(info.genres or ()),
             existing=self._albums(
                 MatchQuery("mb_albumid", release_id_text(info.album_id))
             ),

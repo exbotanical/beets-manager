@@ -62,6 +62,8 @@ class MatchReport:
     tracks: tuple[ReleaseTrack, ...]
     unmatched_files: int
     tag_genres: tuple[str, ...]
+    # The best candidate's genres: its Discogs styles, or its MusicBrainz genres.
+    release_genres: tuple[str, ...]
     # Library albums of the same release, and albums an import would skip as duplicates.
     existing: tuple[AlbumRecord, ...]
     duplicates: tuple[AlbumRecord, ...]

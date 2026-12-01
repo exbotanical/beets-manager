@@ -33,6 +33,10 @@ BEETS_DIR_VARIABLE = "BEETSDIR"
 SCRATCH_DATABASE = "scratch.db"
 FORK_DATABASE = "fork.db"
 NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
+# beets' MusicBrainz source gives a release its genres only with this option.
+SOURCE_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType(
+    {"musicbrainz.genres": True}
+)
 
 
 class BeetsRuntime:
@@ -56,7 +60,7 @@ class BeetsRuntime:
         config.clear()
         config.read()
         config_view(("disabled_plugins",)).set(list(settings.disabled_plugins))
-        for key, value in overlay.items():
+        for key, value in {**SOURCE_OVERLAY, **overlay}.items():
             config_view(tuple(key.split("."))).set(
                 list(value) if isinstance(value, tuple) else value
             )

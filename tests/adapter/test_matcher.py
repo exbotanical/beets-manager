@@ -25,6 +25,7 @@ DRUMMING = FakeRelease(
     artist="Steve Reich",
     album="Drumming",
     year=1974,
+    genres=["Minimal", "Contemporary"],
     tracks=[
         FakeTrack(title="Part I", medium_index=1),
         FakeTrack(title="Part II", medium_index=2),
@@ -79,6 +80,7 @@ def test_match_by_id_reports_the_release_and_previews_paths(
         report.tracks,
         report.unmatched_files,
         report.tag_genres,
+        report.release_genres,
         report.existing,
         report.duplicates,
         report.duplicate_key,
@@ -102,6 +104,7 @@ def test_match_by_id_reports_the_release_and_previews_paths(
         ),
         0,
         ("Minimalism",),
+        ("Minimal", "Contemporary"),
         (),
         (),
         ("Steve Reich", "Drumming"),

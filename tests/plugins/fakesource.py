@@ -32,6 +32,8 @@ class FakeRelease(BaseModel):
     album: str
     year: int
     tracks: list[FakeTrack]
+    # As beets' Discogs source gives the styles of a release.
+    genres: list[str] = []
 
     def info(self) -> AlbumInfo:
         return AlbumInfo(
@@ -50,6 +52,7 @@ class FakeRelease(BaseModel):
             artist=self.artist,
             album=self.album,
             year=self.year,
+            genres=list(self.genres),
             data_source="FakeSource",
         )
 

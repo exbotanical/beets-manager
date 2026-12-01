@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from beets_manager.errors import NoAnswerError
-from beets_manager.importing.plan import ImportPlan, Replacement
+from beets_manager.importing.plan import ImportPlan, Proposed, Replacement
 from beets_manager.importing.questions import Decision, InUse, Questions, Skipped
 from tests.fakes import FakeLibrary, ScriptedPrompter, album_record
 
@@ -34,8 +34,8 @@ def _plan(
         tracks=2,
         destination=Path("music_archive/A/one"),
         files=(),
-        category=category,
-        genres=genres,
+        category=Proposed(value=category, source="albums by A"),
+        genres=tuple(Proposed(value=genre, source="tags") for genre in genres),
         missing=missing,
         missing_note="missing 1 of 3: #3 100% $5 {x}" if missing else "",
         replacement=replacement,

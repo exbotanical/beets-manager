@@ -118,6 +118,17 @@ beets-manager cache clear
 beets-manager doctor
 ```
 
+`import` proposes a category and at most five genres for each album, and prints
+the source of each. The category is the most common category of the library's
+albums by the same album artist. The genres come from three sources, in this
+order: the matched release's genres in its metadata source (the Discogs styles,
+or the MusicBrainz genres), the genres in the files' tags, most frequent first,
+and the genres of the artist's library albums, most common first. A genre that
+an earlier source proposed, in any letter case, is proposed once, and a genre
+that library albums have in another letter case takes the spelling of the most
+albums. Every command sets the beets option `musicbrainz.genres` to `yes`,
+because beets reads no MusicBrainz genres without it.
+
 `import --apply` asks every question of every album before the first import. When
 a plan replaces a library album outside the archive, the questions of that album
 include `replace it? [y/N]`, after a warning that names the library album by album

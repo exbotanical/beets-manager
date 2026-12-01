@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     from music_manager_runtime.scan import ScannedFile
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class ManifestEntry(FrozenModel):
@@ -33,6 +33,13 @@ class ManifestEntry(FrozenModel):
         )
 
 
+class Proposed(FrozenModel):
+    """A proposed field value and the source it came from, as the user reads it."""
+
+    value: str
+    source: str
+
+
 class Replacement(FrozenModel):
     album_id: int
     folder: Path
@@ -41,7 +48,7 @@ class Replacement(FrozenModel):
 class ImportPlan(FrozenModel):
     """What ``import --apply`` does with one folder, decided when it was proposed."""
 
-    schema_version: Literal[1] = SCHEMA_VERSION
+    schema_version: Literal[2] = SCHEMA_VERSION
     plan_id: str
     folder: Path
     release_id: str
@@ -49,8 +56,8 @@ class ImportPlan(FrozenModel):
     tracks: int
     destination: Path
     files: tuple[PlannedFile, ...]
-    category: str
-    genres: tuple[str, ...]
+    category: Proposed
+    genres: tuple[Proposed, ...]
     missing: int
     missing_note: str
     replacement: Replacement | None = None

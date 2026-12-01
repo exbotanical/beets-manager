@@ -2,14 +2,17 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from beets_manager.importing.plan import Proposed
+
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from beets_manager.library.backend import MatchReport, ReleaseTrack
     from beets_manager.library.records import AlbumRecord, ItemRecord
 
 PERCENT = 100
+MAX_GENRES = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,9 +24,11 @@ class Tally:
 
 
 @dataclass(frozen=True, slots=True)
-class GenreProposal:
-    genres: tuple[str, ...]
-    source: str
+class GenreSource:
+    """The genres that one source proposes, most likely first."""
+
+    name: str
+    genres: Sequence[str]
 
 
 def missing_note(tracks: Sequence[ReleaseTrack]) -> str:
@@ -57,15 +62,39 @@ def most_common(values: Iterable[str]) -> Tally:
     return Tally(counts.most_common(1)[0][0], counts.total())
 
 
-def proposed_genres(
-    tag_genres: Sequence[str], albums_by_artist: Sequence[AlbumRecord], artist: str
-) -> GenreProposal:
-    """Return the files' genres, else the artist's albums' genres, most common first."""
-    if tag_genres:
-        return GenreProposal(tuple(tag_genres), "the files' tags")
+def genre_spellings(albums: Iterable[AlbumRecord]) -> dict[str, str]:
+    """Map each library genre, case-folded, to its spelling on the most albums."""
+    counts = Counter(genre for album in albums for genre in album.genres)
+    spellings: dict[str, str] = {}
+    for genre, _ in counts.most_common():
+        _ = spellings.setdefault(genre.casefold(), genre)
+    return spellings
+
+
+def artist_genres(albums_by_artist: Sequence[AlbumRecord]) -> tuple[str, ...]:
+    """Return the genres of the artist's albums, most common first."""
     counts = Counter(genre for album in albums_by_artist for genre in album.genres)
-    genres = tuple(genre for genre, _ in counts.most_common())
-    return GenreProposal(genres, f"albums by {artist}")
+    return tuple(genre for genre, _ in counts.most_common())
+
+
+def proposed_genres(
+    sources: Sequence[GenreSource], spellings: Mapping[str, str]
+) -> tuple[Proposed, ...]:
+    """Return at most ``MAX_GENRES`` genres, the first source's genres first.
+
+    A genre that an earlier source proposed, in any case, is not proposed again, and
+    a genre that the library has, in any case, gets the library's spelling.
+    """
+    proposed: dict[str, Proposed] = {}
+    for source in sources:
+        for genre in source.genres:
+            name = genre.strip()
+            key = name.casefold()
+            if name and key not in proposed:
+                proposed[key] = Proposed(
+                    value=spellings.get(key, name), source=source.name
+                )
+    return tuple(proposed.values())[:MAX_GENRES]
 
 
 def replacement_target(

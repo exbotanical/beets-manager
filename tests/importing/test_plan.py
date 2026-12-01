@@ -7,7 +7,12 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from beets_manager.errors import PlanError
-from beets_manager.importing.plan import ImportPlan, ManifestEntry, PlanStore
+from beets_manager.importing.plan import (
+    ImportPlan,
+    ManifestEntry,
+    PlanStore,
+    Proposed,
+)
 from beets_manager.library.backend import PlannedFile
 
 if TYPE_CHECKING:
@@ -29,8 +34,11 @@ def plan(text: str = "100% $5 {x}") -> ImportPlan:
                 source=FOLDER / "01.flac", destination=Path("music_archive/A/B/01.flac")
             ),
         ),
-        category=text,
-        genres=(text, "Drone"),
+        category=Proposed(value=text, source=text),
+        genres=(
+            Proposed(value=text, source="tags"),
+            Proposed(value="Drone", source=""),
+        ),
         missing=1,
         missing_note=f"missing 1 of 2: #2 {text}",
     )
@@ -50,7 +58,7 @@ def _wrong_field(path: Path) -> None:
 
 def _wrong_schema(path: Path) -> None:
     _ = path.write_text(
-        path.read_text().replace('"schema_version": 1', '"schema_version": 2')
+        path.read_text().replace('"schema_version": 2', '"schema_version": 3')
     )
 
 

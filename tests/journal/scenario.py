@@ -10,7 +10,7 @@ from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
-from beets_manager.importing.plan import ImportPlan, PlanStore, manifest
+from beets_manager.importing.plan import ImportPlan, PlanStore, Proposed, manifest
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
@@ -291,7 +291,7 @@ class Scenario:
             tracks=len(TITLES),
             destination=ARCHIVE,
             files=files,
-            category="noise",
+            category=Proposed(value="noise", source="albums by A"),
             genres=(),
             missing=0,
             missing_note="",

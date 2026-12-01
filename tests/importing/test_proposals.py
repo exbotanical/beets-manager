@@ -3,10 +3,13 @@ from pathlib import Path
 
 import pytest
 
+from beets_manager.importing.plan import Proposed
 from beets_manager.importing.proposals import (
-    GenreProposal,
+    GenreSource,
     Tally,
+    artist_genres,
     failure_reason,
+    genre_spellings,
     missing_note,
     most_common,
     proposed_genres,
@@ -33,6 +36,7 @@ REPORT = MatchReport(
     tracks=(),
     unmatched_files=0,
     tag_genres=(),
+    release_genres=(),
     existing=(),
     duplicates=(),
     duplicate_key=("A", "B"),
@@ -88,22 +92,65 @@ def _with_genres(album: AlbumRecord, *genres: str) -> AlbumRecord:
     return album.model_copy(update={"genres": genres})
 
 
+def _sources(**genres: tuple[str, ...]) -> list[GenreSource]:
+    return [GenreSource(name, values) for name, values in genres.items()]
+
+
+def _proposed(*pairs: tuple[str, str]) -> tuple[Proposed, ...]:
+    return tuple(Proposed(value=value, source=source) for value, source in pairs)
+
+
+SPELLINGS = {"drone": "Drone", "dark ambient": "Dark Ambient"}
+
+
 @pytest.mark.parametrize(
-    ("tags", "albums", "expected"),
+    ("sources", "expected"),
     [
-        (("Drone", "Noise"), [], GenreProposal(("Drone", "Noise"), "the files' tags")),
+        # Each source ranks ahead of the next; a repeated genre keeps its first source.
         (
-            (),
-            [_with_genres(OLD, "Noise"), _with_genres(OLD, "Drone", "Noise")],
-            GenreProposal(("Noise", "Drone"), "albums by A"),
+            _sources(release=("Minimalism", "Drone"), tags=("drone", "Noise")),
+            _proposed(
+                ("Minimalism", "release"), ("Drone", "release"), ("Noise", "tags")
+            ),
         ),
-        ((), [], GenreProposal((), "albums by A")),
+        # The library's spelling replaces any other case; blanks are dropped.
+        (
+            _sources(release=("DARK AMBIENT", " ", ""), tags=(" drone ",)),
+            _proposed(("Dark Ambient", "release"), ("Drone", "tags")),
+        ),
+        # The first five genres only.
+        (
+            _sources(release=("a", "b", "c"), tags=("d", "e", "f")),
+            _proposed(
+                ("a", "release"),
+                ("b", "release"),
+                ("c", "release"),
+                ("d", "tags"),
+                ("e", "tags"),
+            ),
+        ),
+        (_sources(release=(), tags=()), ()),
     ],
+    ids=["ranked", "spelled", "limited", "none"],
 )
 def test_proposed_genres(
-    tags: tuple[str, ...], albums: list[AlbumRecord], expected: GenreProposal
+    sources: list[GenreSource], expected: tuple[Proposed, ...]
 ) -> None:
-    assert proposed_genres(tags, albums, "A") == expected
+    assert proposed_genres(sources, SPELLINGS) == expected
+
+
+def test_genre_spellings_take_the_spelling_of_most_albums() -> None:
+    albums = [
+        _with_genres(OLD, "Drone", "noise"),
+        _with_genres(OLD, "drone", "Noise"),
+        _with_genres(OLD, "drone"),
+    ]
+    assert genre_spellings(albums) == {"drone": "drone", "noise": "noise"}
+
+
+def test_artist_genres_are_most_common_first() -> None:
+    albums = [_with_genres(OLD, "Noise"), _with_genres(OLD, "Drone", "Noise")]
+    assert artist_genres(albums) == ("Noise", "Drone")
 
 
 def _item(item_id: int, path: Path) -> ItemRecord:

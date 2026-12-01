@@ -21,6 +21,7 @@ RELEASE = FakeRelease(
     artist="Steve Reich",
     album="Drumming",
     year=1974,
+    genres=["Minimalism", "Percussion"],
     tracks=[
         FakeTrack(title="Part I", medium_index=1),
         FakeTrack(title="Part II", medium_index=2),
@@ -42,6 +43,7 @@ def _album(folder: Path) -> list[tuple[tuple[str, ...], Recording]]:
             "ARTIST": "Steve Reich",
             "ALBUM": "Drumming",
             "DATE": "1974",
+            "GENRE": "Classical",
         }
         write_flac(path, tags)
         recordings += [
@@ -81,7 +83,10 @@ def test_propose_prints_the_plan_and_saves_it(
             "  file      02.flac -> 02 Part II.flac",
             "  missing   none",
             "  category  ? (from 0 albums by Steve Reich)",
-            "  genres    ? (from albums by Steve Reich)",
+            (
+                "  genres    Minimalism, Percussion (from FakeSource release);"
+                " Classical (from the files' tags)"
+            ),
         ],
         [
             "beets-manager: proposing 1 folder (3 files, B bytes)",

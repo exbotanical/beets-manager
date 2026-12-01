@@ -14,7 +14,7 @@ from music_manager_runtime.signals import ShutdownController
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.checks.checks import Finding
 from beets_manager.checks.engine import CheckReport
-from beets_manager.importing.plan import PlanStore, Replacement
+from beets_manager.importing.plan import PlanStore, Proposed, Replacement
 from beets_manager.importing.propose import ProposeService, resolve_folders
 from beets_manager.library.backend import (
     Candidate,
@@ -59,6 +59,7 @@ def _report(name: str, artist: str = "A") -> MatchReport:
         tracks=TWO_TRACKS,
         unmatched_files=0,
         tag_genres=("Minimalism",),
+        release_genres=(),
         existing=(),
         duplicates=(),
         duplicate_key=(artist, name),
@@ -318,12 +319,44 @@ def test_plan_records_the_proposal(tmp_path: Path) -> None:
         sha256_file(folder / "01.flac").hex(),
         2,
         Path("music_archive/A/partial"),
-        "noise",
-        ("Drone",),
+        Proposed(value="noise", source="albums by A"),
+        (Proposed(value="Drone", source="albums by A"),),
         1,
         "missing 1 of 3: #3 100% $5",
         None,
     )
+
+
+@pytest.mark.parametrize(
+    ("release_genres", "tag_genres", "expected"),
+    [
+        (
+            ("Minimal", "DRONE"),
+            ("Minimalism", "drone"),
+            (
+                ("Minimal", "MusicBrainz release"),
+                ("Drone", "MusicBrainz release"),
+                ("Minimalism", "the files' tags"),
+            ),
+        ),
+        ((), (), (("Drone", "albums by A"),)),
+    ],
+    ids=["release-first", "artist-only"],
+)
+def test_genres_are_proposed_from_every_source(
+    tmp_path: Path,
+    release_genres: tuple[str, ...],
+    tag_genres: tuple[str, ...],
+    expected: tuple[tuple[str, str], ...],
+) -> None:
+    scenario = Scenario(tmp_path)
+    folder = scenario.folder("one")
+    report = replace(
+        _report("one"), release_genres=release_genres, tag_genres=tag_genres
+    )
+    _ = scenario.propose([folder], {"one": report})
+    genres = scenario.plans.load(folder).genres
+    assert tuple((genre.value, genre.source) for genre in genres) == expected
 
 
 def test_one_blocking_old_album_becomes_the_replacement(tmp_path: Path) -> None:

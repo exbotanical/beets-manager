@@ -11,14 +11,17 @@ from beets_manager.checks.checks import Severity, TypeCheck
 from beets_manager.files import file_extension
 from beets_manager.importing.plan import (
     ImportPlan,
+    Proposed,
     Replacement,
     files_in,
     folder_manifest,
 )
 from beets_manager.importing.proposals import (
-    GenreProposal,
+    GenreSource,
     Tally,
+    artist_genres,
     failure_reason,
+    genre_spellings,
     missing_note,
     most_common,
     proposed_genres,
@@ -56,7 +59,17 @@ class Matched:
     files: tuple[PlannedFile, ...]
     replacement: AlbumRecord | None
     category: Tally
-    genres: GenreProposal
+    genres: tuple[Proposed, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Run:
+    """What one propose run knows of every folder, and the folders it passed."""
+
+    failing: set[Path]
+    release_id: str | None
+    passed: dict[tuple[str, ...], Path]
+    spellings: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,8 +128,12 @@ class ProposeService:
     ) -> Iterator[FolderProposal]:
         """Yield one proposal per folder until a signal asks to stop."""
         subjects = {subject.path: subject for subject in check.subjects}
-        failing = blocking_paths(check)
-        passed: dict[tuple[str, ...], Path] = {}
+        run = _Run(
+            failing=blocking_paths(check),
+            release_id=release_id,
+            passed={},
+            spellings=genre_spellings(self.library.albums()),
+        )
         by_folder = {folder: files_in(folder, files) for folder in folders}
         total = sum(f.stamp.size for group in by_folder.values() for f in group)
         self.progress.begin(LOOKING_UP, len(folders), total, unit="folders")
@@ -125,9 +142,7 @@ class ProposeService:
                 if self.shutdown.draining:
                     return
                 self.progress.started(folder)
-                proposal = self._propose(
-                    folder, by_folder[folder], failing, release_id, passed
-                )
+                proposal = self._propose(folder, by_folder[folder], run)
                 plan = self._store(proposal, by_folder[folder], subjects)
                 self.progress.flushed(sum(f.stamp.size for f in by_folder[folder]))
                 self.progress.finished(folder)
@@ -136,14 +151,10 @@ class ProposeService:
             self.progress.end()
 
     def _propose(
-        self,
-        folder: Path,
-        files: Sequence[ScannedFile],
-        failing: set[Path],
-        release_id: str | None,
-        passed: dict[tuple[str, ...], Path],
+        self, folder: Path, files: Sequence[ScannedFile], run: _Run
     ) -> FolderProposal:
-        if failed := sum(path.is_relative_to(folder) for path in failing):
+        release_id = run.release_id
+        if failed := sum(path.is_relative_to(folder) for path in run.failing):
             reason = f"{failed} of its files failed the checks"
             return FolderProposal(folder, None, reason, None)
         audio = [
@@ -154,21 +165,22 @@ class ProposeService:
         outcome = self.matcher.match(audio, release_id)
         if isinstance(outcome, NoMatch):
             return FolderProposal(folder, None, outcome.reason, None)
-        matched = self._matched(outcome)
+        matched = self._matched(outcome, run.spellings)
         reason = failure_reason(
             outcome, forced=release_id is not None, replaced=matched.replacement
         )
         if reason is None and not matched.files:
             reason = NO_PLANNED_FILE
-        earlier = passed.get(outcome.duplicate_key)
+        earlier = run.passed.get(outcome.duplicate_key)
         if reason is None and earlier is not None:
             reason = f"beets would skip it as a duplicate of {earlier} of this run"
         if reason is None:
-            passed[outcome.duplicate_key] = folder
+            run.passed[outcome.duplicate_key] = folder
         return FolderProposal(folder, matched, reason, None)
 
-    def _matched(self, report: MatchReport) -> Matched:
-        artist = report.best.artist
+    def _matched(self, report: MatchReport, spellings: Mapping[str, str]) -> Matched:
+        best = report.best
+        artist = best.artist
         # Read before the preview, which removes a replaced album from the copy.
         by_artist = self.library.albums(FieldEquals("albumartist", artist))
         replacement = replacement_target(
@@ -180,7 +192,14 @@ class ProposeService:
             files=files,
             replacement=replacement,
             category=most_common(album.category for album in by_artist),
-            genres=proposed_genres(report.tag_genres, by_artist, artist),
+            genres=proposed_genres(
+                [
+                    GenreSource(f"{best.source} release", report.release_genres),
+                    GenreSource("the files' tags", report.tag_genres),
+                    GenreSource(f"albums by {artist}", artist_genres(by_artist)),
+                ],
+                spellings,
+            ),
         )
 
     def _store(
@@ -215,8 +234,10 @@ def _plan(
         tracks=len(matched.files),
         destination=matched.files[0].destination.parent,
         files=matched.files,
-        category=matched.category.value,
-        genres=matched.genres.genres,
+        category=Proposed(
+            value=matched.category.value, source=f"albums by {report.best.artist}"
+        ),
+        genres=matched.genres,
         missing=len(missing),
         missing_note=missing_note(report.tracks),
         replacement=None

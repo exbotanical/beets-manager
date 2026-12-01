@@ -1,4 +1,5 @@
 from collections import Counter
+from itertools import groupby
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.errors import AppError
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
     from beets_manager.doctor.probes import ProbeResult
     from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
     from beets_manager.importing.leftovers import Leftovers
-    from beets_manager.importing.plan import ImportPlan
+    from beets_manager.importing.plan import ImportPlan, Proposed
     from beets_manager.importing.propose import FolderProposal, Matched
     from beets_manager.importing.questions import Skipped
     from beets_manager.library.backend import Candidate, FieldValue
@@ -163,7 +164,6 @@ def _matched_lines(matched: Matched) -> list[str]:
     destination = matched.files[0].destination.parent if matched.files else "?"
     category = matched.category
     counted = f"from {plural(category.count, 'album')}"
-    genres = matched.genres
     lines = [
         f"  match     {candidate(report.best)}",
         f"  folder    {destination}",
@@ -173,7 +173,7 @@ def _matched_lines(matched: Matched) -> list[str]:
         ),
         f"  missing   {missing_note(report.tracks) or 'none'}",
         f"  category  {category.value or '?'} ({counted} by {artist})",
-        f"  genres    {', '.join(genres.genres) or '?'} (from {genres.source})",
+        f"  genres    {_sourced(matched.genres) or '?'}",
         *(
             f"  other     {candidate(other)}"
             for other in report.candidates[1 : 1 + ALTERNATIVES]
@@ -182,6 +182,15 @@ def _matched_lines(matched: Matched) -> list[str]:
     if (replaced := matched.replacement) is not None:
         lines.append(f"  replace   {replaced.path} (--apply asks first)")
     return lines
+
+
+def _sourced(proposals: Sequence[Proposed]) -> str:
+    """Return the values, each run of values from one source followed by it."""
+    runs = [
+        f"{', '.join(proposed.value for proposed in run)} (from {source})"
+        for source, run in groupby(proposals, key=lambda proposed: proposed.source)
+    ]
+    return "; ".join(runs)
 
 
 def apply_start(plans: Sequence[ImportPlan], files: Sequence[ScannedFile]) -> str:

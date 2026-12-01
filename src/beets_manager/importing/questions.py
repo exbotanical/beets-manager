@@ -73,8 +73,8 @@ class Questions:
             self.say(f"  WARNING: this replaces {self._replaced(plan.replacement)}")
             if not self._yes("  replace it?"):
                 return Skipped(plan, f"not replacing {plan.replacement.folder}")
-        category = self._value("category", plan.category, self.in_use.categories)
-        genres = self._genres(plan.genres)
+        category = self._value("category", plan.category.value, self.in_use.categories)
+        genres = self._genres(tuple(genre.value for genre in plan.genres))
         return Decision(plan, category, genres, replace=plan.replacement is not None)
 
     def _replaced(self, replacement: Replacement) -> str:
