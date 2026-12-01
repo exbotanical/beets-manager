@@ -246,7 +246,8 @@ On each push to `master` and on each pull request against `master`, GitHub Actio
 runs `scripts/check.bash` in one job. A second job installs ffmpeg, flac, file, and
 ClamAV with its current signatures, then runs the integration tests and the
 benchmarks; it compares no baseline, because each run uses a different machine. A
-third job runs every hook on every file.
+third job runs every hook on every file and, on a pull request, applies the
+commit-msg rules to each commit of the pull request.
 
 beets-manager depends on music-manager-runtime through a git reference to one of
 its release tags, `music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.1`
