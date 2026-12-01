@@ -104,6 +104,28 @@ def test_versions_are_compared_with_the_tested_ones(tmp_path: Path) -> None:
     )
 
 
+def test_version_probes_read_the_version_lines_of_the_dependency_report(
+    tmp_path: Path,
+) -> None:
+    services = _services(tmp_path, tools=frozenset({Tool.FFMPEG, Tool.CLAMSCAN}))
+    # The runner answers no command, so running a version option again raises.
+    silent = replace(services, runner=RecordedRunner([]))
+    assert (
+        _results(ToolVersionsProbe(), silent)[1:],
+        _results(SignaturesProbe(), silent),
+    ) == (
+        [
+            "ok       ffmpeg: ffmpeg version 8.0",
+            "failure  ffprobe: not installed",
+            "failure  flac: not installed",
+            "failure  file: not installed",
+            "ok       clamscan: ClamAV 1.5.4",
+            "warning  clamdscan: not installed",
+        ],
+        [f"warning  signatures: {old_signatures_notice(4)}"],
+    )
+
+
 @pytest.mark.parametrize(
     ("tools", "beet", "expected"),
     [

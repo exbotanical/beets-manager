@@ -125,9 +125,8 @@ class ToolVersionsProbe:
             status = status_of(services.programs, tool)
             if status.problem is not None:
                 yield ProbeResult(tool, Status(status.severity), status.problem)
-            elif status.path is not None:
-                line = _first_line(services, [status.path, *status.program.arguments])
-                yield self._judge(services, tool, query.name(line))
+            elif status.version_line is not None:
+                yield self._judge(services, tool, query.name(status.version_line))
 
     @staticmethod
     def _judge(services: DoctorServices, tool: str, current: str) -> ProbeResult:
@@ -174,10 +173,9 @@ class SignaturesProbe:
     name: ClassVar[str] = "signatures"
 
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
-        tools = services.programs.tools
-        if not tools.has(Tool.CLAMSCAN):
+        line = status_of(services.programs, Tool.CLAMSCAN).version_line
+        if line is None:
             return
-        line = _first_line(services, [tools.path(Tool.CLAMSCAN), "--version"])
         age = signature_age_days(line, services.clock())
         if age is None:
             yield ProbeResult(self.name, Status.WARNING, f"no date in {line!r}")
@@ -271,8 +269,3 @@ PROBES: tuple[Probe, ...] = (
     JournalsProbe(),
     ShareDriftProbe(),
 )
-
-
-def _first_line(services: DoctorServices, argv: list[str]) -> str:
-    output = capture(services.runner, argv).stdout.decode(errors="replace")
-    return next(iter(output.splitlines()), "")
