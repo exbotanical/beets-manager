@@ -153,3 +153,38 @@ def test_an_unchanged_sheet_reads_back_each_value_literally(
 )
 def test_a_sheet_of_the_wrong_shape_is_reported(text: str) -> None:
     assert isinstance(parse_sheet(text, [_plan()]), SheetErrors)
+
+
+ONE_VALID = '[[album]]\nfolder = "/downloads/one"\ncategory = "x"\ngenres = []\n'
+EMPTY_CATEGORY = '[[album]]\nfolder = "/downloads/one"\ncategory = ""\ngenres = []'
+TWO_NUMBERS = '[[album]]\nfolder = "/downloads/two"\ncategory = 1\ngenres = [1]'
+NO_FOLDER = '[[album]]\ncategory = "x"\ngenres = []'
+TOO_SHORT = "string should have at least 1 character"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            EMPTY_CATEGORY,
+            (f"import.toml: /downloads/one: category: {TOO_SHORT}",),
+        ),
+        (
+            ONE_VALID + TWO_NUMBERS,
+            (
+                "import.toml: /downloads/two: category: input should be a valid string",
+                "import.toml: /downloads/two: genres.0: input should be a valid string",
+            ),
+        ),
+        (
+            ONE_VALID + NO_FOLDER,
+            ("import.toml: [[album]] table 2: folder: field required",),
+        ),
+    ],
+    ids=["empty-category", "second-album", "no-folder"],
+)
+def test_an_invalid_album_is_named_by_its_folder(
+    text: str, expected: tuple[str, ...]
+) -> None:
+    plans = [_plan(), _plan(Path("/downloads/two"))]
+    assert parse_sheet(text, plans) == SheetErrors(expected)

@@ -12,7 +12,7 @@ from tomlkit.exceptions import TOMLKitError
 from beets_manager.importing.proposals import describe_candidate
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from tomlkit.items import Table
 
@@ -51,8 +51,8 @@ class EditedAlbum(FrozenModel):
     ]
 
 
-class _EditedSheet(FrozenModel):
-    album: tuple[EditedAlbum, ...] = ()
+class _SheetTables(FrozenModel):
+    album: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,9 +110,12 @@ def parse_sheet(
     except TOMLKitError as error:
         return SheetErrors((f"{SHEET_NAME}: {error}",))
     try:
-        edited = _EditedSheet.model_validate(document.unwrap()).album
+        tables = _SheetTables.model_validate(document.unwrap()).album
     except ValidationError as error:
         return SheetErrors(tuple(describe_invalid(SHEET_NAME, error).splitlines()))
+    edited = _edited_albums(tables)
+    if isinstance(edited, SheetErrors):
+        return edited
     if errors := _folder_errors([album.folder for album in edited], plans):
         return SheetErrors(errors)
     return {album.folder: album for album in edited}
@@ -180,6 +183,28 @@ def _printable(text: str) -> str:
         char if char.isprintable() else char.encode("unicode_escape").decode()
         for char in text
     )
+
+
+def _edited_albums(
+    tables: Sequence[Mapping[str, object]],
+) -> list[EditedAlbum] | SheetErrors:
+    albums: list[EditedAlbum] = []
+    errors: list[str] = []
+    for number, table in enumerate(tables, start=1):
+        try:
+            albums.append(EditedAlbum.model_validate(table))
+        except ValidationError as error:
+            source = f"{SHEET_NAME}: {_album_name(table, number)}"
+            errors.extend(describe_invalid(source, error).splitlines())
+    return SheetErrors(tuple(errors)) if errors else albums
+
+
+def _album_name(table: Mapping[str, object], number: int) -> str:
+    """Return the album's folder, or the position of its table without one."""
+    folder = table.get("folder")
+    if isinstance(folder, str) and folder:
+        return str(Path(folder))
+    return f"[[album]] table {number}"
 
 
 def _folder_errors(
