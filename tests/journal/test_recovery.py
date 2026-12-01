@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from music_manager_runtime.errors import AbortedError
+from music_manager_runtime.errors import AbortedError, JournalError
 from music_manager_runtime.transaction import Outcome
 
 from beets_manager.errors import ImportVerificationError
@@ -184,6 +184,18 @@ def test_a_crash_during_recovery_is_settled_by_the_next(
         BEFORE,
         (True, []),
     )
+
+
+def test_each_album_is_reported_as_it_settles(tmp_path: Path) -> None:
+    scenario = Scenario.fake(tmp_path)
+    with pytest.raises(SimulatedCrash):
+        _ = scenario.transaction([], FaultAt(3)).run(scenario.plan(), FIELDS)
+    # The journal after plan-1's cannot be read, so recovery stops at it.
+    _ = (scenario.journals.directory / "plan-2.jsonl").write_bytes(b"torn\n{}\n")
+    notices: list[str] = []
+    with pytest.raises(JournalError):
+        _ = scenario.recovery(notices).recover_all()
+    assert notices == [f"{Outcome.ROLLED_BACK} {scenario.folder}"]
 
 
 class SilentImporter:

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from music_manager_runtime.journal import JournalStore
-    from music_manager_runtime.transaction import Outcome, Phases
+    from music_manager_runtime.transaction import Outcome, Phases, Recovered
 
     from beets_manager.importing.phase import AlbumRun, AlbumServices
     from beets_manager.journal.events import JournalEvent
@@ -44,14 +44,16 @@ class AlbumRecovery:
 
     def recover_all(self) -> list[RecoveredAlbum]:
         restore = partial(_restore, self.services)
-        recovery = Recovery(self.journals, self.phases, restore, self.fault)
-        recovered = [
+        recovery = Recovery(
+            self.journals, self.phases, restore, self.fault, self._notify
+        )
+        return [
             RecoveredAlbum(settled.state.folder, settled.outcome)
             for settled in recovery.recover_all()
         ]
-        for album in recovered:
-            self.services.notify(f"{album.outcome} {album.folder}")
-        return recovered
+
+    def _notify(self, settled: Recovered[AlbumState]) -> None:
+        self.services.notify(f"{settled.outcome} {settled.state.folder}")
 
 
 def _restore(services: AlbumServices, journal: AlbumJournal) -> AlbumState | None:
