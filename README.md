@@ -225,6 +225,13 @@ standard input is not a terminal, the command exits with code 2 before the check
 `cache stats` reports the rows of an analyzer whose program is not installed as
 version unknown, and `cache prune` keeps those rows.
 
+Writing tags gives each imported file a new SHA-256, so `import --apply` copies
+the `stream`, `audio`, and `flac` measurements of each source file to its imported
+file, and the next `check` or `share sync` does not decode the file again. That
+run measures the imported file's `content` and `malware` again, because the
+description that `file` prints can name the ID3 version, and no malware scan has
+read the new bytes.
+
 `import --apply`, `share add|remove|sync`, and `cache prune|clear` take an
 exclusive lock, and first settle any import that a crash or a signal interrupted.
 A first Ctrl+C finishes the album in progress; a second one rolls it back.

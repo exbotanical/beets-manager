@@ -1,10 +1,14 @@
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.errors import UsageError
+from music_manager_runtime.fs import sha256_file
 from music_manager_runtime.progress import ProgressState
+from pydantic import TypeAdapter
 
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.importing import (
@@ -451,6 +455,37 @@ def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:
         before,
         True,
         1,
+    )
+
+
+def _cached_rows(world: World) -> set[tuple[bytes, str]]:
+    with closing(sqlite3.connect(world.harness.dirs.cache_db)) as connection:
+        rows = connection.execute("SELECT digest, analyzer FROM measurements")
+        return set(
+            TypeAdapter(list[tuple[bytes, str]]).validate_python(rows.fetchall())
+        )
+
+
+@pytest.mark.parametrize(
+    ("options", "imported"), [(APPLY, 2), (DRY_RUN, 0)], ids=["apply", "dry-run"]
+)
+def test_apply_carries_the_audio_measurements_to_the_imported_files(
+    world: World, options: ApplyOptions, imported: int
+) -> None:
+    one = world.folder("one", DRUMMING)
+    assert world.propose([one]) == ExitCode.OK
+    before = _cached_rows(world)
+    code = world.apply([one], CONFIRMED, [_noise(one)], options)
+    album = world.root / "music/music_archive/Steve Reich/Drumming"
+    digests = {sha256_file(path) for path in album.glob("*.flac")}
+    assert (code, len(digests), _cached_rows(world) - before) == (
+        ExitCode.OK,
+        imported,
+        {
+            (digest, analyzer)
+            for digest in digests
+            for analyzer in ("audio", "flac", "stream")
+        },
     )
 
 

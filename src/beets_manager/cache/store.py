@@ -47,6 +47,12 @@ INSERT_NEW = """
     VALUES (?, ?, ?, ?, unixepoch())
     ON CONFLICT (digest, analyzer) DO NOTHING
 """
+COPY_ROWS = """
+    INSERT INTO measurements (digest, analyzer, version, payload, measured_at)
+    SELECT ?, analyzer, version, payload, measured_at FROM measurements
+    WHERE digest = ? AND analyzer IN (SELECT value FROM json_each(?))
+    ON CONFLICT (digest, analyzer) DO NOTHING
+"""
 COUNT_VERSIONS = """
     SELECT analyzer, version, count(*) FROM measurements GROUP BY analyzer, version
 """
@@ -145,6 +151,20 @@ class MeasurementCache:
         return sum(
             connection.execute(INSERT_NEW, _values(row)).rowcount for row in rows
         )
+
+    def copy_rows(
+        self, copies: Iterable[tuple[Digest, Digest]], analyzers: Collection[str]
+    ) -> int:
+        """Copy the rows of ``analyzers`` from each old digest to its new digest.
+
+        A row that the new digest has already stays; returns the count of rows copied.
+        """
+        names = json.dumps(sorted(analyzers))
+        with self.transaction() as connection:
+            return sum(
+                connection.execute(COPY_ROWS, (new, old, names)).rowcount
+                for old, new in copies
+            )
 
     def stats(self, versions: AnalyzerVersions) -> CacheStats:
         counts = _COUNTS.validate_python(

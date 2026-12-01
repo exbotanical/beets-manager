@@ -8,6 +8,7 @@ from beets.library import Item, Library
 from music_manager_runtime.fs import FileStamp, sha256_file
 from music_manager_runtime.metrics import MetricsRecorder
 
+from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.importing.phase import AlbumServices, FolderRules, ReplacedPlaces
 from beets_manager.importing.plan import ImportPlan, PlanStore, Proposed, manifest
@@ -28,6 +29,7 @@ from tests.fakes import FakeLibrary, content_mime_type
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from contextlib import ExitStack
 
     from music_manager_runtime.journal import JournalStore
 
@@ -231,21 +233,26 @@ class Scenario:
     root: Path
     library: LibraryBackend
     writer: LibraryWriter
+    cache: MeasurementCache
     emitted: list[str] = field(default_factory=list[str])
 
     @classmethod
-    def fake(cls, root: Path) -> Scenario:
+    def fake(cls, root: Path, resources: ExitStack) -> Scenario:
         library = FakeLibrary(root / "music", {})
-        return cls._prepared(root, library, FakeWriter(library))
+        return cls._prepared(root, library, FakeWriter(library), resources)
 
     @classmethod
-    def beets(cls, root: Path, env: BeetsEnv) -> Scenario:
+    def beets(cls, root: Path, env: BeetsEnv, resources: ExitStack) -> Scenario:
         writer = BeetsWriter(Library(env.library_path, str(env.music)))
-        return cls._prepared(root, env.open(), writer)
+        return cls._prepared(root, env.open(), writer, resources)
 
     @classmethod
     def _prepared(
-        cls, root: Path, library: LibraryBackend, writer: LibraryWriter
+        cls,
+        root: Path,
+        library: LibraryBackend,
+        writer: LibraryWriter,
+        resources: ExitStack,
     ) -> Scenario:
         folder = root / "downloads/album"
         folder.mkdir(parents=True)
@@ -259,7 +266,8 @@ class Scenario:
             ("untitled", b"x"),
         ):
             _ = (folder / name).write_bytes(content)
-        return cls(root, library, writer)
+        cache = MeasurementCache.open(root / "cache/checks.sqlite3")
+        return cls(root, library, writer, resources.enter_context(cache))
 
     @property
     def folder(self) -> Path:
@@ -317,6 +325,7 @@ class Scenario:
             archive_subfolder="music_archive",
             folders=FolderRules(content_mime_type, IMAGE_TYPES, AUDIO_EXTENSIONS),
             replaced=ReplacedPlaces(self.root / "replaced", self.root / "replaced.log"),
+            measurements=self.cache,
             notify=notices.append,
             emit=self.emitted.append,
             detail=lambda _: None,

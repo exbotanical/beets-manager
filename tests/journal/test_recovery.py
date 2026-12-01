@@ -17,6 +17,7 @@ from tests.journal.scenario import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import ExitStack
     from pathlib import Path
 
     from beets_manager.library.backend import ImportEvent
@@ -67,17 +68,19 @@ EMITTED = [
 ]
 
 
-def _scenario(backend: str, tmp_path: Path, beets_env: BeetsEnv) -> Scenario:
+@pytest.fixture
+def scenario(
+    backend: str, tmp_path: Path, beets_env: BeetsEnv, resources: ExitStack
+) -> Scenario:
     if backend == "fake":
-        return Scenario.fake(tmp_path / "fake")
-    return Scenario.beets(tmp_path, beets_env)
+        return Scenario.fake(tmp_path / "fake", resources)
+    return Scenario.beets(tmp_path, beets_env, resources)
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_an_uninterrupted_import_completes(
-    backend: str, tmp_path: Path, beets_env: BeetsEnv
+    scenario: Scenario,
 ) -> None:
-    scenario = _scenario(backend, tmp_path, beets_env)
     fault = FaultAt(None)
     album = scenario.transaction([], fault).run(scenario.plan(), FIELDS)
     assert (
@@ -98,9 +101,8 @@ def test_an_uninterrupted_import_completes(
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("checkpoint", range(CHECKPOINTS))
 def test_recovery_after_a_crash_at_each_checkpoint(
-    backend: str, checkpoint: int, tmp_path: Path, beets_env: BeetsEnv
+    checkpoint: int, scenario: Scenario
 ) -> None:
-    scenario = _scenario(backend, tmp_path, beets_env)
     plan = scenario.plan()
     assert scenario.state() == BEFORE
     with pytest.raises(SimulatedCrash):
@@ -122,9 +124,8 @@ def test_recovery_after_a_crash_at_each_checkpoint(
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("checkpoint", range(COMMIT + 1))
 def test_a_second_signal_rolls_back_in_process(
-    backend: str, checkpoint: int, tmp_path: Path, beets_env: BeetsEnv
+    checkpoint: int, scenario: Scenario
 ) -> None:
-    scenario = _scenario(backend, tmp_path, beets_env)
     notices: list[str] = []
     abort = FaultAt(checkpoint, AbortedError)
     transaction = scenario.transaction(notices, FaultAt(None), abort)
@@ -142,13 +143,10 @@ def test_a_second_signal_rolls_back_in_process(
 @pytest.mark.parametrize("checkpoint", range(1, COMMIT + 1))
 @pytest.mark.parametrize("existing", [["keep.txt"], ["keep.txt", "cover.jpg"]])
 def test_rollback_in_an_existing_album_folder_deletes_only_new_files(
-    backend: str,
     checkpoint: int,
     existing: list[str],
-    tmp_path: Path,
-    beets_env: BeetsEnv,
+    scenario: Scenario,
 ) -> None:
-    scenario = _scenario(backend, tmp_path, beets_env)
     album = scenario.root / ALBUM
     album.mkdir(parents=True)
     for name in existing:
@@ -168,9 +166,9 @@ def test_rollback_in_an_existing_album_folder_deletes_only_new_files(
 
 @pytest.mark.parametrize("checkpoint", [3, 7])
 def test_a_crash_during_recovery_is_settled_by_the_next(
-    checkpoint: int, tmp_path: Path
+    checkpoint: int, tmp_path: Path, resources: ExitStack
 ) -> None:
-    scenario = Scenario.fake(tmp_path)
+    scenario = Scenario.fake(tmp_path, resources)
     with pytest.raises(SimulatedCrash):
         _ = scenario.transaction([], FaultAt(checkpoint)).run(scenario.plan(), FIELDS)
     with pytest.raises(SimulatedCrash):
@@ -183,8 +181,10 @@ def test_a_crash_during_recovery_is_settled_by_the_next(
     )
 
 
-def test_each_album_is_reported_as_it_settles(tmp_path: Path) -> None:
-    scenario = Scenario.fake(tmp_path)
+def test_each_album_is_reported_as_it_settles(
+    tmp_path: Path, resources: ExitStack
+) -> None:
+    scenario = Scenario.fake(tmp_path, resources)
     with pytest.raises(SimulatedCrash):
         _ = scenario.transaction([], FaultAt(3)).run(scenario.plan(), FIELDS)
     # The journal after plan-1's cannot be read, so recovery stops at it.
@@ -207,9 +207,8 @@ class SilentImporter:
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("tags", [True, False])
 def test_an_album_unlike_its_plan_is_rolled_back(
-    backend: str, *, tags: bool, tmp_path: Path, beets_env: BeetsEnv
+    *, tags: bool, scenario: Scenario
 ) -> None:
-    scenario = _scenario(backend, tmp_path, beets_env)
     importer = (
         SilentImporter()
         if tags
@@ -224,9 +223,9 @@ def test_an_album_unlike_its_plan_is_rolled_back(
 
 
 def test_recovery_leaves_an_album_that_differs_from_the_journal(
-    tmp_path: Path,
+    tmp_path: Path, resources: ExitStack
 ) -> None:
-    scenario = Scenario.fake(tmp_path)
+    scenario = Scenario.fake(tmp_path, resources)
     with pytest.raises(SimulatedCrash):
         _ = scenario.transaction([], FaultAt(4)).run(scenario.plan(), FIELDS)
     library = scenario.library
@@ -243,8 +242,10 @@ def test_recovery_leaves_an_album_that_differs_from_the_journal(
     )
 
 
-def test_a_journal_without_a_begin_record_is_removed(tmp_path: Path) -> None:
-    scenario = Scenario.fake(tmp_path)
+def test_a_journal_without_a_begin_record_is_removed(
+    tmp_path: Path, resources: ExitStack
+) -> None:
+    scenario = Scenario.fake(tmp_path, resources)
     scenario.journals.directory.mkdir(parents=True)
     _ = (scenario.journals.directory / "plan-1.jsonl").write_bytes(b'{"kind": "beg')
     assert (scenario.recovery([]).recover_all(), scenario.plan_and_journals()) == (
@@ -282,9 +283,8 @@ def _replaced_state(scenario: Scenario) -> tuple[list[str], list[str], int]:
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("checkpoint", range(1, CHECKPOINTS + REPLACE_STEPS))
 def test_recovery_of_a_replacement_at_each_checkpoint(
-    backend: str, checkpoint: int, tmp_path: Path, beets_env: BeetsEnv
+    checkpoint: int, scenario: Scenario
 ) -> None:
-    scenario = _scenario(backend, tmp_path, beets_env)
     old = _old_album(scenario)
     plan = scenario.plan().model_copy(update={"replacement": old})
     scenario.plans.save(plan)

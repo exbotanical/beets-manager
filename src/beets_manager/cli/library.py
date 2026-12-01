@@ -66,6 +66,7 @@ def album_services(context: AppContext, library: LibraryBackend) -> AlbumService
         archive_subfolder=settings.paths.archive_subfolder,
         folders=folder_rules(context),
         replaced=replaced_places(context),
+        measurements=context.cache,
         notify=context.warn,
         emit=context.emit,
         detail=context.emit_verbose,

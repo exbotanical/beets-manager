@@ -12,6 +12,7 @@ from beets_manager.journal.journal import begin_of
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
+    from beets_manager.cache.store import MeasurementCache
     from beets_manager.importing.plan import ImportPlan, PlanStore, Replacement
     from beets_manager.journal.events import Begin
     from beets_manager.journal.journal import AlbumJournal
@@ -50,6 +51,7 @@ class AlbumServices:
     archive_subfolder: str
     folders: FolderRules
     replaced: ReplacedPlaces
+    measurements: MeasurementCache
     # Notices go to stderr; results, such as the files moved, to stdout.
     notify: Callable[[str], None]
     emit: Callable[[str], None]

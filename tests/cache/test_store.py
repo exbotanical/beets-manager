@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 
 A = Digest(bytes(32))
 B = Digest(bytes([1]) * 32)
+C = Digest(bytes([2]) * 32)
+D = Digest(bytes([3]) * 32)
+E = Digest(bytes([4]) * 32)
 VERSIONS = {"audio": "2:new", "malware": "malware"}
 PERMANENT = {"malware"}
 CURRENT = AnalyzerVersions(VERSIONS)
@@ -99,6 +102,22 @@ def test_insert_new_keeps_existing_rows(cache: MeasurementCache) -> None:
         )
     found = cache.get_many([A, B], {"audio": "2:new", "flac": "1:x"})
     assert (inserted, found) == (1, {(A, "audio"): "a-new", (B, "flac"): "b"})
+
+
+def test_copy_rows_copies_the_named_analyzers_as_stored(
+    cache: MeasurementCache,
+) -> None:
+    cache.put_many([CacheRow(D, "audio", "2:new", "d-own")])
+    copied = cache.copy_rows([(A, C), (A, D), (B, E)], {"audio"})
+    assert (
+        copied,
+        cache.get_many([C, D], VERSIONS),
+        cache.get_many([E], {"audio": "1:old"}),
+    ) == (
+        2,
+        {(C, "audio"): "a-new", (D, "audio"): "d-own"},
+        {(E, "audio"): "b-old"},
+    )
 
 
 def test_reopening_keeps_rows_and_schema(tmp_path: Path) -> None:

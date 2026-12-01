@@ -1,0 +1,61 @@
+from typing import TYPE_CHECKING, ClassVar, override
+
+from music_manager_runtime.fs import Digest, sha256_file
+from music_manager_runtime.transaction import Phase, PhaseKind
+
+from beets_manager.checks.analyzers import AudioAnalyzer, FlacAnalyzer, StreamAnalyzer
+from beets_manager.importing.phase import AlbumRun, AlbumState
+from beets_manager.library.backend import AlbumAdded
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
+    from beets_manager.journal.events import Begin
+
+# New tags leave the audio stream as it was. The content analyzer's description
+# can name the ID3 version, and no malware scan has read the new bytes.
+CARRIED_ANALYZERS = frozenset(
+    {StreamAnalyzer.name, AudioAnalyzer.name, FlacAnalyzer.name}
+)
+
+
+class MeasurementsPhase(Phase[AlbumRun, AlbumState]):
+    """Copies the measurements of each source file to its imported file's digest.
+
+    The next check then measures only what the new tags may change.
+    """
+
+    name: ClassVar[str] = "measurements"
+    kind: ClassVar[PhaseKind] = "roll_forward"
+
+    @override
+    def run(self, unit: AlbumRun) -> None:
+        self.recover(unit.state)
+
+    @override
+    def recover(self, state: AlbumState) -> None:
+        services = state.services
+        before = _manifest_digests(state.begin)
+        sources = _item_sources(state.journal.of_kind(AlbumAdded))
+        copies = [
+            (before[source], sha256_file(item.path))
+            for item in services.library.album_items(state.album_id)
+            if (source := sources.get(item.id)) is not None and source in before
+        ]
+        _ = services.measurements.copy_rows(copies, CARRIED_ANALYZERS)
+
+
+def _manifest_digests(begin: Begin) -> dict[Path, Digest]:
+    return {
+        begin.folder / entry.path: Digest(bytes.fromhex(entry.sha256))
+        for entry in begin.manifest
+    }
+
+
+def _item_sources(added: Iterable[AlbumAdded]) -> dict[int, Path]:
+    return {
+        item_id: source
+        for event in added
+        for item_id, source in zip(event.item_ids, event.sources, strict=True)
+    }
