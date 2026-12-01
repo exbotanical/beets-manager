@@ -80,3 +80,19 @@ jobs:
 
       - name: Benchmarks
         run: uv run --frozen pytest --benchmark-only
+
+  hooks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: '0.13.10'
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Hooks
+        run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
