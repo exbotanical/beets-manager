@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.errors import AppError
 from music_manager_runtime.processes import ChildRegistry
 from music_manager_runtime.signals import ShutdownController
 from music_manager_runtime.testing import RecordedRunner
@@ -12,6 +13,7 @@ from rich.console import Console
 from beets_manager.cli import render
 from beets_manager.cli.context import AppContext
 from beets_manager.dirs import BeetsManagerDirs
+from beets_manager.importing.apply import FailedAlbum
 from beets_manager.importing.propose import FolderProposal
 from tests.settings import isolated_settings
 from tests.terminal import Screen
@@ -112,3 +114,19 @@ def test_outcome_markers_are_coloured_only_on_a_colour_terminal(
         coloured,
         ["FAIL /downloads/x"],
     )
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (AppError("the lock is held"), "the lock is held"),
+        (OSError(28, "No space left on device"), "[Errno 28] No space left on device"),
+        (ValueError("a detail of the defect"), "unexpected ValueError"),
+        (KeyError("album"), "unexpected KeyError"),
+    ],
+)
+def test_failed_album_names_only_the_type_of_an_unexpected_error(
+    error: Exception, reason: str
+) -> None:
+    line = render.failed_album(FailedAlbum(Path("/downloads/x"), error))
+    assert line == f"  /downloads/x: failed: {reason}"
