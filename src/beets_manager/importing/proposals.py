@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.importing.plan import Proposed
+from beets_manager.text import plural
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -33,10 +34,9 @@ class GenreSource:
 
 def describe_candidate(match: Candidate) -> str:
     year = f" ({match.year})" if match.year else ""
-    tracks = f"{match.tracks} track" + ("" if match.tracks == 1 else "s")
     return (
         f"{match.similarity * PERCENT:.1f}%  {match.artist} - {match.album}{year},"
-        f" {tracks}, {match.source} {match.release_id}"
+        f" {plural(match.tracks, 'track')}, {match.source} {match.release_id}"
     )
 
 

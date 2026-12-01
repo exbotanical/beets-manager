@@ -8,6 +8,7 @@ from beets_manager.importing.proposals import (
     GenreSource,
     Tally,
     artist_genres,
+    describe_candidate,
     failure_reason,
     genre_spellings,
     missing_note,
@@ -231,3 +232,18 @@ def test_failure_reason(
     expected: str | None,
 ) -> None:
     assert failure_reason(report, forced=forced, replaced=replaced) == expected
+
+
+@pytest.mark.parametrize(
+    ("candidate", "expected"),
+    [
+        (BEST, "90.0%  A - B (2001), 2 tracks, MusicBrainz rel-1"),
+        (
+            replace(BEST, tracks=1, year=None),
+            "90.0%  A - B, 1 track, MusicBrainz rel-1",
+        ),
+    ],
+    ids=["tracks", "one-track-undated"],
+)
+def test_describe_candidate(candidate: Candidate, expected: str) -> None:
+    assert describe_candidate(candidate) == expected

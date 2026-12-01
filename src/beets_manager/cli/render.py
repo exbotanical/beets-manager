@@ -8,6 +8,7 @@ from rich.text import Text
 
 from beets_manager.doctor.probes import Status
 from beets_manager.importing.proposals import describe_candidate, missing_note
+from beets_manager.text import plural
 
 PERCENT = 100
 # The number of runner-up candidates printed after the best match.
@@ -33,10 +34,6 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import FieldValue
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.service import Selection, SyncPlan, SyncReport
-
-
-def plural(count: int, noun: str, nouns: str | None = None) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {nouns or noun + 's'}"
 
 
 def check_start(files: Sequence[ScannedFile], workers: int) -> str:
