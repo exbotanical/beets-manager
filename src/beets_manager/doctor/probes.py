@@ -193,7 +193,6 @@ class DirectoriesProbe:
         wanted: dict[str, Path | None] = {
             "paths.downloads": paths.downloads,
             "paths.share": paths.share,
-            "paths.replaced": paths.replaced,
             "beets.config_dir": services.settings.beets.config_dir,
         }
         missing = [
