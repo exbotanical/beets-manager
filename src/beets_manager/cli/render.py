@@ -232,10 +232,19 @@ def _note_lines(notes: Sequence[Finding]) -> list[str]:
     if not_media:
         lines.append(f"  extras    {_not_media(not_media)}, deleted after import")
     if warned:
-        checks = ", ".join(sorted({note.check for note in warned}))
         counted = plural(len({note.path for note in warned}), "file")
-        lines.append(f"  warnings  {counted} ({checks})")
+        lines.append(f"  warnings  {counted} ({_warning_details(warned)})")
     return lines
+
+
+def _warning_details(warned: Sequence[Finding]) -> str:
+    """Return each check's name followed by the details of its warnings."""
+    details: defaultdict[str, list[str]] = defaultdict(list)
+    for note in warned:
+        details[note.check].append(note.detail)
+    return "; ".join(
+        f"{check}: {', '.join(details[check])}" for check in sorted(details)
+    )
 
 
 def _not_media(paths: Sequence[Path]) -> str:

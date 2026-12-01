@@ -202,20 +202,36 @@ def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
     )
 
 
+@pytest.mark.parametrize(
+    ("damaged_frames", "warnings"),
+    [
+        ({"01.flac": 1}, "  warnings  1 file (decode: 1 damaged frame)"),
+        (
+            {"01.flac": 1, "02.flac": 3},
+            "  warnings  2 files (decode: 1 damaged frame, 3 damaged frames)",
+        ),
+    ],
+    ids=["one-file", "two-files"],
+)
 def test_a_warning_shows_as_a_count_in_its_passing_folder(
-    beets_env: BeetsEnv, tmp_path: Path
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    damaged_frames: dict[str, int],
+    warnings: str,
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
     folder = tmp_path / "downloads/drumming"
-    damaged = Recording(stderr=DAMAGED)
-    recordings = [(("*/ffmpeg", str(folder / "01.flac"), "null"), damaged)]
+    recordings = [
+        (("*/ffmpeg", str(folder / name), "null"), Recording(stderr=DAMAGED * count))
+        for name, count in damaged_frames.items()
+    ]
     recordings += _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
     code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
     assert (code, harness.output_lines()[0], harness.output_lines()[-1]) == (
         ExitCode.OK,
         f"PASS {folder}",
-        "  warnings  1 file (decode)",
+        warnings,
     )
 
 
