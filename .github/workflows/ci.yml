@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: '0.13.10'
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Check
+        run: scripts/check.bash
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: '0.13.10'
+
+      - name: Install programs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav ffmpeg file flac
+          sudo systemctl stop clamav-freshclam
+          sudo chown -R "$USER" /var/lib/clamav
+
+      - name: Date
+        id: date
+        run: printf 'today=%s\n' "$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      # Restores the newest signatures, so that freshclam downloads only the
+      # differences since then.
+      - name: Restore ClamAV signatures
+        id: clamav
+        uses: actions/cache/restore@v6
+        with:
+          path: /var/lib/clamav
+          key: clamav-${{ steps.date.outputs.today }}
+          restore-keys: clamav-
+
+      - name: Update ClamAV signatures
+        run: |
+          sudo chown -R clamav:clamav /var/lib/clamav
+          sudo freshclam
+
+      - name: Save ClamAV signatures
+        if: steps.clamav.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /var/lib/clamav
+          key: ${{ steps.clamav.outputs.cache-primary-key }}
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Integration tests
+        run: uv run --frozen pytest -m integration -rs
+
+      - name: Benchmarks
+        run: uv run --frozen pytest --benchmark-only

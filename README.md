@@ -164,12 +164,25 @@ kill -USR1 PID # every thread's stack, on stderr
 
 ```bash
 uv sync --frozen
+uv run pre-commit install    # git hooks, once per clone
 uv run beets-manager --help
 scripts/check.bash           # runtime reference, lock check, format, lint, types, import contracts, tests, coverage
 uv run pytest -m integration # runs the real tools; skips absent ones
 uv run pytest --benchmark-only --benchmark-autosave
 uv run pytest --benchmark-only --benchmark-compare --benchmark-compare-fail=min:10%
 ```
+
+Before each commit, the hooks of `.pre-commit-config.yaml` run `uv lock`,
+`ruff check --fix`, `ruff format`, and `lint-imports`; a hook that changes a file
+stops the commit so that the change can be staged. The commit-msg hook rejects a
+message that breaks the Conventional Commits rules of
+`@commitlint/config-conventional`, which `[tool.commitizen]` in `pyproject.toml`
+encodes.
+
+On each push to `master` and on each pull request against `master`, GitHub Actions
+runs `scripts/check.bash` in one job. A second job installs ffmpeg, flac, file, and
+ClamAV with its current signatures, then runs the integration tests and the
+benchmarks; it compares no baseline, because each run uses a different machine.
 
 beets-manager depends on music-manager-runtime through a git reference to one of
 its release tags, `music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.1`
