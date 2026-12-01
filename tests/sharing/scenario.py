@@ -48,7 +48,7 @@ class FakeChecker:
             raise self.error
         self.checked.extend(paths)
         return [
-            Finding(path, "type", "neither audio nor artwork")
+            Finding(path, "content", "data")
             for path in self.failing
             if any(path.is_relative_to(album) for album in paths)
             and not skip.matches(path)

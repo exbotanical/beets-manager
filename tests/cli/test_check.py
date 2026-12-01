@@ -61,10 +61,7 @@ class Run(Harness):
 @pytest.mark.parametrize(
     ("verbose", "not_media"),
     [
-        (
-            False,
-            ["{album}: type: 2 files neither audio nor artwork (.exe, no extension)"],
-        ),
+        (False, []),
         (
             True,
             [
@@ -73,7 +70,7 @@ class Run(Harness):
             ],
         ),
     ],
-    ids=["one-line-per-folder", "verbose"],
+    ids=["default", "verbose"],
 )
 def test_sorted_output_and_exit(
     tmp_path: Path,
@@ -134,6 +131,46 @@ def test_sorted_output_and_exit(
             f"{album}/README: type: neither audio nor artwork",
             f"{album}/setup.exe: type: neither audio nor artwork",
         ],
+    )
+
+
+DELETED = "deleted on import unless import.image_types keeps"
+
+
+@pytest.mark.parametrize(
+    ("names", "summary"),
+    [
+        (
+            ["README"],
+            (
+                "checked 2 files in T s; 0 failures, 0 warnings,"
+                f" 1 file neither audio nor artwork, {DELETED} it"
+            ),
+        ),
+        (
+            ["README", "Scans/Thumbs.db"],
+            (
+                "checked 3 files in T s; 0 failures, 0 warnings,"
+                f" 2 files neither audio nor artwork, {DELETED} them"
+            ),
+        ),
+    ],
+    ids=["one", "two"],
+)
+def test_files_of_no_media_are_counted_and_pass(
+    tmp_path: Path, names: list[str], summary: str
+) -> None:
+    album = tmp_path / "album"
+    _write(album, **{"01_mp3": "ok"})
+    for name in names:
+        (album / name).parent.mkdir(exist_ok=True)
+        _ = (album / name).write_text("extra")
+    run = Run(tmp_path)
+    code = run([*_file(album / "01.mp3"), *_clamd()], [album])
+    assert (code, run.output.getvalue(), run.notice_lines()[-1]) == (
+        ExitCode.OK,
+        "",
+        f"beets-manager: {summary}; cache 0 hits, 5 misses",
     )
 
 

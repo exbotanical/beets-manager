@@ -196,7 +196,8 @@ def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
         [
             (
                 "beets-manager: checked 18 files in T s; 1 failure, 0 warnings,"
-                " 14 files neither audio nor artwork; cache 0 hits, 15 misses"
+                " 14 files neither audio nor artwork, deleted on import unless"
+                " import.image_types keeps them; cache 0 hits, 15 misses"
             )
         ],
     )

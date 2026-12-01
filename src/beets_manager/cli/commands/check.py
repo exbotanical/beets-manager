@@ -37,7 +37,7 @@ def check(
     ctx.shutdown.drain_notice = (
         "finishing the files in progress; press Ctrl+C again to abort"
     )
-    report = run_checks(ctx, paths, PathPatterns(skip))
+    report = run_checks(ctx, paths, PathPatterns(skip), deleted_on_import=True)
     if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if report.failures else ExitCode.OK

@@ -12,7 +12,7 @@ from music_manager_runtime.scan import FolderScanner, PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.checks.analyzers import FileSubject
-from beets_manager.checks.checks import Finding
+from beets_manager.checks.checks import Finding, Severity
 from beets_manager.checks.engine import CheckReport
 from beets_manager.importing.plan import PlanStore, Proposed, Replacement
 from beets_manager.importing.propose import (
@@ -77,7 +77,7 @@ def _report(name: str, artist: str = "A") -> MatchReport:
 class FakeFolderChecker:
     """Reports a fixed finding for each file name that ``findings`` lists."""
 
-    findings: Mapping[str, tuple[str, str]]
+    findings: Mapping[str, tuple[str, str, Severity]]
     workers: int = 1
 
     def scan(self, roots: Sequence[Path], skip: PathPatterns) -> list[ScannedFile]:
@@ -195,8 +195,12 @@ class Scenario:
     ) -> list[FolderProposal | MusicBrainzStopped]:
         checker = FakeFolderChecker(
             {
-                "bad.flac": ("decode", "ffmpeg cannot decode the file"),
-                "setup.exe": ("type", "neither audio nor artwork"),
+                "bad.flac": (
+                    "decode",
+                    "ffmpeg cannot decode the file",
+                    Severity.FAILURE,
+                ),
+                "setup.exe": ("type", "neither audio nor artwork", Severity.INFO),
             }
         )
         service = ProposeService(

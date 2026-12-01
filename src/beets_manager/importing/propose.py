@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.errors import UsageError
 from music_manager_runtime.scan import PathPatterns
 
-from beets_manager.checks.checks import Severity, TypeCheck
+from beets_manager.checks.checks import Severity
 from beets_manager.files import file_extension
 from beets_manager.importing.plan import (
     ImportPlan,
@@ -105,7 +105,7 @@ class MusicBrainzStopped:
 
 def blocks_import(finding: Finding) -> bool:
     """Return whether ``finding`` stops an import; a type finding does not."""
-    return finding.severity is Severity.FAILURE and finding.check != TypeCheck.name
+    return finding.severity is Severity.FAILURE
 
 
 def blocking_paths(check: CheckReport) -> set[Path]:

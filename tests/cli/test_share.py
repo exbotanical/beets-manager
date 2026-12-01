@@ -151,26 +151,57 @@ def test_sync_reports_a_rule_that_stopped_matching(
     )
 
 
-def test_failing_album_blocks_the_sync(beets_env: BeetsEnv, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (
+            "setup.exe",
+            (
+                ExitCode.OK,
+                ["+ The Godz/Contact High"],
+                "0 failures, 0 warnings, 1 file neither audio nor artwork",
+                ["The Godz/Contact High"],
+            ),
+        ),
+        (
+            "01.mp3",
+            (
+                ExitCode.FAILURE,
+                ["{album}/01.mp3: content: data"],
+                "1 failure, 0 warnings",
+                list[str](),
+            ),
+        ),
+    ],
+    ids=["no-media", "failing"],
+)
+def test_only_a_failing_file_blocks_the_sync(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    name: str,
+    expected: tuple[ExitCode, list[str], str, list[str]],
+) -> None:
     _seed(beets_env)
-    (beets_env.music / "The Godz/Contact High/setup.exe").touch()
+    album = beets_env.music / "The Godz/Contact High"
+    (album / name).touch()
     harness = _harness(tmp_path, beets_env)
     clamd = [
         (("*/clamdscan", "--ping"), Recording()),
         (("*/clamdscan", "--file-list=*"), Recording(returncode=0)),
-        (("*/file", "*setup.exe"), Recording(stdout=b"data\n")),
+        (("*/file", f"*{name}"), Recording(stdout=b"data\n")),
     ]
     code = harness.run(
         lambda ctx: add(rule=RuleOptions(artist="The Godz"), ctx=ctx), clamd
     )
-    assert (code, harness.output_lines()[-1], _links(tmp_path)) == (
-        ExitCode.FAILURE,
-        (
-            f"{beets_env.music}/The Godz/Contact High/setup.exe:"
-            " type: neither audio nor artwork"
-        ),
-        [],
-    )
+    expected_code, lines, counts, links = expected
+    summary = next(line for line in harness.notice_lines() if " checked " in line)
+    # The first two lines name the rule and its album.
+    assert (
+        code,
+        harness.output_lines()[2:],
+        summary.split("; ")[1],
+        _links(tmp_path),
+    ) == (expected_code, [line.format(album=album) for line in lines], counts, links)
 
 
 @pytest.mark.parametrize(

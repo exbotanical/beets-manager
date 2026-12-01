@@ -60,11 +60,14 @@ def run_checks(
     paths: Sequence[Path],
     skip: PathPatterns,
     checks: Collection[str] | None = None,
+    *,
+    deleted_on_import: bool = False,
 ) -> CheckReport:
     """Check every file under ``paths`` and print the findings between notices.
 
-    ``checks`` names the checks to run; None runs every check. A folder's files of
-    no media share one line, unless ``verbose``.
+    ``checks`` names the checks to run; None runs every check. The files of no
+    media are only counted, unless ``verbose``; ``deleted_on_import`` tells that an
+    import deletes them.
     """
     suite = CheckSuite.from_settings(context.settings.check)
     engine = check_engine(context, suite if checks is None else suite.select(checks))
@@ -73,9 +76,11 @@ def run_checks(
     report = engine.check(files)
     findings = report.findings
     context.emit_condensed(
-        render.grouped_findings(findings), render.check_findings(findings)
+        render.check_findings(f for f in findings if f.check != TypeCheck.name),
+        render.check_findings(findings),
     )
-    context.notify(render.check_summary(report))
+    summary = render.check_summary(report, deleted_on_import=deleted_on_import)
+    context.notify(summary)
     return report
 
 
@@ -106,8 +111,7 @@ def check_scanned(
         render.check_findings(f for f in findings if blocks_import(f)),
         render.check_findings(findings),
     )
-    not_media = sum(finding.check == TypeCheck.name for finding in findings)
-    context.notify(render.check_summary(report, not_media))
+    context.notify(render.check_summary(report, deleted_on_import=True))
     return report
 
 

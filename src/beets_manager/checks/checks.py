@@ -29,6 +29,8 @@ FLAC_EXTENSION = "flac"
 class Severity(StrEnum):
     FAILURE = "failure"
     WARNING = "warning"
+    # Counted apart from failures and warnings; no command fails because of it.
+    INFO = "info"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +98,7 @@ class TypeCheck(Check):
     def evaluate(
         self, subject: FileSubject, facts: MeasurementSource
     ) -> Iterator[Finding]:
-        yield self._finding(subject, NOT_MEDIA)
+        yield self._finding(subject, NOT_MEDIA, Severity.INFO)
 
 
 class ContentCheck(Check):

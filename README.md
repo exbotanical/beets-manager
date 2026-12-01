@@ -78,10 +78,10 @@ every `heartbeat_seconds` instead. When stdout is a terminal as well, results ar
 written through the progress display's console on stderr, which prints them above
 the display.
 
-`check` prints one line per finding. The files of one folder that are neither
-audio nor artwork, such as `.m3u`, `.sfv`, and `Thumbs.db` files, share one line
-that counts them and lists their extensions; such a file fails `check` and does not
-fail an `import` folder.
+`check` prints one line per failure or warning. A file that is neither audio nor
+artwork, such as an `.m3u`, `.sfv`, or `Thumbs.db` file, fails no command: `check`
+and `share` count such files in their summary, and `check` and `import` add that
+the import deletes them unless `import.image_types` keeps them by their content.
 
 `import` prints each finding that fails a folder, then starts the result of each
 folder with `PASS` or `FAIL` and prints the reason for a failure on the next line;

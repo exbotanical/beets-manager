@@ -52,29 +52,11 @@ def check_findings(findings: Iterable[Finding]) -> list[str]:
     return [finding.render() for finding in findings]
 
 
-def grouped_findings(findings: Sequence[Finding]) -> list[str]:
-    """Return one line per finding, and one per folder for its files of no media.
+def check_summary(report: CheckReport, *, deleted_on_import: bool = False) -> str:
+    """Return the run's counts, with the files of no media apart from failures.
 
-    A folder's type findings of two or more files share one line, where the first
-    of them would be.
+    ``deleted_on_import`` tells that an import deletes those files.
     """
-    by_folder: defaultdict[Path, list[Path]] = defaultdict(list)
-    for finding in findings:
-        if finding.check == TypeCheck.name:
-            by_folder[finding.path.parent].append(finding.path)
-    lines: list[str] = []
-    for finding in findings:
-        paths = by_folder.get(finding.path.parent, [])
-        if finding.check != TypeCheck.name or len(paths) == 1:
-            lines.append(finding.render())
-        elif finding.path == paths[0]:
-            folder = finding.path.parent
-            lines.append(f"{folder}: {TypeCheck.name}: {_not_media(paths)}")
-    return lines
-
-
-def check_summary(report: CheckReport, not_media: int = 0) -> str:
-    """Return the run's counts, with ``not_media`` type findings apart from failures."""
     checked = (
         f"checked {report.checked} of {plural(report.files, 'file')}"
         if report.interrupted
@@ -83,11 +65,14 @@ def check_summary(report: CheckReport, not_media: int = 0) -> str:
     hits = plural(report.cache_hits, "hit")
     misses = plural(report.cache_misses, "miss", "misses")
     counts = (
-        f"{plural(report.failures - not_media, 'failure')},"
-        f" {plural(report.warnings, 'warning')}"
+        f"{plural(report.failures, 'failure')}, {plural(report.warnings, 'warning')}"
     )
+    not_media = sum(finding.check == TypeCheck.name for finding in report.findings)
     if not_media:
         counts += f", {plural(not_media, 'file')} {NOT_MEDIA}"
+    if not_media and deleted_on_import:
+        kept = "it" if not_media == 1 else "them"
+        counts += f", deleted on import unless import.image_types keeps {kept}"
     parts = [
         f"{checked} in {report.duration_seconds:.1f} s",
         counts,
