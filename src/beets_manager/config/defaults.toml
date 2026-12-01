@@ -46,6 +46,7 @@ audible_dbfs = -90
 min_sample_rate_hz = 44100
 max_damaged_frames = 50
 signature_max_age_days = 3
+malware_parallel_scans = 8
 
 [import]
 image_types = { "image/jpeg" = "jpg", "image/png" = "png" }

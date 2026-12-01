@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from beets import __version__ as beets_version
 from music_manager_runtime.dependencies import inspect_programs
-from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
+from music_manager_runtime.testing import Recording, fake_tools
 
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.errors import EditorError, NoAnswerError, RuleError
@@ -21,6 +21,8 @@ from beets_manager.tools import Tool, programs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    from music_manager_runtime.processes import CommandRunner
 
     from beets_manager.checks.measurements import Measurement
     from beets_manager.config.model import CheckSettings
@@ -50,7 +52,7 @@ def version_recordings(
 
 def analyzer_context(
     check: CheckSettings,
-    runner: RecordedRunner,
+    runner: CommandRunner,
     notices: list[str] | None = None,
     clock: Callable[[], float] | None = None,
     tools: Iterable[Tool] = ALL_TOOLS,

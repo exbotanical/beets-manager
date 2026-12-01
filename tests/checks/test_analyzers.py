@@ -5,10 +5,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from music_manager_runtime.fs import Digest, FileStamp
 from music_manager_runtime.testing import RecordedRunner, Recording
 
 from beets_manager.checks.analyzers import (
+    CHUNKS_PER_SCAN,
     CLAMAV_DATE_FORMAT,
     AudioAnalyzer,
     ContentAnalyzer,
@@ -17,6 +20,7 @@ from beets_manager.checks.analyzers import (
     MalwareAnalyzer,
     StreamAnalyzer,
     ToolAnalyzer,
+    balanced_chunks,
     count_damaged_frames,
     is_lossless,
     old_signatures_notice,
@@ -33,6 +37,7 @@ from beets_manager.checks.measurements import (
 from beets_manager.errors import ToolError
 from beets_manager.tools import Tool
 from tests.fakes import StaticFacts, analyzer_context, version_recordings
+from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
     from beets_manager.config.model import Settings
@@ -41,9 +46,9 @@ DAMAGED = "[aist#0:0/mp3 @ 0x5555] Error submitting packet to decoder: Invalid d
 NOW = time.mktime(time.strptime("Sat Nov 29 12:00:00 2025", CLAMAV_DATE_FORMAT))
 
 
-def _subject(path: str, index: int = 0) -> FileSubject:
+def _subject(path: str, index: int = 0, size: int = 10) -> FileSubject:
     return FileSubject(
-        Path(path), Digest(index.to_bytes(32)), FileStamp(10, 0, index, 1)
+        Path(path), Digest(index.to_bytes(32)), FileStamp(size, 0, index, 1)
     )
 
 
@@ -301,6 +306,54 @@ def test_scanner_choice(
         [f"{scanner}-Signature", None],
         notices,
         int(scanner == "clamscan"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("ping", "workers", "files", "expected"),
+    [
+        (0, 12, 200, (3, 3 * CHUNKS_PER_SCAN)),
+        (0, 2, 200, (2, 2 * CHUNKS_PER_SCAN)),
+        (0, 12, 5, (3, 5)),
+        (1, 12, 200, (1, 1)),
+    ],
+)
+def test_plan_runs_clamdscan_in_parallel_and_clamscan_once(
+    tmp_path: Path,
+    ping: int,
+    workers: int,
+    files: int,
+    expected: tuple[int, int],
+) -> None:
+    check = isolated_settings(tmp_path, "check.malware_parallel_scans = 3").check
+    analyzer = MalwareAnalyzer(analyzer_context(check, _clam(ping, b"")))
+    subjects = [_subject(f"/a/{index}.flac", index) for index in range(files)]
+    plan = analyzer.plan(subjects, workers)
+    assert (plan.concurrency, len(plan.chunks)) == expected
+
+
+@given(
+    sizes=st.lists(st.integers(min_value=0, max_value=10**9), max_size=60),
+    count=st.integers(min_value=1, max_value=20),
+)
+def test_balanced_chunks_split_the_files_by_size(sizes: list[int], count: int) -> None:
+    subjects = [
+        _subject(f"/a/{index}.flac", index, size) for index, size in enumerate(sizes)
+    ]
+    chunks = balanced_chunks(subjects, count)
+    totals = [sum(subject.size for subject in chunk) for chunk in chunks]
+    # The totals of any two chunks differ by at most the largest file's size.
+    spread = max(totals, default=0) - min(totals, default=0)
+    assert (
+        sorted(subject.digest for chunk in chunks for subject in chunk),
+        len(chunks),
+        all(chunks),
+        spread <= max(sizes, default=0),
+    ) == (
+        sorted(subject.digest for subject in subjects),
+        min(count, len(sizes)),
+        True,
+        True,
     )
 
 

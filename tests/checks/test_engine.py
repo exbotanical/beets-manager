@@ -1,16 +1,19 @@
 import signal
+import threading
+from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from music_manager_runtime.processes import ChildRegistry
-from music_manager_runtime.progress import ProgressState
+from music_manager_runtime.processes import ChildRegistry, StreamedCommand
+from music_manager_runtime.progress import ProgressSnapshot, ProgressState
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 from music_manager_runtime.signals import ShutdownController
 from music_manager_runtime.testing import RecordedRunner, Recording
 
 from beets_manager.cache.store import MeasurementCache
-from beets_manager.checks.engine import CheckEngine, CheckReport
+from beets_manager.checks.engine import SCANNING, CheckEngine, CheckReport
 from beets_manager.checks.facts import AnalyzerRegistry, analyzer_types
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.errors import ToolError
@@ -18,8 +21,10 @@ from tests.fakes import analyzer_context, version_recordings
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
     from contextlib import ExitStack
-    from pathlib import Path
+    from pathlib import PurePath
+    from typing import BinaryIO
 
 type Recordings = list[tuple[tuple[str, ...], Recording]]
 
@@ -55,6 +60,100 @@ def _clamd(findings: str = "", status: int = 0) -> Recordings:
 
 
 BROKEN_FFMPEG: Recordings = [(("*/ffmpeg", "-i"), Recording(returncode=234))]
+WAIT_SECONDS = 10
+
+
+class _FakeClamAV:
+    """Answers each clamdscan or clamscan scan with a finding per infected file.
+
+    The first ``together`` clamdscan scans wait until all of them run, and each scan
+    calls ``on_scan`` with its index before it answers.
+    """
+
+    def __init__(
+        self,
+        infected: frozenset[str],
+        *,
+        clamd: bool = True,
+        together: int = 1,
+        on_scan: Callable[[int], None] = lambda _: None,
+    ) -> None:
+        self._infected: frozenset[str] = infected
+        self._together: threading.Barrier = threading.Barrier(together)
+        self._on_scan: Callable[[int], None] = on_scan
+        self._runner: RecordedRunner = RecordedRunner(
+            [
+                (("*/clamdscan", "--ping"), Recording(returncode=int(not clamd))),
+                *version_recordings(),
+            ]
+        )
+        self._lock: threading.Lock = threading.Lock()
+        self._scans: int = 0
+        self._running: int = 0
+        self.most_running: int = 0
+
+    def stream[T](
+        self, argv: Sequence[str], consume: Callable[[BinaryIO], T]
+    ) -> StreamedCommand[T]:
+        listing = next((a for a in argv if a.startswith("--file-list=")), None)
+        if listing is None:
+            return self._runner.stream(argv, consume)
+        with self._lock:
+            index = self._scans
+            self._scans += 1
+            self._running += 1
+            self.most_running = max(self.most_running, self._running)
+        if index < self._together.parties and argv[0].endswith("/clamdscan"):
+            _ = self._together.wait(WAIT_SECONDS)
+        self._on_scan(index)
+        paths = Path(listing.removeprefix("--file-list=")).read_text().splitlines()
+        if "--" in argv:
+            paths.extend(argv[argv.index("--") + 1 :])
+        found = [path for path in paths if path in self._infected]
+        output = "".join(f"{path}: Test-Signature FOUND\n" for path in found)
+        with self._lock:
+            self._running -= 1
+        value = consume(BytesIO(output.encode()))
+        return StreamedCommand(tuple(argv), int(bool(found)), b"", value)
+
+
+class _ProgressProbe:
+    """Records progress as ProgressState does, and waits for files to finish."""
+
+    def __init__(self) -> None:
+        self._state: ProgressState = ProgressState()
+        self._changed: threading.Condition = threading.Condition()
+
+    def begin(
+        self, phase: str, files: int, total_bytes: int, unit: str = "files"
+    ) -> None:
+        self._state.begin(phase, files, total_bytes, unit)
+
+    def started(self, path: PurePath) -> None:
+        self._state.started(path)
+
+    def flushed(self, nbytes: int) -> None:
+        self._state.flushed(nbytes)
+
+    def finished(self, path: PurePath) -> None:
+        self._state.finished(path)
+        with self._changed:
+            self._changed.notify_all()
+
+    def end(self) -> None:
+        self._state.end()
+
+    def scanned(self, files: int) -> ProgressSnapshot:
+        """Return the progress once ``files`` files are scanned, or at a timeout."""
+        with self._changed:
+            _ = self._changed.wait_for(
+                lambda: self._scanned_files() >= files, WAIT_SECONDS
+            )
+        return self._state.snapshot()
+
+    def _scanned_files(self) -> int:
+        snapshot = self._state.snapshot()
+        return snapshot.files_done if snapshot.phase == SCANNING else 0
 
 
 def _engine(
@@ -79,6 +178,44 @@ def _engine(
         children=ChildRegistry(),
         workers=2,
     )
+
+
+def _malware_engine(
+    directory: Path,
+    resources: ExitStack,
+    runner: _FakeClamAV,
+    *,
+    scans: int,
+    progress: _ProgressProbe | None = None,
+) -> CheckEngine:
+    directory.mkdir(exist_ok=True)
+    check = isolated_settings(
+        directory, f"check.malware_parallel_scans = {scans}"
+    ).check
+    suite = CheckSuite.from_settings(check).select({"malware"})
+    return CheckEngine(
+        suite=suite,
+        registry=AnalyzerRegistry(
+            analyzer_types(suite.measurements()), analyzer_context(check, runner)
+        ),
+        cache=resources.enter_context(
+            MeasurementCache.open(directory / "cache/checks.sqlite3")
+        ),
+        scanner=FolderScanner(PathPatterns(())),
+        shutdown=ShutdownController(lambda _: None),
+        progress=progress or ProgressState(),
+        children=ChildRegistry(),
+        workers=4,
+    )
+
+
+def _files(folder: Path, names: Sequence[str]) -> Path:
+    # Each file is larger than the next, so that the largest-first chunks follow
+    # ``names``.
+    folder.mkdir()
+    for index, name in enumerate(names):
+        _ = (folder / name).write_bytes(b"x" * 10 * (len(names) - index))
+    return folder
 
 
 def _run(engine: CheckEngine, *roots: Path) -> CheckReport:
@@ -222,3 +359,67 @@ def test_scanner_failure_raises(
     ]
     with pytest.raises(ToolError):
         _ = _run(_engine(tmp_path, resources, recordings), album)
+
+
+def test_parallel_clamdscan_scans_find_what_one_clamscan_finds(
+    tmp_path: Path, resources: ExitStack
+) -> None:
+    names = ["01.flac", "01.flac: b.flac", "odd\nname.flac", "02.flac", "03.flac"]
+    album = _files(tmp_path / "album", names)
+    infected = frozenset(str(album / name) for name in names[1:3])
+    clamd = _FakeClamAV(infected, together=3)
+    clamscan = _FakeClamAV(infected, clamd=False)
+    reports = [
+        _run(_malware_engine(tmp_path / "clamd", resources, clamd, scans=3), album),
+        _run(_malware_engine(tmp_path / "one", resources, clamscan, scans=3), album),
+    ]
+    lines = [_lines(report, album) for report in reports]
+    assert (lines[0], clamd.most_running, lines[1], len(lines[1])) == (
+        lines[1],
+        3,
+        lines[1],
+        2,
+    )
+
+
+def test_scan_progress_advances_as_each_chunk_finishes(
+    tmp_path: Path, resources: ExitStack
+) -> None:
+    album = _files(tmp_path / "album", ["01.flac", "02.flac", "03.flac"])
+    progress = _ProgressProbe()
+    seen: list[tuple[int, int]] = []
+
+    def wait_for_the_last_chunk(index: int) -> None:
+        if index:
+            snapshot = progress.scanned(index)
+            seen.append((snapshot.files_done, snapshot.bytes_done))
+
+    runner = _FakeClamAV(frozenset(), on_scan=wait_for_the_last_chunk)
+    engine = _malware_engine(tmp_path, resources, runner, scans=1, progress=progress)
+    _ = _run(engine, album)
+    assert seen == [(1, 30), (2, 50)]
+
+
+@pytest.mark.parametrize("signals", [1, 2])
+def test_a_stopped_scan_keeps_the_chunks_it_finished(
+    tmp_path: Path, resources: ExitStack, signals: int
+) -> None:
+    album = _files(tmp_path / "album", ["big.flac", "small.flac"])
+    infected = frozenset({str(album / "big.flac")})
+
+    def stop(index: int) -> None:
+        if index == 0:
+            for _ in range(signals):
+                engine.shutdown.receive(signal.SIGINT)
+
+    runner = _FakeClamAV(infected, on_scan=stop)
+    engine = _malware_engine(tmp_path, resources, runner, scans=1)
+    stopped = _run(engine, album)
+    again = _malware_engine(tmp_path, resources, _FakeClamAV(infected), scans=1)
+    resumed = _run(again, album)
+    assert (
+        stopped.interrupted,
+        resumed.cache_hits,
+        resumed.cache_misses,
+        _lines(resumed, album),
+    ) == (True, 1, 1, ["big.flac: malware: Test-Signature"])

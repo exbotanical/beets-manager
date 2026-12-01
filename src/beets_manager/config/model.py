@@ -78,6 +78,7 @@ class CheckSettings(FrozenModel):
     min_sample_rate_hz: Annotated[int, Field(gt=0)]
     max_damaged_frames: Annotated[int, Field(ge=0)]
     signature_max_age_days: Annotated[int, Field(ge=0)]
+    malware_parallel_scans: Annotated[int, Field(gt=0)]
 
 
 class ImportSettings(FrozenModel):

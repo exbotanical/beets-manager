@@ -1,6 +1,7 @@
 import os
 import time
-from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, as_completed
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING
@@ -75,12 +76,16 @@ class _GroupResult:
     facts: Facts
 
 
+# None stands for a chunk that a signal stopped before it started.
+type _ChunkFuture = Future[Mapping[Digest, Measurement] | None]
+
+
 @dataclass(slots=True)
 class _Batch:
     analyzer: BatchAnalyzer[Measurement]
     subjects: tuple[FileSubject, ...]
     reserved_cores: int
-    future: Future[Mapping[Digest, Measurement]]
+    chunks: dict[_ChunkFuture, tuple[FileSubject, ...]]
 
 
 @dataclass(slots=True)
@@ -116,8 +121,8 @@ class CheckEngine:
         groups = _group(subjects)
         run = _Run(groups, self._load_cached(groups, versions), metrics)
         now, later = self.suite.partition(self._is_batch)
-        with ThreadPoolExecutor(1, thread_name_prefix="batch") as batch_pool:
-            batches = self._start_batches(batch_pool, run)
+        with ExitStack() as batch_pools:
+            batches = self._start_batches(batch_pools, run)
             reserved = sum(batch.reserved_cores for batch in batches)
             results = self._analyze(now, max(1, self.workers - reserved), run)
             self._finish_batches(batches, run)
@@ -173,7 +178,7 @@ class CheckEngine:
     def _is_batch(self, model: type[Measurement]) -> bool:
         return isinstance(self.registry.analyzer(model), BatchAnalyzer)
 
-    def _start_batches(self, pool: ThreadPoolExecutor, run: _Run) -> list[_Batch]:
+    def _start_batches(self, pools: ExitStack, run: _Run) -> list[_Batch]:
         batches: list[_Batch] = []
         for analyzer in self.registry.batch_analyzers():
             subjects = tuple(
@@ -183,12 +188,33 @@ class CheckEngine:
             )
             run.hits += len(run.groups) - len(subjects)
             if subjects:
-                # Resolved here, before the batch thread starts, so that only this
-                # thread chooses the scanner.
-                reserved = analyzer.reserved_cores()
-                future = pool.submit(analyzer.measure_many, subjects)
-                batches.append(_Batch(analyzer, subjects, reserved, future))
+                batches.append(self._start_batch(pools, analyzer, subjects))
         return batches
+
+    def _start_batch(
+        self,
+        pools: ExitStack,
+        analyzer: BatchAnalyzer[Measurement],
+        subjects: tuple[FileSubject, ...],
+    ) -> _Batch:
+        # Resolved here, before the batch threads start, so that only this thread
+        # chooses the scanner.
+        reserved = analyzer.reserved_cores()
+        plan = analyzer.plan(subjects, self.workers)
+        pool = ThreadPoolExecutor(plan.concurrency, thread_name_prefix="batch")
+        _ = pools.callback(pool.shutdown, cancel_futures=True)
+        chunks = {
+            pool.submit(self._measure_chunk, analyzer, chunk): chunk
+            for chunk in plan.chunks
+        }
+        return _Batch(analyzer, subjects, reserved, chunks)
+
+    def _measure_chunk(
+        self, analyzer: BatchAnalyzer[Measurement], chunk: tuple[FileSubject, ...]
+    ) -> Mapping[Digest, Measurement] | None:
+        if self.shutdown.draining:
+            return None
+        return analyzer.measure_many(chunk)
 
     def _analyze(
         self, suite: CheckSuite, workers: int, run: _Run
@@ -264,27 +290,42 @@ class CheckEngine:
             subjects = batch.subjects
             self.progress.begin(SCANNING, len(subjects), sum(s.size for s in subjects))
             try:
-                measurements = batch.future.result()
-            except AppError:
-                if self.shutdown.aborting:
-                    continue
-                raise
+                for future in as_completed(batch.chunks):
+                    measurements = self._chunk_result(future)
+                    if measurements is not None:
+                        chunk = batch.chunks[future]
+                        self._record_chunk(batch.analyzer, chunk, measurements, run)
             finally:
                 self.progress.end()
-            for subject in subjects:
-                measurement = measurements[subject.digest]
-                payload = measurement.model_dump_json()
-                run.cached[subject.digest][batch.analyzer.name] = payload
-                run.misses += 1
-                if _unchanged((subject,)):
-                    run.rows.append(
-                        CacheRow(
-                            subject.digest,
-                            batch.analyzer.name,
-                            batch.analyzer.version(),
-                            payload,
-                        )
-                    )
+
+    def _chunk_result(
+        self, future: _ChunkFuture
+    ) -> Mapping[Digest, Measurement] | None:
+        try:
+            return future.result()
+        except AppError:
+            if self.shutdown.aborting:
+                return None
+            raise
+
+    def _record_chunk(
+        self,
+        analyzer: BatchAnalyzer[Measurement],
+        chunk: Iterable[FileSubject],
+        measurements: Mapping[Digest, Measurement],
+        run: _Run,
+    ) -> None:
+        for subject in chunk:
+            payload = measurements[subject.digest].model_dump_json()
+            run.cached[subject.digest][analyzer.name] = payload
+            run.misses += 1
+            if _unchanged((subject,)):
+                run.rows.append(
+                    CacheRow(subject.digest, analyzer.name, analyzer.version(), payload)
+                )
+            self.progress.flushed(subject.size)
+            self.progress.finished(subject.path)
+        self._flush(run)
 
     def _evaluate_later(
         self,

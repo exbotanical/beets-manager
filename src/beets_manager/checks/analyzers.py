@@ -1,6 +1,8 @@
 import hashlib
+import heapq
 import re
 import tempfile
+import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -42,6 +44,9 @@ CLAMAV_FOUND_SUFFIX = " FOUND"
 CLAMAV_STATUSES = frozenset({0, 1})
 CLAMAV_DATE_FORMAT = "%a %b %d %H:%M:%S %Y"
 SECONDS_PER_DAY = 86_400
+# Each clamdscan process scans its files one at a time, so several run at once; with
+# this many chunks per process, the progress advances as each chunk finishes.
+CHUNKS_PER_SCAN = 16
 # The output options of the decode: mono float32 PCM on stdout, or every audio stream
 # decoded and discarded.
 PCM_OUTPUT = ("-map", "0:a:0", "-ac", "1", "-f", "f32le", "-")
@@ -82,6 +87,14 @@ class AnalyzerContext:
         return status.version_line
 
 
+@dataclass(frozen=True, slots=True)
+class BatchPlan:
+    """The chunks that ``measure_many`` measures, and how many it measures at once."""
+
+    chunks: tuple[tuple[FileSubject, ...], ...]
+    concurrency: int
+
+
 class MeasurementSource(Protocol):
     def get[M: Measurement](self, model: type[M]) -> M: ...
 
@@ -113,7 +126,10 @@ class Analyzer[M: Measurement](ABC):
 
 
 class BatchAnalyzer[M: Measurement](Analyzer[M], ABC):
-    """Measures many files in one tool invocation, on a thread of its own."""
+    """Measures many files per tool invocation, on threads of its own."""
+
+    @abstractmethod
+    def plan(self, subjects: Sequence[FileSubject], workers: int) -> BatchPlan: ...
 
     @abstractmethod
     def measure_many(self, subjects: Sequence[FileSubject]) -> Mapping[Digest, M]: ...
@@ -306,6 +322,7 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
         super().__init__(context)
         # Each command builds one analyzer, which judges the signatures once.
         self._signatures_judged: bool = False
+        self._signatures_lock: threading.Lock = threading.Lock()
 
     @override
     def version(self) -> str:
@@ -313,7 +330,15 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
 
     @override
     def reserved_cores(self) -> int:
-        return int(self._scanner[0] == self._tool(Tool.CLAMSCAN))
+        return int(self._uses_clamscan)
+
+    @override
+    def plan(self, subjects: Sequence[FileSubject], workers: int) -> BatchPlan:
+        if self._uses_clamscan:
+            # clamscan loads the signatures in each process.
+            return BatchPlan((tuple(subjects),), 1)
+        scans = min(workers, self._context.settings.malware_parallel_scans)
+        return BatchPlan(balanced_chunks(subjects, scans * CHUNKS_PER_SCAN), scans)
 
     @override
     def measure_many(
@@ -352,16 +377,21 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
                 capture(self._context.runner, [clamdscan, "--ping", "1"]).returncode
                 == 0
             ):
-                return (clamdscan, "--fdpass", "--multiscan")
+                return (clamdscan, "--fdpass")
         self._context.notify(
             "clamd does not answer, so clamscan scans the files one at a time"
         )
         return (self._tool(Tool.CLAMSCAN),)
 
+    @property
+    def _uses_clamscan(self) -> bool:
+        return self._scanner[0] == self._tool(Tool.CLAMSCAN)
+
     def _warn_old_signatures(self) -> None:
-        if self._signatures_judged:
-            return
-        self._signatures_judged = True
+        with self._signatures_lock:
+            if self._signatures_judged:
+                return
+            self._signatures_judged = True
         version_line = self._context.version_line(Tool.CLAMSCAN)
         age_days = signature_age_days(version_line, self._context.clock())
         if (
@@ -369,6 +399,23 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
             and age_days > self._context.settings.signature_max_age_days
         ):
             self._context.notify(old_signatures_notice(age_days))
+
+
+def balanced_chunks(
+    subjects: Sequence[FileSubject], count: int
+) -> tuple[tuple[FileSubject, ...], ...]:
+    """Split ``subjects`` into at most ``count`` chunks of similar total size.
+
+    Each file, largest first, joins the chunk with the fewest bytes so far, and of
+    those the chunk with the fewest files, so that no chunk is empty.
+    """
+    chunks: list[list[FileSubject]] = [[] for _ in range(min(count, len(subjects)))]
+    loads = [(0, 0, index) for index in range(len(chunks))]
+    for subject in sorted(subjects, key=lambda subject: subject.size, reverse=True):
+        size, files, index = heapq.heappop(loads)
+        chunks[index].append(subject)
+        heapq.heappush(loads, (size + subject.size, files + 1, index))
+    return tuple(tuple(chunk) for chunk in chunks)
 
 
 def signature_age_days(version_line: str, now: float) -> int | None:
