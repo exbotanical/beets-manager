@@ -260,6 +260,7 @@ def test_beets_secrets_never_reach_the_log(environment: Path) -> None:
         ["import", "--replace", "one"],
         ["import", "--dry-run", "one"],
         ["import", "--apply", "--bogus"],
+        ["import", "--apply", "--no-musicbrainz"],
     ],
 )
 def test_import_usage_errors_exit_2(

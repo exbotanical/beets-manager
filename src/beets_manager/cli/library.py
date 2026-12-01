@@ -12,7 +12,7 @@ from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Collection, Generator, Mapping
     from pathlib import Path
 
     from beets_manager.adapter.beets.views import OverlayValue
@@ -23,10 +23,13 @@ COPYING = "copying the beets library"
 
 
 def beets_runtime(
-    context: AppContext, overlay: Mapping[str, OverlayValue] = NO_OVERLAY
+    context: AppContext,
+    overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
+    disabled: Collection[str] = (),
 ) -> BeetsRuntime:
     guard = BeetsGuard(context.runner, context.search_path, context.warn)
-    return BeetsRuntime.start(context.settings.beets, context.redactor, guard, overlay)
+    beets = context.settings.beets
+    return BeetsRuntime.start(beets, context.redactor, guard, overlay, disabled)
 
 
 def live_library(context: AppContext) -> LibraryBackend:
@@ -37,9 +40,10 @@ def scratch_library(
     context: AppContext,
     scratch_dir: Path,
     overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
+    disabled: Collection[str] = (),
 ) -> tuple[LibraryBackend, Matcher]:
     """Copy the live library into ``scratch_dir`` and open the copy."""
-    runtime = beets_runtime(context, overlay)
+    runtime = beets_runtime(context, overlay, disabled)
     live = runtime.library_path
     size = live.stat().st_size if live.is_file() else 0
     progress = context.progress()

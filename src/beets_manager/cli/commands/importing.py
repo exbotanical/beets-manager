@@ -8,7 +8,7 @@ from music_manager_runtime.errors import UsageError
 from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
-from beets_manager.adapter.beets.runtime import lookup_overlay
+from beets_manager.adapter.beets.runtime import MUSICBRAINZ_PLUGIN, lookup_overlay
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
@@ -75,6 +75,25 @@ class ApplyOptions:
     dry_run: Flag = False
 
 
+@Parameter(name="*")
+@dataclass(frozen=True, kw_only=True)
+class MatchOptions:
+    """How the folders are matched.
+
+    Parameters
+    ----------
+    release_id
+        Match the one folder only against this MusicBrainz or Discogs release, at
+        any similarity.
+    no_musicbrainz
+        Match without MusicBrainz, as lookup.musicbrainz = false does.
+
+    """
+
+    release_id: Annotated[str | None, Parameter(name=["--id", "-i"])] = None
+    no_musicbrainz: Flag = False
+
+
 @dataclass(frozen=True, slots=True)
 class _Request:
     paths: Sequence[Path]
@@ -82,6 +101,7 @@ class _Request:
 
 
 DEFAULT_OPTIONS = ApplyOptions()
+DEFAULT_MATCHING = MatchOptions()
 
 
 @app.default
@@ -90,7 +110,7 @@ def import_folders(
     /,
     *,
     options: ApplyOptions = DEFAULT_OPTIONS,
-    release_id: Annotated[str | None, Parameter(name=["--id", "-i"])] = None,
+    matching: MatchOptions = DEFAULT_MATCHING,
     skip: Annotated[
         tuple[str, ...], Parameter(name=["--skip", "-s"], negative=())
     ] = (),
@@ -105,34 +125,31 @@ def import_folders(
         --apply, the folder of each saved plan.
     options
         How the plans are applied.
-    release_id
-        Match the one folder only against this MusicBrainz or Discogs release, at
-        any similarity.
+    matching
+        How the folders are matched.
     skip
         Do not check files whose absolute path matches this glob; repeatable.
     ctx
         The services of this invocation.
 
     """
-    folders = paths or []
+    request = _Request(paths or [], skip)
     if options.apply:
-        if release_id is not None:
-            message = "--id cannot be given with --apply"
+        if matching.release_id is not None or matching.no_musicbrainz:
+            given = "--id" if matching.release_id is not None else "--no-musicbrainz"
+            message = f"{given} cannot be given with --apply"
             raise UsageError(message)
-        return _apply(ctx, _Request(folders, skip), dry_run=options.dry_run)
+        return _apply(ctx, request, dry_run=options.dry_run)
     if options.dry_run:
         message = "--dry-run needs --apply"
         raise UsageError(message)
-    return _propose(ctx, folders, release_id, skip)
+    return _propose(ctx, request, matching)
 
 
-def _propose(
-    ctx: AppContext,
-    paths: Sequence[Path],
-    release_id: str | None,
-    skip: Sequence[str],
-) -> ExitCode:
-    folders = resolve_folders(paths, ctx.settings.paths)
+def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> ExitCode:
+    folders = resolve_folders(request.paths, ctx.settings.paths)
+    release_id = matching.release_id
+    musicbrainz = ctx.settings.lookup.musicbrainz and not matching.no_musicbrainz
     if release_id is not None and len(folders) != 1:
         message = "--id takes exactly one folder"
         raise UsageError(message)
@@ -140,7 +157,8 @@ def _propose(
     ctx.notify(render.propose_start(folders, files))
     with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
         overlay = lookup_overlay(ctx.settings.lookup)
-        library, matcher = scratch_library(ctx, Path(scratch_dir), overlay)
+        disabled = () if musicbrainz else (MUSICBRAINZ_PLUGIN,)
+        library, matcher = scratch_library(ctx, Path(scratch_dir), overlay, disabled)
         service = ProposeService(
             library=library,
             matcher=matcher,
@@ -149,7 +167,7 @@ def _propose(
             shutdown=ctx.shutdown,
             audio_extensions=ctx.settings.check.audio_extensions,
         )
-        check = check_scanned(ctx, engine, files, skip)
+        check = check_scanned(ctx, engine, files, request.skip)
         proposals: list[FolderProposal] = []
         for proposal in service.propose(folders, files, check, release_id):
             proposals.append(proposal)

@@ -20,7 +20,7 @@ from beets_manager.adapter.beets.views import OverlayValue, config_view
 from beets_manager.errors import LibraryError
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator, Mapping
+    from collections.abc import Collection, Generator, Iterator, Mapping
 
     from music_manager_runtime.logs import RedactingFilter
 
@@ -37,6 +37,7 @@ NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
 SOURCE_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType(
     {"musicbrainz.genres": True}
 )
+MUSICBRAINZ_PLUGIN = "musicbrainz"
 
 
 def lookup_overlay(settings: LookupSettings) -> dict[str, OverlayValue]:
@@ -63,13 +64,16 @@ class BeetsRuntime:
         redactor: RedactingFilter,
         guard: BeetsGuard,
         overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
+        disabled: Collection[str] = (),
     ) -> Self:
+        """Set up beets; ``disabled`` adds to the plugins that ``settings`` disables."""
         # The order of beet's own setup: config, overlay, plugins, then the library.
         if settings.config_dir is not None:
             os.environ[BEETS_DIR_VARIABLE] = str(settings.config_dir)
         config.clear()
         config.read()
-        config_view(("disabled_plugins",)).set(list(settings.disabled_plugins))
+        plugins_off = [*settings.disabled_plugins, *disabled]
+        config_view(("disabled_plugins",)).set(plugins_off)
         for key, value in {**SOURCE_OVERLAY, **overlay}.items():
             config_view(tuple(key.split("."))).set(
                 list(value) if isinstance(value, tuple) else value

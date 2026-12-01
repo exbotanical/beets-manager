@@ -1,11 +1,16 @@
 import re
 from typing import TYPE_CHECKING
 
+import pytest
 from beets import config
 from music_manager_runtime.testing import Recording
 
 from beets_manager.cli.codes import ExitCode
-from beets_manager.cli.commands.importing import ApplyOptions, import_folders
+from beets_manager.cli.commands.importing import (
+    ApplyOptions,
+    MatchOptions,
+    import_folders,
+)
 from beets_manager.importing.plan import PlanStore
 from tests.audio import write_flac
 from tests.cli.harness import Harness
@@ -123,6 +128,40 @@ def test_propose_sets_the_search_limit_of_each_source(
         config["musicbrainz"]["search_limit"].get(int),
         config["discogs"]["search_limit"].get(int),
     ) == (ExitCode.OK, 4, 6)
+
+
+@pytest.mark.parametrize(
+    ("setting", "flag", "loaded"),
+    [
+        ("true", False, True),
+        ("true", True, False),
+        ("false", False, False),
+    ],
+    ids=["default", "flag", "setting"],
+)
+def test_propose_without_musicbrainz_disables_its_plugin(
+    beets_env: BeetsEnv, tmp_path: Path, setting: str, *, flag: bool, loaded: bool
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
+    folder = tmp_path / "downloads/drumming"
+    recordings = _album(folder)
+    harness = Harness(
+        tmp_path,
+        f'beets.config_dir = "{beets_env.root}"',
+        'beets.disabled_plugins = ["chroma"]',
+        f"lookup.musicbrainz = {setting}",
+    )
+    code = harness.run(
+        lambda ctx: import_folders(
+            [folder], matching=MatchOptions(no_musicbrainz=flag), ctx=ctx
+        ),
+        recordings,
+    )
+    disabled = config["disabled_plugins"].as_str_seq()
+    assert (code, disabled) == (
+        ExitCode.OK,
+        ["chroma"] if loaded else ["chroma", "musicbrainz"],
+    )
 
 
 def test_failed_folders_are_listed_with_their_reasons_and_exit_1(

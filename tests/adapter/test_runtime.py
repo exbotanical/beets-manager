@@ -47,7 +47,9 @@ def test_an_import_runs_no_lastgenre_stage_that_the_beets_config_enables(
 def test_the_lookup_overlay_sets_each_source_s_search_limit(
     beets_env: BeetsEnv, discogs: int | None, expected: int
 ) -> None:
-    lookup = LookupSettings(musicbrainz_search_limit=3, discogs_search_limit=discogs)
+    lookup = LookupSettings(
+        musicbrainz=True, musicbrainz_search_limit=3, discogs_search_limit=discogs
+    )
     options = {"musicbrainz": {"search_limit": 9}, "discogs": {"search_limit": 7}}
     _restart(beets_env, options, lookup_overlay(lookup))
     assert (

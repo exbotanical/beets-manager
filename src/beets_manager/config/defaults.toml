@@ -12,6 +12,7 @@ legacy_check_cache = "~/.cache/soulseek/check.tsv"
 disabled_plugins = ["chroma", "proposal", "candidates"]
 
 [lookup]
+musicbrainz = true
 musicbrainz_search_limit = 3
 
 [check]

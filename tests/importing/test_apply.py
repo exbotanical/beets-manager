@@ -7,7 +7,11 @@ from music_manager_runtime.errors import UsageError
 from music_manager_runtime.progress import ProgressState
 
 from beets_manager.cli.codes import ExitCode
-from beets_manager.cli.commands.importing import ApplyOptions, import_folders
+from beets_manager.cli.commands.importing import (
+    ApplyOptions,
+    MatchOptions,
+    import_folders,
+)
 from beets_manager.errors import (
     EditorError,
     ImportVerificationError,
@@ -82,7 +86,9 @@ class World:
         self, folders: Sequence[Path], release_id: str | None = None
     ) -> ExitCode:
         return self.harness.run(
-            lambda ctx: import_folders(list(folders), release_id=release_id, ctx=ctx),
+            lambda ctx: import_folders(
+                list(folders), matching=MatchOptions(release_id=release_id), ctx=ctx
+            ),
             self.recordings,
         )
 
