@@ -58,6 +58,8 @@ class Matched:
     report: MatchReport
     files: tuple[PlannedFile, ...]
     replacement: AlbumRecord | None
+    # The source name of the album artist's library albums.
+    artist_albums: str
     category: Tally
     genres: tuple[Proposed, ...]
 
@@ -181,6 +183,7 @@ class ProposeService:
     def _matched(self, report: MatchReport, spellings: Mapping[str, str]) -> Matched:
         best = report.best
         artist = best.artist
+        artist_albums = f"albums by {artist}"
         # Read before the preview, which removes a replaced album from the copy.
         by_artist = self.library.albums(FieldEquals("albumartist", artist))
         replacement = replacement_target(
@@ -191,12 +194,13 @@ class ProposeService:
             report=report,
             files=files,
             replacement=replacement,
+            artist_albums=artist_albums,
             category=most_common(album.category for album in by_artist),
             genres=proposed_genres(
                 [
                     GenreSource(f"{best.source} release", report.release_genres),
                     GenreSource("the files' tags", report.tag_genres),
-                    GenreSource(f"albums by {artist}", artist_genres(by_artist)),
+                    GenreSource(artist_albums, artist_genres(by_artist)),
                 ],
                 spellings,
             ),
@@ -235,9 +239,7 @@ def _plan(
         tracks=len(matched.files),
         destination=matched.files[0].destination.parent,
         files=matched.files,
-        category=Proposed(
-            value=matched.category.value, source=f"albums by {report.best.artist}"
-        ),
+        category=Proposed(value=matched.category.value, source=matched.artist_albums),
         genres=matched.genres,
         missing=len(missing),
         missing_note=missing_note(report.tracks),
