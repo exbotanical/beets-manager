@@ -73,7 +73,7 @@ def replacement_target(
     items_of: Callable[[int], Sequence[ItemRecord]],
     library: Path,
 ) -> AlbumRecord | None:
-    """Return the one album that blocks the import, if ``--replace`` may replace it.
+    """Return the one album that blocks the import, if the import may replace it.
 
     It must be outside the archive, with every file in one folder in the library.
     """

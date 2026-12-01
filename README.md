@@ -100,9 +100,6 @@ beets-manager import ~/Downloads/soulseek/complete/album --id 1a2b3c4d-...
 # Ask about each saved plan, then import it; --dry-run prints every change only.
 beets-manager import --apply --dry-run
 
-# Also import an album that replaces a library album outside the archive.
-beets-manager import --apply --replace ~/Downloads/soulseek/complete/album
-
 # Share an artist's albums, list the rules, and make the share match them.
 beets-manager share add --artist 'Nurse With Wound'
 beets-manager share list
@@ -120,6 +117,18 @@ beets-manager cache clear
 # and share drift.
 beets-manager doctor
 ```
+
+`import --apply` asks every question of every album before the first import. When
+a plan replaces a library album outside the archive, the questions of that album
+include `replace it? [y/N]`, after a warning that names the library album by album
+artist, album, year, file formats, and folder. An answer of `y` or `yes` imports
+the album, removes the library album's rows without deleting its files, moves its
+folder to `paths.replaced`, appends the move to `paths.replaced_log`, and moves the
+imported album to the path it has without the old album beside it; the old folder
+stays in place when other library tracks are in it. Any other answer skips the
+album with the reason `not replacing FOLDER` and keeps its plan. With `--dry-run`,
+the command asks the same question and prints the removal and the move without
+making them.
 
 `cache stats` reports the rows of an analyzer whose program is not installed as
 version unknown, and `cache prune` keeps those rows.

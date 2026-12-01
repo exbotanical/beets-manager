@@ -62,15 +62,12 @@ class ApplyOptions:
     ----------
     apply
         Import each folder as its plan says, after asking about each album.
-    replace
-        With --apply, also import the albums whose plan replaces a library album.
     dry_run
         With --apply, ask the questions and print every change without making it.
 
     """
 
     apply: Flag = False
-    replace: Flag = False
     dry_run: Flag = False
 
 
@@ -78,7 +75,6 @@ class ApplyOptions:
 class _Request:
     paths: Sequence[Path]
     skip: Sequence[str]
-    replace: bool
 
 
 DEFAULT_OPTIONS = ApplyOptions()
@@ -119,10 +115,9 @@ def import_folders(
         if release_id is not None:
             message = "--id cannot be given with --apply"
             raise UsageError(message)
-        request = _Request(folders, skip, replace=options.replace)
-        return _apply(ctx, request, dry_run=options.dry_run)
-    if options.replace or options.dry_run:
-        message = "--replace and --dry-run need --apply"
+        return _apply(ctx, _Request(folders, skip), dry_run=options.dry_run)
+    if options.dry_run:
+        message = "--dry-run needs --apply"
         raise UsageError(message)
     return _propose(ctx, folders, release_id, skip)
 
@@ -267,7 +262,7 @@ def _decisions(
         prompter=ctx.prompter(),
         say=ctx.notify_detail,
         in_use=values_in_use(library),
-        replace_allowed=request.replace,
+        library=library,
     )
     decisions = decide(plans, questions)
     for decision in decisions:

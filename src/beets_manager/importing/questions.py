@@ -1,11 +1,13 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from beets_manager.files import file_extension
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
 
-    from beets_manager.importing.plan import ImportPlan
-    from beets_manager.library.backend import FieldValue
+    from beets_manager.importing.plan import ImportPlan, Replacement
+    from beets_manager.library.backend import FieldValue, LibraryBackend
 
 YES = frozenset({"y", "yes"})
 NO_GENRES = "-"
@@ -59,7 +61,7 @@ class Questions:
     prompter: Prompter
     say: Callable[[str], None]
     in_use: InUse
-    replace_allowed: bool
+    library: LibraryBackend
 
     def ask(self, plan: ImportPlan) -> Decision | Skipped:
         self.say(f"\n{plan.folder}\n  -> {plan.destination}")
@@ -68,14 +70,28 @@ class Questions:
         ):
             return Skipped(plan, "it is incomplete")
         if plan.replacement is not None:
-            if not self.replace_allowed:
-                return Skipped(plan, "it replaces an album; rerun with --replace")
-            self.say(f"  WARNING: this replaces the album in {plan.replacement.folder}")
+            self.say(f"  WARNING: this replaces {self._replaced(plan.replacement)}")
             if not self._yes("  replace it?"):
-                return Skipped(plan, "the replacement was refused")
+                return Skipped(plan, f"not replacing {plan.replacement.folder}")
         category = self._value("category", plan.category, self.in_use.categories)
         genres = self._genres(plan.genres)
         return Decision(plan, category, genres, replace=plan.replacement is not None)
+
+    def _replaced(self, replacement: Replacement) -> str:
+        """Return the album's artist, title, year, file formats, and folder."""
+        folder = replacement.folder
+        album = self.library.album(replacement.album_id)
+        if album is None:
+            return f"the library album in {folder}"
+        items = self.library.album_items(album.id)
+        formats = sorted({file_extension(item.path).upper() for item in items} - {""})
+        details = [str(album.year)] if album.year else []
+        if formats:
+            details.append("/".join(formats))
+        named = f"{album.albumartist} - {album.album}"
+        if details:
+            named += f" ({', '.join(details)})"
+        return f"{named} in {folder}"
 
     def _yes(self, question: str) -> bool:
         return self.prompter.ask(f"{question} [y/N]: ").lower() in YES

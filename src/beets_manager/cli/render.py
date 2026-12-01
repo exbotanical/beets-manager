@@ -180,7 +180,7 @@ def _matched_lines(matched: Matched) -> list[str]:
         ),
     ]
     if (replaced := matched.replacement) is not None:
-        lines.append(f"  replace   {replaced.path} (--apply --replace asks first)")
+        lines.append(f"  replace   {replaced.path} (--apply asks first)")
     return lines
 
 
