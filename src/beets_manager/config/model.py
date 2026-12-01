@@ -62,6 +62,7 @@ class LookupSettings(FrozenModel):
     musicbrainz_search_limit: Annotated[int, Field(ge=1)]
     # None keeps the discogs.search_limit of the beets configuration.
     discogs_search_limit: Annotated[int, Field(ge=1)] | None = None
+    stop_after_musicbrainz_errors: Annotated[int, Field(ge=1)]
 
 
 class CheckSettings(FrozenModel):

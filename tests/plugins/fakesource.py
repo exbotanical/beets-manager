@@ -3,20 +3,22 @@
 ``fakesource.releases`` names the file; tests write it before they match. beets
 loads plugins once per process, and it adds a data source penalty to every
 candidate when more than one metadata source is loaded, so this one source also
-answers in the shape of beets' Discogs source.
+answers in the shape of beets' Discogs source. As beets' MusicBrainz and Discogs
+sources do, it searches through beets' search API, which logs a failed search.
 """
 
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 
 from beets.autotag.hooks import AlbumInfo, TrackInfo
-from beets.metadata_plugins import MetadataSourcePlugin
+from beets.metadata_plugins import IDResponse, SearchApiMetadataSourcePlugin
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from beets.library import Item
+    from beets.metadata_plugins import QueryType, SearchParams
 
 
 class FakeTrack(BaseModel):
@@ -74,7 +76,7 @@ class FakeCatalog(BaseModel):
         return info
 
 
-class FakeSourcePlugin(MetadataSourcePlugin):
+class FakeSourcePlugin(SearchApiMetadataSourcePlugin[IDResponse]):
     @override
     def album_for_id(self, album_id: str) -> AlbumInfo | None:
         catalog = self._catalog()
@@ -87,15 +89,22 @@ class FakeSourcePlugin(MetadataSourcePlugin):
         return None
 
     @override
-    def candidates(
-        self, items: Sequence[Item], artist: str, album: str, va_likely: bool
-    ) -> list[AlbumInfo]:
-        catalog = self._catalog()
-        return [catalog.info(release) for release in catalog.releases]
+    def get_search_query_with_filters(
+        self,
+        query_type: QueryType,
+        items: Sequence[Item],
+        artist: str,
+        name: str,
+        va_likely: bool,
+    ) -> tuple[str, dict[str, str]]:
+        return f"{artist} {name}", {}
 
     @override
-    def item_candidates(self, item: Item, artist: str, title: str) -> list[TrackInfo]:
-        return []
+    def get_search_response(self, params: SearchParams) -> list[IDResponse]:
+        if params.query_type != "album":
+            return []
+        releases = self._catalog().releases[: params.limit]
+        return [IDResponse(id=release.album_id) for release in releases]
 
     def _catalog(self) -> FakeCatalog:
         path = Path(self.config["releases"].as_filename())

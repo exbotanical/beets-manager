@@ -36,20 +36,25 @@ if TYPE_CHECKING:
 
 # The flexible field that the archive path formats select on.
 ARCHIVE_FIELD = "archive"
-# beets logs a metadata source's exception with this prefix and drops it.
-SOURCE_ERROR_PREFIX = "Error in '"
+# beets logs a metadata source's exception with one of these prefixes and drops it:
+# "Error in 'MusicBrainz.candidates': ..." (beets/metadata_plugins.py:74), and
+# "Error searching MusicBrainz: ..." (beets/metadata_plugins.py:431).
+CALL_ERROR_PREFIX = "Error in '"
+SEARCH_ERROR_PREFIX = "Error searching "
 
 
 class _SourceErrors(logging.Handler):
     def __init__(self) -> None:
         super().__init__(logging.ERROR)
         self.messages: list[str] = []
+        self.sources: dict[str, None] = {}
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
         message = record.getMessage()
-        if message.startswith(SOURCE_ERROR_PREFIX):
+        if (source := _failed_source(message)) is not None:
             self.messages.append(message)
+            self.sources[source] = None
 
 
 class BeetsMatcher:
@@ -81,9 +86,11 @@ class BeetsMatcher:
             (match for match in proposal.candidates if isinstance(match, AlbumMatch)),
             None,
         )
+        failed = tuple(errors.sources)
         if best is None:
             if errors.messages:
-                return NoMatch(f"metadata source error: {errors.messages[0]}")
+                reason = f"metadata source error: {errors.messages[0]}"
+                return NoMatch(reason, failed)
             return NoMatch("no candidates")
         self._last = best
         info = best.info
@@ -106,6 +113,7 @@ class BeetsMatcher:
             duplicates=self._albums(release_album.duplicates_query(keys)),
             duplicate_key=tuple(str(release_album.get(key)) for key in keys),
             minimum_similarity=1 - float(threshold),
+            failed_sources=failed,
         )
 
     def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
@@ -166,6 +174,15 @@ def _source_errors() -> Generator[_SourceErrors]:
         yield handler
     finally:
         logger.removeHandler(handler)
+
+
+def _failed_source(message: str) -> str | None:
+    """Return the data source that a beets source error names, if it is one."""
+    if message.startswith(CALL_ERROR_PREFIX):
+        return message.removeprefix(CALL_ERROR_PREFIX).partition(".")[0]
+    if message.startswith(SEARCH_ERROR_PREFIX):
+        return message.removeprefix(SEARCH_ERROR_PREFIX).partition(":")[0]
+    return None
 
 
 def _candidate(match: AlbumMatch) -> Candidate:

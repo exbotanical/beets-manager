@@ -58,7 +58,7 @@ them. An invalid file stops every command with exit code 2.
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `[paths]`     | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced`, `replaced_log`, `archive_subfolder`, `legacy_check_cache`                            |
 | `[beets]`     | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                     |
-| `[lookup]`    | `musicbrainz` (`false` matches without MusicBrainz, as `import --no-musicbrainz` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`)                                                                  |
+| `[lookup]`    | `musicbrainz` (`false` matches without MusicBrainz, as `import --no-musicbrainz` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_musicbrainz_errors`                                 |
 | `[check]`     | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days` |
 | `[import]`    | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                 |
 | `[resources]` | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                           |
@@ -141,6 +141,14 @@ failed request up to 6 times. `import --no-musicbrainz`, or
 `disabled_plugins`, so that `import` matches the folders against the other sources
 only. `import --apply` ignores `lookup.musicbrainz` and rejects `--no-musicbrainz`,
 because it looks up the release that each plan names.
+
+beets matches a folder whose MusicBrainz search or lookup fails against the other
+sources. When `lookup.stop_after_musicbrainz_errors` folders in a row get a
+MusicBrainz error, `import` stops before the remaining folders and keeps their
+plans; after its summary, it prints one notice that names the MusicBrainz errors and
+`import --no-musicbrainz`, lists the remaining folders, and exits with code 1. A
+folder that MusicBrainz answers resets the count, and a folder that `import` does
+not look up, such as one that fails its checks, leaves the count as it is.
 
 `import --apply` asks every question of every album before the first import. The
 questions of an album with missing tracks include `import it incomplete? [y/N]`.

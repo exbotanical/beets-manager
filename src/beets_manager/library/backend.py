@@ -69,6 +69,8 @@ class MatchReport:
     duplicates: tuple[AlbumRecord, ...]
     duplicate_key: tuple[str, ...]
     minimum_similarity: float
+    # The metadata sources whose search or lookup failed, so the match lacks them.
+    failed_sources: tuple[str, ...] = ()
 
     @property
     def best(self) -> Candidate:
@@ -78,6 +80,7 @@ class MatchReport:
 @dataclass(frozen=True, slots=True)
 class NoMatch:
     reason: str
+    failed_sources: tuple[str, ...] = ()
 
 
 type MatchOutcome = MatchReport | NoMatch

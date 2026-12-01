@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
 LOOKING_UP = "looking up releases"
 NO_PLANNED_FILE = "the release matches no file of the folder"
+MUSICBRAINZ = "MusicBrainz"
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +65,16 @@ class Matched:
     genres: tuple[Proposed, ...]
 
 
+@dataclass(slots=True)
+class _MusicBrainzErrors:
+    """Counts the folders in a row whose lookup had a MusicBrainz error."""
+
+    count: int = 0
+
+    def record(self, failed_sources: tuple[str, ...]) -> None:
+        self.count = self.count + 1 if MUSICBRAINZ in failed_sources else 0
+
+
 @dataclass(frozen=True, slots=True)
 class _Run:
     """What one propose run knows of every folder, and the folders it passed."""
@@ -72,6 +83,7 @@ class _Run:
     release_id: str | None
     passed: dict[tuple[str, ...], Path]
     spellings: Mapping[str, str]
+    musicbrainz_errors: _MusicBrainzErrors
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +92,14 @@ class FolderProposal:
     matched: Matched | None
     reason: str | None
     plan: ImportPlan | None
+
+
+@dataclass(frozen=True, slots=True)
+class MusicBrainzStopped:
+    """Ends a run after ``errors`` folders in a row had a MusicBrainz error."""
+
+    errors: int
+    remaining: tuple[Path, ...]
 
 
 def blocking_paths(check: CheckReport) -> set[Path]:
@@ -120,6 +140,7 @@ class ProposeService:
     progress: ProgressSink
     shutdown: ShutdownController
     audio_extensions: frozenset[str]
+    stop_after_musicbrainz_errors: int
 
     def propose(
         self,
@@ -127,20 +148,25 @@ class ProposeService:
         files: Sequence[ScannedFile],
         check: CheckReport,
         release_id: str | None,
-    ) -> Iterator[FolderProposal]:
-        """Yield one proposal per folder until a signal asks to stop."""
+    ) -> Iterator[FolderProposal | MusicBrainzStopped]:
+        """Yield one proposal per folder until a signal asks to stop.
+
+        After ``stop_after_musicbrainz_errors`` folders in a row had a MusicBrainz
+        error, a ``MusicBrainzStopped`` that names the remaining folders ends the run.
+        """
         subjects = {subject.path: subject for subject in check.subjects}
         run = _Run(
             failing=blocking_paths(check),
             release_id=release_id,
             passed={},
             spellings=genre_spellings(self.library.albums()),
+            musicbrainz_errors=_MusicBrainzErrors(),
         )
         by_folder = {folder: files_in(folder, files) for folder in folders}
         total = sum(f.stamp.size for group in by_folder.values() for f in group)
         self.progress.begin(LOOKING_UP, len(folders), total, unit="folders")
         try:
-            for folder in folders:
+            for index, folder in enumerate(folders):
                 if self.shutdown.draining:
                     return
                 self.progress.started(folder)
@@ -149,6 +175,11 @@ class ProposeService:
                 self.progress.flushed(sum(f.stamp.size for f in by_folder[folder]))
                 self.progress.finished(folder)
                 yield replace(proposal, plan=plan)
+                errors = run.musicbrainz_errors.count
+                remaining = tuple(folders[index + 1 :])
+                if remaining and errors >= self.stop_after_musicbrainz_errors:
+                    yield MusicBrainzStopped(errors, remaining)
+                    return
         finally:
             self.progress.end()
 
@@ -165,6 +196,7 @@ class ProposeService:
         if not audio:
             return FolderProposal(folder, None, "no audio files", None)
         outcome = self.matcher.match(audio, release_id)
+        run.musicbrainz_errors.record(outcome.failed_sources)
         if isinstance(outcome, NoMatch):
             return FolderProposal(folder, None, outcome.reason, None)
         matched = self._matched(outcome, run.spellings)

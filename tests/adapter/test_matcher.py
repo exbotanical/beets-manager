@@ -120,28 +120,49 @@ def test_search_ranks_candidates(beets_env: BeetsEnv, tmp_path: Path) -> None:
     _, matcher = _scratch(beets_env, tmp_path)
     report = matcher.match(_folder(beets_env), None)
     assert isinstance(report, MatchReport)
-    assert [c.release_id for c in report.candidates] == ["rel-drumming", "rel-other"]
+    assert ([c.release_id for c in report.candidates], report.failed_sources) == (
+        ["rel-drumming", "rel-other"],
+        (),
+    )
+
+
+UNREACHABLE = FakeCatalog(releases=[DRUMMING], unreachable=True)
+FAILED = ("FakeSource",)
+SOURCE_ERROR = "metadata source error:"
+REFUSED = "connection refused"
 
 
 @pytest.mark.parametrize(
-    ("catalog", "reason"),
+    ("catalog", "release_id", "expected"),
     [
-        (FakeCatalog(), "no candidates"),
+        (FakeCatalog(), "rel-drumming", NoMatch("no candidates")),
+        (FakeCatalog(), None, NoMatch("no candidates")),
         (
-            FakeCatalog(releases=[DRUMMING], unreachable=True),
-            (
-                "metadata source error: Error in 'FakeSource.albums_for_ids':"
-                " connection refused"
+            UNREACHABLE,
+            "rel-drumming",
+            NoMatch(
+                f"{SOURCE_ERROR} Error in 'FakeSource.albums_for_ids': {REFUSED}",
+                FAILED,
             ),
         ),
+        (
+            UNREACHABLE,
+            None,
+            NoMatch(f"{SOURCE_ERROR} Error searching FakeSource: {REFUSED}", FAILED),
+        ),
     ],
+    ids=["no-release", "search-finds-none", "lookup-error", "search-error"],
 )
 def test_no_match(
-    beets_env: BeetsEnv, tmp_path: Path, catalog: FakeCatalog, reason: str
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    catalog: FakeCatalog,
+    release_id: str | None,
+    expected: NoMatch,
 ) -> None:
     beets_env.write_releases(catalog)
     _, matcher = _scratch(beets_env, tmp_path)
-    assert matcher.match(_folder(beets_env), "rel-drumming") == NoMatch(reason)
+    assert matcher.match(_folder(beets_env), release_id) == expected
 
 
 def test_unreadable_file_is_an_error(beets_env: BeetsEnv, tmp_path: Path) -> None:

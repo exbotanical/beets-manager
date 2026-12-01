@@ -48,7 +48,10 @@ def test_the_lookup_overlay_sets_each_source_s_search_limit(
     beets_env: BeetsEnv, discogs: int | None, expected: int
 ) -> None:
     lookup = LookupSettings(
-        musicbrainz=True, musicbrainz_search_limit=3, discogs_search_limit=discogs
+        musicbrainz=True,
+        musicbrainz_search_limit=3,
+        discogs_search_limit=discogs,
+        stop_after_musicbrainz_errors=2,
     )
     options = {"musicbrainz": {"search_limit": 9}, "discogs": {"search_limit": 7}}
     _restart(beets_env, options, lookup_overlay(lookup))

@@ -33,6 +33,7 @@ from beets_manager.importing.apply import (
 from beets_manager.importing.plan import PlanStore
 from beets_manager.importing.propose import (
     FolderProposal,
+    MusicBrainzStopped,
     ProposeService,
     resolve_folders,
 )
@@ -149,16 +150,20 @@ def import_folders(
 def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> ExitCode:
     folders = resolve_folders(request.paths, ctx.settings.paths)
     release_id = matching.release_id
-    musicbrainz = ctx.settings.lookup.musicbrainz and not matching.no_musicbrainz
     if release_id is not None and len(folders) != 1:
         message = "--id takes exactly one folder"
         raise UsageError(message)
+    lookup = ctx.settings.lookup
+    musicbrainz = lookup.musicbrainz and not matching.no_musicbrainz
     engine, files = scan_folders(ctx, folders)
     ctx.notify(render.propose_start(folders, files))
+    proposals: list[FolderProposal] = []
+    stopped: MusicBrainzStopped | None = None
     with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
-        overlay = lookup_overlay(ctx.settings.lookup)
         disabled = () if musicbrainz else (MUSICBRAINZ_PLUGIN,)
-        library, matcher = scratch_library(ctx, Path(scratch_dir), overlay, disabled)
+        library, matcher = scratch_library(
+            ctx, Path(scratch_dir), lookup_overlay(lookup), disabled
+        )
         service = ProposeService(
             library=library,
             matcher=matcher,
@@ -166,21 +171,39 @@ def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> Exit
             progress=ctx.progress(),
             shutdown=ctx.shutdown,
             audio_extensions=ctx.settings.check.audio_extensions,
+            stop_after_musicbrainz_errors=lookup.stop_after_musicbrainz_errors,
         )
         check = check_scanned(ctx, engine, files, request.skip)
-        proposals: list[FolderProposal] = []
-        for proposal in service.propose(folders, files, check, release_id):
-            proposals.append(proposal)
-            for line in render.proposal(proposal):
+        for outcome in service.propose(folders, files, check, release_id):
+            if isinstance(outcome, MusicBrainzStopped):
+                stopped = outcome
+                continue
+            proposals.append(outcome)
+            for line in render.proposal(outcome):
                 ctx.emit(line)
+    return _summarize_proposals(ctx, len(folders), proposals, stopped)
+
+
+def _summarize_proposals(
+    ctx: AppContext,
+    folders: int,
+    proposals: Sequence[FolderProposal],
+    stopped: MusicBrainzStopped | None,
+) -> ExitCode:
     failed = [proposal for proposal in proposals if proposal.plan is None]
-    summary = render.propose_summary(len(folders), len(proposals), failed)
-    (ctx.warn if failed else ctx.notify)(summary)
+    summary = render.propose_summary(
+        folders, len(proposals), failed, stopped=stopped is not None
+    )
+    (ctx.warn if failed or stopped is not None else ctx.notify)(summary)
     for proposal in failed:
         ctx.notify_detail(render.failed_folder(proposal))
+    if stopped is not None:
+        ctx.warn(render.musicbrainz_stopped(stopped))
+        for folder in stopped.remaining:
+            ctx.notify_detail(f"  {folder}")
     if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
-    return ExitCode.FAILURE if failed else ExitCode.OK
+    return ExitCode.FAILURE if failed or stopped is not None else ExitCode.OK
 
 
 def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:

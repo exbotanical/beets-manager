@@ -29,7 +29,11 @@ if TYPE_CHECKING:
     from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
     from beets_manager.importing.leftovers import Leftovers
     from beets_manager.importing.plan import ImportPlan, Proposed
-    from beets_manager.importing.propose import FolderProposal, Matched
+    from beets_manager.importing.propose import (
+        FolderProposal,
+        Matched,
+        MusicBrainzStopped,
+    )
     from beets_manager.importing.questions import Skipped
     from beets_manager.library.backend import FieldValue
     from beets_manager.sharing.rules import ShareRule
@@ -131,16 +135,26 @@ def failed_folder(proposed: FolderProposal) -> str:
     return f"  {proposed.folder}: {proposed.reason}"
 
 
+def musicbrainz_stopped(stopped: MusicBrainzStopped) -> str:
+    return (
+        f"MusicBrainz failed on {plural(stopped.errors, 'folder')} in a row, so the"
+        f" run stopped before {plural(len(stopped.remaining), 'folder')}; match each"
+        " folder below with beets-manager import --no-musicbrainz:"
+    )
+
+
 def propose_summary(
-    folders: int, proposed: int, failed: Sequence[FolderProposal]
+    folders: int, proposed: int, failed: Sequence[FolderProposal], *, stopped: bool
 ) -> str:
+    """Return the run's outcome; ``stopped`` tells that MusicBrainz errors ended it."""
     if failed:
         return (
             f"{len(failed)} of {plural(folders, 'folder')} failed; fix or remove them,"
             " then run beets-manager import again:"
         )
     if proposed < folders:
-        return f"proposed {proposed} of {plural(folders, 'folder')}; interrupted"
+        cause = "stopped after MusicBrainz errors" if stopped else "interrupted"
+        return f"proposed {proposed} of {plural(folders, 'folder')}; {cause}"
     return (
         f"every folder of {folders} passed;"
         " import them with beets-manager import --apply"

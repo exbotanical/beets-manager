@@ -14,6 +14,7 @@ disabled_plugins = ["chroma", "proposal", "candidates"]
 [lookup]
 musicbrainz = true
 musicbrainz_search_limit = 3
+stop_after_musicbrainz_errors = 2
 
 [check]
 audio_extensions = [

@@ -15,7 +15,12 @@ from beets_manager.checks.analyzers import FileSubject
 from beets_manager.checks.checks import Finding
 from beets_manager.checks.engine import CheckReport
 from beets_manager.importing.plan import PlanStore, Proposed, Replacement
-from beets_manager.importing.propose import ProposeService, resolve_folders
+from beets_manager.importing.propose import (
+    FolderProposal,
+    MusicBrainzStopped,
+    ProposeService,
+    resolve_folders,
+)
 from beets_manager.library.backend import (
     Candidate,
     MatchReport,
@@ -36,6 +41,7 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import MatchOutcome
 
 NO_SKIP = PathPatterns(())
+MUSICBRAINZ_ERRORS = 2
 ALL_PLANNED: frozenset[str] = frozenset()
 TWO_TRACKS = (
     ReleaseTrack(disc=1, number=1, title="One", matched=True),
@@ -174,6 +180,19 @@ class Scenario:
         release_id: str | None = None,
         unplanned: frozenset[str] = ALL_PLANNED,
     ) -> list[tuple[str, str | None, bool]]:
+        return [
+            (p.folder.name, p.reason, self.plans.path(p.folder).exists())
+            for p in self.run(folders, outcomes, release_id, unplanned)
+            if isinstance(p, FolderProposal)
+        ]
+
+    def run(
+        self,
+        folders: Sequence[Path],
+        outcomes: Mapping[str, MatchOutcome],
+        release_id: str | None = None,
+        unplanned: frozenset[str] = ALL_PLANNED,
+    ) -> list[FolderProposal | MusicBrainzStopped]:
         checker = FakeFolderChecker(
             {
                 "bad.flac": ("decode", "ffmpeg cannot decode the file"),
@@ -187,13 +206,11 @@ class Scenario:
             progress=ProgressState(),
             shutdown=self.shutdown,
             audio_extensions=self.audio_extensions,
+            stop_after_musicbrainz_errors=MUSICBRAINZ_ERRORS,
         )
         files = checker.scan(folders, NO_SKIP)
         check = checker.check(files)
-        return [
-            (p.folder.name, p.reason, self.plans.path(p.folder).exists())
-            for p in service.propose(folders, files, check, release_id)
-        ]
+        return list(service.propose(folders, files, check, release_id))
 
 
 def test_failing_checks_and_no_match_fail_but_a_type_line_does_not(
@@ -414,3 +431,87 @@ def test_resolve_folders_makes_paths_absolute_once(
     monkeypatch.chdir(tmp_path)
     paths = [Path("a"), Path("./a/")]
     assert resolve_folders(paths, settings.paths) == [tmp_path / "a"]
+
+
+MUSICBRAINZ_DOWN = ("MusicBrainz",)
+
+
+def _musicbrainz_down(name: str) -> MatchReport:
+    return replace(_report(name), failed_sources=MUSICBRAINZ_DOWN)
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "expected"),
+    [
+        (
+            {
+                "a": _musicbrainz_down("a"),
+                "b": NoMatch("no candidates", MUSICBRAINZ_DOWN),
+                "c": _report("c"),
+                "d": _report("d"),
+            },
+            ["a", "b", (2, ("c", "d"))],
+        ),
+        (
+            {
+                "a": _musicbrainz_down("a"),
+                "b": _report("b"),
+                "c": _musicbrainz_down("c"),
+                "d": _report("d"),
+            },
+            ["a", "b", "c", "d"],
+        ),
+        (
+            {
+                "a": _musicbrainz_down("a"),
+                "b": replace(_report("b"), failed_sources=("Discogs",)),
+                "c": _musicbrainz_down("c"),
+                "d": _musicbrainz_down("d"),
+            },
+            ["a", "b", "c", "d"],
+        ),
+        (
+            {
+                "a": _report("a"),
+                "b": _report("b"),
+                "c": _musicbrainz_down("c"),
+                "d": _musicbrainz_down("d"),
+            },
+            ["a", "b", "c", "d"],
+        ),
+    ],
+    ids=["two-in-a-row", "reset-by-an-answer", "other-source", "at-the-end"],
+)
+def test_the_run_stops_after_musicbrainz_errors_in_a_row(
+    tmp_path: Path,
+    outcomes: Mapping[str, MatchOutcome],
+    expected: list[str | tuple[int, tuple[str, ...]]],
+) -> None:
+    scenario = Scenario(tmp_path)
+    folders = [scenario.folder(name) for name in outcomes]
+    observed = [
+        outcome.folder.name
+        if isinstance(outcome, FolderProposal)
+        else (outcome.errors, tuple(folder.name for folder in outcome.remaining))
+        for outcome in scenario.run(folders, outcomes)
+    ]
+    assert observed == expected
+
+
+def test_a_folder_without_a_lookup_keeps_the_count_and_a_stop_keeps_later_plans(
+    tmp_path: Path,
+) -> None:
+    scenario = Scenario(tmp_path)
+    folders = [
+        scenario.folder("a"),
+        scenario.folder("b", "bad.flac"),
+        scenario.folder("c"),
+        scenario.folder("d"),
+    ]
+    _ = scenario.propose([folders[3]], {"d": _report("d")})
+    outcomes = {"a": _musicbrainz_down("a"), "c": _musicbrainz_down("c")}
+    last = scenario.run(folders, outcomes)[-1]
+    assert (last, scenario.plans.path(folders[3]).exists()) == (
+        MusicBrainzStopped(errors=2, remaining=(folders[3],)),
+        True,
+    )

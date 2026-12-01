@@ -76,6 +76,8 @@ class BeetsEnv:
             "fakesource": {
                 "releases": str(releases),
                 "data_source_mismatch_penalty": 0.5,
+                "search_limit": 5,
+                "search_query_ascii": False,
             },
             "paths": {"archive:1": ARCHIVE_FORMAT, "default": DEFAULT_FORMAT},
             "create_backup_before_migrations": False,
