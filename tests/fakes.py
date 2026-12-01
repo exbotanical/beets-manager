@@ -1,9 +1,11 @@
+import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beets import __version__ as beets_version
-from music_manager_runtime.processes import ToolSet
-from music_manager_runtime.testing import RecordedRunner, Recording
+from music_manager_runtime.dependencies import inspect_programs
+from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.errors import NoAnswerError, RuleError
@@ -15,17 +17,16 @@ from beets_manager.library.selectors import (
     QueryWords,
     Selector,
 )
-from beets_manager.tools import Tool
+from beets_manager.tools import Tool, programs
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from beets_manager.checks.measurements import Measurement
     from beets_manager.config.model import CheckSettings
     from beets_manager.library.backend import FieldValue
 
-TOOL_PATHS: Mapping[Tool, str] = {tool: f"/fake/bin/{tool}" for tool in Tool}
+ALL_TOOLS = frozenset(Tool)
 
 
 def version_recordings(
@@ -52,12 +53,17 @@ def analyzer_context(
     runner: RecordedRunner,
     notices: list[str] | None = None,
     clock: Callable[[], float] | None = None,
-    tools: Mapping[Tool, str] = TOOL_PATHS,
+    tools: Iterable[Tool] = ALL_TOOLS,
 ) -> AnalyzerContext:
+    wanted = tuple(tools)
+    # The runner runs nothing, so the fake programs need to exist only to be found.
+    with tempfile.TemporaryDirectory() as directory:
+        search_path = fake_tools(Path(directory), wanted)
+        report = inspect_programs(programs(wanted), runner, search_path)
     sink = notices if notices is not None else []
     if clock is None:
-        return AnalyzerContext(runner, ToolSet(tools), check, sink.append)
-    return AnalyzerContext(runner, ToolSet(tools), check, sink.append, clock)
+        return AnalyzerContext(runner, report, check, sink.append)
+    return AnalyzerContext(runner, report, check, sink.append, clock)
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,4 +1,5 @@
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,8 +16,10 @@ from beets_manager.checks.analyzers import (
     FlacAnalyzer,
     MalwareAnalyzer,
     StreamAnalyzer,
+    ToolAnalyzer,
     count_damaged_frames,
     is_lossless,
+    old_signatures_notice,
     parse_clamav_findings,
 )
 from beets_manager.checks.measurements import (
@@ -24,11 +27,12 @@ from beets_manager.checks.measurements import (
     ContentMeasurement,
     FlacMeasurement,
     MalwareMeasurement,
+    Measurement,
     StreamMeasurement,
 )
 from beets_manager.errors import ToolError
 from beets_manager.tools import Tool
-from tests.fakes import TOOL_PATHS, StaticFacts, analyzer_context, version_recordings
+from tests.fakes import StaticFacts, analyzer_context, version_recordings
 
 if TYPE_CHECKING:
     from beets_manager.config.model import Settings
@@ -204,8 +208,49 @@ def test_versions_follow_tool_versions_except_malware(settings: Settings) -> Non
     )
 
 
+# Each tool's version output, keyed by the option that 1267dc1 ran.
+RELEASED_VERSION_OUTPUT = [
+    (
+        ("*/file", "--version"),
+        Recording(stdout=b"file-5.46\xff\r\nmagic file from /usr/share/misc/magic\n"),
+    ),
+    (
+        ("*/ffprobe", "-version"),
+        Recording(stdout=b"ffprobe version 8.0 Copyright (c) 2007-2025\nbuilt\n"),
+    ),
+    (
+        ("*/ffmpeg", "-version"),
+        Recording(stdout=b"ffmpeg version 8.0 Copyright (c) 2000-2025\nbuilt\n"),
+    ),
+    (("*/flac", "--version"), Recording(stdout=b"flac 1.5.0")),
+]
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        (ContentAnalyzer, "1:15527ac92c99c45c"),
+        (StreamAnalyzer, "1:0eae5a5cf8810c07"),
+        (AudioAnalyzer, "1:ce3792b5affe1577"),
+        (FlacAnalyzer, "1:5901835c45e1eda3"),
+    ],
+)
+def test_versions_equal_those_that_1267dc1_computed(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: type[ToolAnalyzer[Measurement]],
+    expected: str,
+) -> None:
+    # 1267dc1 computed the audio version with this numpy version and the defaults.
+    monkeypatch.setattr(np, "__version__", "2.0.0")
+    runner = RecordedRunner([*RELEASED_VERSION_OUTPUT, *version_recordings()])
+    assert kind(analyzer_context(settings.check, runner)).version() == expected
+
+
 def test_version_raises_when_the_tool_fails(settings: Settings) -> None:
-    runner = RecordedRunner([(("*/flac", "--version"), Recording(returncode=1))])
+    runner = RecordedRunner(
+        [(("*/flac", "--version"), Recording(returncode=1)), *version_recordings()]
+    )
     with pytest.raises(ToolError):
         _ = FlacAnalyzer(analyzer_context(settings.check, runner)).version()
 
@@ -223,6 +268,7 @@ def _clam(
                 Recording(stdout=f"ClamAV 1.5.4/1/{date}\n".encode()),
             ),
             (("*/clamscan", "--file-list=*"), finding),
+            *version_recordings(),
         ]
     )
 
@@ -271,8 +317,8 @@ def test_newline_paths_are_passed_as_arguments(settings: Settings) -> None:
             ),
         ]
     )
-    tools = {tool: TOOL_PATHS[tool] for tool in (Tool.CLAMSCAN,)}
-    analyzer = MalwareAnalyzer(analyzer_context(settings.check, runner, tools=tools))
+    context = analyzer_context(settings.check, runner, tools=[Tool.CLAMSCAN])
+    analyzer = MalwareAnalyzer(context)
     measured = analyzer.measure(_subject(path), StaticFacts(()))
     assert measured == MalwareMeasurement(signature="Odd-Signature")
 
@@ -305,6 +351,25 @@ def test_signature_age_notice(
     )
     _ = MalwareAnalyzer(context).measure_many([_subject("/a/01.flac")])
     assert seen == notices
+
+
+def test_measure_many_reads_the_signature_date_from_the_inspected_version(
+    settings: Settings,
+) -> None:
+    seen: list[str] = []
+    old = _clam(0, b"", date="Mon Nov 17 00:00:00 2025")
+    context = analyzer_context(settings.check, old, seen, clock=lambda: NOW)
+    # The scans answer no version command, so running one again raises LookupError.
+    scans = RecordedRunner(
+        [
+            (("*/clamdscan", "--ping"), Recording()),
+            (("*/clamdscan", "--file-list=*"), Recording(returncode=1)),
+        ]
+    )
+    analyzer = MalwareAnalyzer(replace(context, runner=scans))
+    for index in range(2):
+        _ = analyzer.measure_many([_subject("/a/01.flac", index)])
+    assert seen == [old_signatures_notice(12)] * 2
 
 
 @pytest.mark.parametrize(

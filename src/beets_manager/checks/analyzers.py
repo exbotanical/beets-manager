@@ -24,12 +24,13 @@ from beets_manager.checks.measurements import (
 from beets_manager.checks.spectrum import CHUNK_BYTES, BandAccumulator
 from beets_manager.errors import ToolError
 from beets_manager.files import file_extension
-from beets_manager.tools import Tool
+from beets_manager.tools import Tool, status_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
+    from music_manager_runtime.dependencies import DependencyReport
     from music_manager_runtime.fs import Digest, FileStamp
 
     from beets_manager.config.model import CheckSettings
@@ -65,10 +66,20 @@ class FileSubject:
 @dataclass(frozen=True, slots=True)
 class AnalyzerContext:
     runner: CommandRunner
-    tools: ToolSet[Tool]
+    programs: DependencyReport[Tool]
     settings: CheckSettings
     notify: Callable[[str], None]
     clock: Callable[[], float] = time.time
+
+    @property
+    def tools(self) -> ToolSet[Tool]:
+        return self.programs.tools
+
+    def version_line(self, tool: Tool) -> str:
+        status = status_of(self.programs, tool)
+        if status.version_line is None or status.severity == "failure":
+            raise ToolError(status.describe())
+        return status.version_line
 
 
 class MeasurementSource(Protocol):
@@ -119,12 +130,12 @@ class ToolAnalyzer[M: Measurement](Analyzer[M], ABC):
     """Versions measurements by a revision, the tool's version line, and parameters."""
 
     revision: ClassVar[int]
-    version_argv: ClassVar[tuple[Tool, str]]
+    version_tool: ClassVar[Tool]
 
     @classmethod
     @override
     def version_tools(cls) -> frozenset[Tool]:
-        return frozenset({cls.version_argv[0]})
+        return frozenset({cls.version_tool})
 
     @override
     def version(self) -> str:
@@ -135,12 +146,7 @@ class ToolAnalyzer[M: Measurement](Analyzer[M], ABC):
 
     @cached_property
     def _version(self) -> str:
-        tool, flag = self.version_argv
-        result = capture(self._context.runner, [self._tool(tool), flag])
-        if result.returncode != 0:
-            message = f"{tool} {flag} exited with status {result.returncode}"
-            raise ToolError(message)
-        first_line = result.stdout.decode(errors="replace").partition("\n")[0]
+        first_line = self._context.version_line(self.version_tool)
         material = "\n".join((first_line, *self.parameters())).encode()
         digest = hashlib.sha256(material).hexdigest()[:VERSION_DIGEST_LENGTH]
         return f"{self.revision}:{digest}"
@@ -168,7 +174,7 @@ class ContentAnalyzer(ToolAnalyzer[ContentMeasurement]):
     model: ClassVar[type[Measurement]] = ContentMeasurement
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FILE})
     revision: ClassVar[int] = 1
-    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FILE, "--version")
+    version_tool: ClassVar[Tool] = Tool.FILE
 
     @override
     def measure(
@@ -199,7 +205,7 @@ class StreamAnalyzer(ToolAnalyzer[StreamMeasurement]):
     model: ClassVar[type[Measurement]] = StreamMeasurement
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FFPROBE})
     revision: ClassVar[int] = 1
-    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FFPROBE, "-version")
+    version_tool: ClassVar[Tool] = Tool.FFPROBE
 
     @override
     def measure(
@@ -231,7 +237,7 @@ class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FFMPEG})
     depends_on: ClassVar[tuple[type[Measurement], ...]] = (StreamMeasurement,)
     revision: ClassVar[int] = 1
-    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FFMPEG, "-version")
+    version_tool: ClassVar[Tool] = Tool.FFMPEG
 
     @override
     def parameters(self) -> tuple[str, ...]:
@@ -277,7 +283,7 @@ class FlacAnalyzer(ToolAnalyzer[FlacMeasurement]):
     model: ClassVar[type[Measurement]] = FlacMeasurement
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FLAC})
     revision: ClassVar[int] = 1
-    version_argv: ClassVar[tuple[Tool, str]] = (Tool.FLAC, "--version")
+    version_tool: ClassVar[Tool] = Tool.FLAC
 
     @override
     def measure(
@@ -348,10 +354,7 @@ class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
         return (self._tool(Tool.CLAMSCAN),)
 
     def _warn_old_signatures(self) -> None:
-        argv = [self._tool(Tool.CLAMSCAN), "--version"]
-        version_line = capture(self._context.runner, argv).stdout.decode(
-            errors="replace"
-        )
+        version_line = self._context.version_line(Tool.CLAMSCAN)
         age_days = signature_age_days(version_line, self._context.clock())
         if (
             age_days is not None

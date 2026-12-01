@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from music_manager_runtime.dependencies import ensure_programs
+from music_manager_runtime.dependencies import inspect_programs
 from music_manager_runtime.priority import worker_count
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 
@@ -32,14 +32,15 @@ def check_engine(context: AppContext, suite: CheckSuite) -> CheckEngine:
     # Command modules import this one, after main has lowered the priority: numpy
     # starts its BLAS threads when it is imported.
     kinds = analyzer_types(suite.measurements())
-    tools = ensure_programs(
+    report = inspect_programs(
         programs(required_tools(kinds), optional_tools(kinds)),
         context.runner,
         context.search_path,
     )
+    _ = report.ensure()
     settings = context.settings
     # The analyzers report only warnings: an old signature set, the clamscan fallback.
-    analyzers = AnalyzerContext(context.runner, tools, settings.check, context.warn)
+    analyzers = AnalyzerContext(context.runner, report, settings.check, context.warn)
     return CheckEngine(
         suite=suite,
         registry=AnalyzerRegistry(kinds, analyzers),
