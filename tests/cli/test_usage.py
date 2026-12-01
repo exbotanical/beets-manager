@@ -11,8 +11,19 @@ from music_manager_runtime.processes import ChildRegistry, SubprocessRunner, cap
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.main import main
 from tests.beets_env import AlbumSpec, BeetsEnv
+from tests.settings import write_config
 
 SENTINEL = "sentinel-discogs-5b9e"
+
+# Runs beets-manager at niceness 19, which a process without CAP_SYS_NICE cannot
+# lower again.
+AT_NICENESS_19 = """
+import os, sys
+from beets_manager.cli.main import main
+
+os.setpriority(os.PRIO_PROCESS, 0, 19)
+main(sys.argv[1:])
+"""
 
 PROBE = '{"streams": [{"codec_name": "mp3", "sample_rate": "44100"}]}'
 
@@ -99,6 +110,40 @@ def test_missing_tool_exits_2(environment: Path) -> None:
     album.mkdir()
     config = str(_config(environment))
     assert _exit_code(["--config", config, "check", str(album)]) == ExitCode.USAGE
+
+
+def test_a_niceness_below_the_current_one_is_one_notice(environment: Path) -> None:
+    config = write_config(environment, "resources.nice = 0")
+    argv = [sys.executable, "-c", AT_NICENESS_19, "--config", str(config), "doctor"]
+    completed = capture(SubprocessRunner(ChildRegistry()), argv)
+    lines = completed.stderr.decode().splitlines()
+    assert (
+        completed.returncode,
+        len(lines),
+        lines[0].startswith("beets-manager: "),
+        b"Traceback" in completed.stderr,
+    ) == (
+        ExitCode.USAGE,
+        1,
+        True,
+        False,
+    )
+
+
+def test_an_os_error_before_the_command_is_one_notice(
+    environment: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # A regular file stands where the log directory goes, so creating it fails.
+    state = _xdg("XDG_STATE_HOME") / "beets-manager"
+    state.mkdir(parents=True)
+    _ = (state / "log").write_text("")
+    code = _exit_code(["--config", str(_config(environment)), "check", "."])
+    lines = capfd.readouterr().err.splitlines()
+    assert (code, len(lines), lines[0].startswith("beets-manager: ")) == (
+        ExitCode.USAGE,
+        1,
+        True,
+    )
 
 
 def test_no_config_value_reaches_the_log(environment: Path) -> None:

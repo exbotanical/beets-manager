@@ -8,7 +8,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
   "beets[chroma,discogs,fetchart]>=2.14.1,<2.15",
   "cyclopts>=5.5.3",
-  "music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.0",
+  "music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.1",
   "numpy>=2.5.5",
   "packaging>=26.4",
   "pydantic>=2.14.4",

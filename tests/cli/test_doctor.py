@@ -43,3 +43,16 @@ def test_doctor_reports_each_probe_and_fails_only_on_failures(
             "share:",
         ],
     )
+
+
+def test_doctor_warns_of_a_version_it_cannot_read(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    unreadable = (("*/ffmpeg", "-version"), Recording(stdout=b"ffmpeg version N-1\n"))
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    code = harness.run(lambda ctx: doctor(ctx=ctx), [unreadable, *CLAMD])
+    ffmpeg = [line for line in harness.output_lines() if " ffmpeg: " in line]
+    assert (code, ffmpeg) == (
+        ExitCode.OK,
+        ["warning  ffmpeg: ffmpeg -version printed no version"],
+    )

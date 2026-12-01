@@ -118,6 +118,27 @@ def test_exit_code(tmp_path: Path, damaged: int, expected: ExitCode) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "version_command",
+    [
+        ("*/file", "--version"),
+        ("*/ffprobe", "-version"),
+        ("*/ffmpeg", "-version"),
+        ("*/flac", "--version"),
+        ("*/clamscan", "--version"),
+    ],
+)
+def test_a_program_whose_version_cannot_be_read_still_runs(
+    tmp_path: Path, version_command: tuple[str, ...]
+) -> None:
+    album = tmp_path / "album"
+    _write(album, **{"01_mp3": "ok"})
+    unreadable = (version_command, Recording(stdout=b"a development build\n"))
+    run = Run(tmp_path)
+    code = run([unreadable, *_file(album / "01.mp3"), *_clamd()], [album])
+    assert (code, run.output_lines()) == (ExitCode.OK, [])
+
+
 def test_start_and_summary_lines(tmp_path: Path) -> None:
     album = tmp_path / "album"
     _write(album, **{"01_mp3": "ok\n", "02_mp3": "damaged 50\n"})

@@ -9,8 +9,11 @@ package manager installs, provides the `beet` command.
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), and `ffmpeg`, `ffprobe`, `flac`,
 `file`, and `clamscan` on `PATH`; `clamdscan` is used when clamd answers. Each
-command checks only the programs it runs, and stops with exit code 2 when one of
-them is missing or its version option prints no version number.
+command checks only the programs it runs. It stops with exit code 2 when one of
+them is missing, when a version option exits with a nonzero status, or when the
+version option of `beet` prints no version number. When the version option of any
+other program prints no version number, the command runs, and
+`beets-manager doctor` reports a warning for that program.
 
 Install the newest commit of the default branch on GitHub with:
 
@@ -169,7 +172,7 @@ uv run pytest --benchmark-only --benchmark-compare --benchmark-compare-fail=min:
 ```
 
 beets-manager depends on music-manager-runtime through a git reference to one of
-its release tags, `music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.0`
+its release tags, `music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.1.1`
 in `pyproject.toml`. `scripts/check.bash` fails when that reference names a branch
 or a commit, or when `[tool.uv.sources]` replaces it. To upgrade, change the tag and
 run `uv lock --upgrade-package music-manager-runtime`.

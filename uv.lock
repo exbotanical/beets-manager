@@ -167,7 +167,7 @@ dev = [
 requires-dist = [
     { name = "beets", extras = ["chroma", "discogs", "fetchart"], specifier = ">=2.14.1,<2.15" },
     { name = "cyclopts", specifier = ">=5.5.3" },
-    { name = "music-manager-runtime", git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.1.0" },
+    { name = "music-manager-runtime", git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.1.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "packaging", specifier = ">=26.4" },
     { name = "pydantic", specifier = ">=2.14.4" },
@@ -591,8 +591,8 @@ wheels = [
 
 [[package]]
 name = "music-manager-runtime"
-version = "0.1.0"
-source = { git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.1.0#cd0125ef27b3f45794070a1f020523148cb69d02" }
+version = "0.1.1"
+source = { git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.1.1#e0af5c9daba886b7750f00cc5123533c52ee3ebb" }
 dependencies = [
     { name = "concurrent-log-handler" },
     { name = "cyclopts" },
