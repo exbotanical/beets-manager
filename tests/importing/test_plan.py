@@ -13,7 +13,7 @@ from beets_manager.importing.plan import (
     PlanStore,
     Proposed,
 )
-from beets_manager.library.backend import PlannedFile
+from beets_manager.library.backend import Candidate, PlannedFile
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +26,15 @@ def plan(text: str = "100% $5 {x}") -> ImportPlan:
         plan_id="p1",
         folder=FOLDER,
         release_id="rel-one",
+        match=Candidate(
+            release_id="rel-one",
+            artist=text,
+            album=text,
+            year=None,
+            source="MusicBrainz",
+            tracks=1,
+            similarity=0.5,
+        ),
         manifest=(ManifestEntry(path=Path("01.flac"), sha256="ab" * 32, size=3),),
         tracks=1,
         destination=Path("music_archive/A/B"),
@@ -58,7 +67,7 @@ def _wrong_field(path: Path) -> None:
 
 def _wrong_schema(path: Path) -> None:
     _ = path.write_text(
-        path.read_text().replace('"schema_version": 2', '"schema_version": 3')
+        path.read_text().replace('"schema_version": 3', '"schema_version": 4')
     )
 
 

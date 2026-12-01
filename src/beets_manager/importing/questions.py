@@ -2,21 +2,39 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from beets_manager.files import file_extension
+from beets_manager.importing.sheet import (
+    SheetErrors,
+    new_values,
+    parse_sheet,
+    render_sheet,
+    with_errors,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
 
     from beets_manager.importing.plan import ImportPlan, Replacement
+    from beets_manager.importing.sheet import EditedAlbum, NewValues
     from beets_manager.library.backend import FieldValue, LibraryBackend
 
 YES = frozenset({"y", "yes"})
-NO_GENRES = "-"
 ARCHIVE_FIELD = "archive"
 
 
 class Prompter(Protocol):
     def ask(self, prompt: str) -> str:
         """Return the answer to ``prompt``; raise ``NoAnswerError`` without one."""
+        ...
+
+
+class Editor(Protocol):
+    def edit(self, text: str) -> str:
+        """Return ``text`` as the person who edited it saved it."""
+        ...
+
+    def finish(self) -> None:
+        """Release what the edits used, once the sheet is accepted."""
         ...
 
 
@@ -56,26 +74,64 @@ class Skipped:
 
 @dataclass(frozen=True, slots=True)
 class Questions:
-    """Asks how each album is imported, as soulseek_import asked, before any import."""
+    """Asks how each album is imported, before any import.
+
+    The yes-or-no questions of each album come first; then one edited sheet
+    sets the category and the genres of every album that those answers keep.
+    """
 
     prompter: Prompter
+    editor: Editor
     say: Callable[[str], None]
     in_use: InUse
     library: LibraryBackend
 
-    def ask(self, plan: ImportPlan) -> Decision | Skipped:
+    def decide(self, plans: Sequence[ImportPlan]) -> list[Decision | Skipped]:
+        skipped = {
+            plan.folder: Skipped(plan, reason)
+            for plan in plans
+            if (reason := self._screen(plan)) is not None
+        }
+        kept = [plan for plan in plans if plan.folder not in skipped]
+        edited = self._edit(kept) if kept else {}
+        return [
+            skipped[plan.folder]
+            if plan.folder in skipped
+            else _decision(plan, edited[plan.folder])
+            for plan in plans
+        ]
+
+    def _screen(self, plan: ImportPlan) -> str | None:
+        """Return why the album is skipped, or None to import it."""
         self.say(f"\n{plan.folder}\n  -> {plan.destination}")
         if plan.missing and not self._yes(
             f"  {plan.missing_note}; import it incomplete?"
         ):
-            return Skipped(plan, "it is incomplete")
+            return "it is incomplete"
         if plan.replacement is not None:
             self.say(f"  WARNING: this replaces {self._replaced(plan.replacement)}")
             if not self._yes("  replace it?"):
-                return Skipped(plan, f"not replacing {plan.replacement.folder}")
-        category = self._value("category", plan.category.value, self.in_use.categories)
-        genres = self._genres(tuple(genre.value for genre in plan.genres))
-        return Decision(plan, category, genres, replace=plan.replacement is not None)
+                return f"not replacing {plan.replacement.folder}"
+        return None
+
+    def _edit(self, plans: Sequence[ImportPlan]) -> dict[Path, EditedAlbum]:
+        in_use = self.in_use
+        text = render_sheet(plans, in_use.categories, in_use.genres)
+        while True:
+            text = self.editor.edit(text)
+            edited = parse_sheet(text, plans)
+            if isinstance(edited, SheetErrors):
+                text = with_errors(text, edited.lines)
+                continue
+            new = new_values(edited.values(), in_use.categories, in_use.genres)
+            if new.empty() or self._confirm(new):
+                self.editor.finish()
+                return edited
+            text = with_errors(text, [f"refused the new values: {new.describe()}"])
+
+    def _confirm(self, new: NewValues) -> bool:
+        self.say(f"no library album has these values yet: {new.describe()}")
+        return self._yes("use them?")
 
     def _replaced(self, replacement: Replacement) -> str:
         """Return the album's artist, title, year, file formats, and folder."""
@@ -96,41 +152,8 @@ class Questions:
     def _yes(self, question: str) -> bool:
         return self.prompter.ask(f"{question} [y/N]: ").lower() in YES
 
-    def _value(self, field: str, proposal: str, in_use: Collection[str]) -> str:
-        while True:
-            answer = (
-                self.prompter.ask(f"  {field} [{proposal or 'none'}]: ") or proposal
-            )
-            if not answer:
-                continue
-            if answer in in_use or self._confirm_new(
-                f"  no album has {field} {answer}; in use: {_listed(in_use)}", answer
-            ):
-                return answer
 
-    def _genres(self, proposal: tuple[str, ...]) -> tuple[str, ...]:
-        while True:
-            answer = self.prompter.ask(f"  genres [{', '.join(proposal) or 'none'}]: ")
-            if not answer:
-                answer = ",".join(proposal)
-            genres = split_genres("" if answer == NO_GENRES else answer)
-            if all(
-                genre in self.in_use.genres
-                or self._confirm_new(f"  no album has the genre {genre}", genre)
-                for genre in genres
-            ):
-                return genres
-
-    def _confirm_new(self, notice: str, value: str) -> bool:
-        self.say(notice)
-        return self._yes(f"  use {value} anyway?")
-
-
-def split_genres(answer: str) -> tuple[str, ...]:
-    """Split at commas, trim each genre, and drop empty and repeated genres."""
-    genres = (genre.strip() for genre in answer.split(","))
-    return tuple(dict.fromkeys(genre for genre in genres if genre))
-
-
-def _listed(values: Collection[str]) -> str:
-    return ", ".join(sorted(values)) or "none"
+def _decision(plan: ImportPlan, album: EditedAlbum) -> Decision:
+    return Decision(
+        plan, album.category, album.genres, replace=plan.replacement is not None
+    )

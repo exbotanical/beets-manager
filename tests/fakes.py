@@ -8,7 +8,7 @@ from music_manager_runtime.dependencies import inspect_programs
 from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 
 from beets_manager.checks.analyzers import AnalyzerContext
-from beets_manager.errors import NoAnswerError, RuleError
+from beets_manager.errors import EditorError, NoAnswerError, RuleError
 from beets_manager.library.records import AlbumRecord, ItemRecord
 from beets_manager.library.selectors import (
     AllOf,
@@ -200,3 +200,22 @@ class ScriptedPrompter:
         if not self.answers:
             raise NoAnswerError(prompt)
         return self.answers.pop(0)
+
+
+@dataclass
+class ScriptedEditor:
+    """Saves each scripted text in turn, None as the text it got; then, stops."""
+
+    edits: list[str | None]
+    seen: list[str] = field(default_factory=list[str])
+    finished: bool = False
+
+    def edit(self, text: str) -> str:
+        self.seen.append(text)
+        if not self.edits:
+            raise EditorError(text)
+        edit = self.edits.pop(0)
+        return text if edit is None else edit
+
+    def finish(self) -> None:
+        self.finished = True

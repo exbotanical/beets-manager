@@ -43,3 +43,7 @@ class PlanMismatchError(AppError):
 
 class NoAnswerError(AppError):
     """Standard input ended before a question was answered."""
+
+
+class EditorError(AppError):
+    """The import sheet was left unedited, so nothing is imported."""

@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
-    from beets_manager.library.backend import MatchReport, ReleaseTrack
+    from beets_manager.library.backend import Candidate, MatchReport, ReleaseTrack
     from beets_manager.library.records import AlbumRecord, ItemRecord
 
 PERCENT = 100
@@ -29,6 +29,15 @@ class GenreSource:
 
     name: str
     genres: Sequence[str]
+
+
+def describe_candidate(match: Candidate) -> str:
+    year = f" ({match.year})" if match.year else ""
+    tracks = f"{match.tracks} track" + ("" if match.tracks == 1 else "s")
+    return (
+        f"{match.similarity * PERCENT:.1f}%  {match.artist} - {match.album}{year},"
+        f" {tracks}, {match.source} {match.release_id}"
+    )
 
 
 def missing_note(tracks: Sequence[ReleaseTrack]) -> str:

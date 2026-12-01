@@ -12,7 +12,8 @@ from rich.console import Console
 from beets_manager.cli.context import AppContext
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 from beets_manager.tools import Tool
-from tests.fakes import ScriptedPrompter, version_recordings
+from tests.editor import EditingPrompter, Pipe, Tty
+from tests.fakes import version_recordings
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
@@ -50,13 +51,19 @@ class Harness:
             state, state, state, state, state
         )
         self._search_path: str = fake_tools(tmp_path / "bin", tools)
+        self.prompter: EditingPrompter = EditingPrompter([], [])
 
     def run(
         self,
         command: Callable[[AppContext], ExitCode],
         recordings: Recordings = (),
         answers: Sequence[str] = (),
+        edits: Sequence[str | None] = (),
+        *,
+        terminal: bool = True,
     ) -> ExitCode:
+        """Run ``command``; the sheet gets ``edits`` in turn, then q."""
+        self.prompter = EditingPrompter(list(answers), list(edits))
         notices = Console(file=self.notices, soft_wrap=True)
         context = AppContext(
             settings=self.settings,
@@ -68,7 +75,8 @@ class Harness:
             output=Console(file=self.output, soft_wrap=True),
             notices=notices,
             quiet=self.quiet,
-            answers=ScriptedPrompter(list(answers)),
+            answers=self.prompter,
+            stdin=Tty() if terminal else Pipe(),
         )
         with context:
             return command(context)

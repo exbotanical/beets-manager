@@ -11,6 +11,7 @@ from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
+from beets_manager.cli.editor import FileEditor, ensure_terminal
 from beets_manager.cli.engines import check_scanned, scan_folders
 from beets_manager.cli.library import (
     album_services,
@@ -25,7 +26,6 @@ from beets_manager.importing.apply import (
     ApplyReport,
     ApplyService,
     album_changes,
-    decide,
     values_in_use,
     verify_plans,
 )
@@ -61,9 +61,12 @@ class ApplyOptions:
     Parameters
     ----------
     apply
-        Import each folder as its plan says, after asking about each album.
+        Import each folder as its plan says, after asking about each album and
+        waiting while the category and the genres of every album are edited in one
+        file.
     dry_run
-        With --apply, ask the questions and print every change without making it.
+        With --apply, ask the questions, wait for the edited file, and print every
+        change without making it.
 
     """
 
@@ -167,14 +170,14 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
     if dry_run:
         with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
             library, matcher = scratch_library(ctx, Path(scratch_dir))
-            decisions = _decisions(ctx, library, request)
+            decisions = _decisions(ctx, library, request, dry_run=True)
             report = _preview(ctx, library, matcher, decisions)
     else:
         runtime = beets_runtime(ctx, IMPORT_OVERLAY)
         library, importer = runtime.open_importer()
         # The lock comes first: recovery may settle a plan before it is read.
         with mutating(ctx, lambda: library, dry_run=False):
-            decisions = _decisions(ctx, library, request)
+            decisions = _decisions(ctx, library, request, dry_run=False)
             transaction = AlbumTransaction(
                 services=album_services(ctx, library),
                 journals=album_journals(ctx.dirs.journals),
@@ -250,21 +253,26 @@ def _preview(
 
 
 def _decisions(
-    ctx: AppContext, library: LibraryBackend, request: _Request
+    ctx: AppContext, library: LibraryBackend, request: _Request, *, dry_run: bool
 ) -> list[Decision | Skipped]:
     plans = _plans(ctx, request.paths)
+    # The checks read every file, so a missing terminal is reported before them.
+    ensure_terminal(ctx.stdin)
     engine, files = scan_folders(ctx, [plan.folder for plan in plans])
     ctx.notify(render.apply_start(plans, files))
     check = check_scanned(ctx, engine, files, request.skip)
     ctx.shutdown.stop_if_draining()
     verify_plans(plans, files, check, library.directory)
+    prompter = ctx.prompter()
+    editor = FileEditor(ctx.dirs.sheets, prompter, ctx.notify_detail, keep=dry_run)
     questions = Questions(
-        prompter=ctx.prompter(),
+        prompter=prompter,
+        editor=editor,
         say=ctx.notify_detail,
         in_use=values_in_use(library),
         library=library,
     )
-    decisions = decide(plans, questions)
+    decisions = questions.decide(plans)
     for decision in decisions:
         if isinstance(decision, Skipped):
             ctx.warn(render.skipped(decision))

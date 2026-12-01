@@ -97,7 +97,8 @@ beets-manager check ~/Downloads/soulseek/complete/album --skip '*/Scans/*'
 # Check and match album folders, print how each would be imported, save a plan.
 beets-manager import ~/Downloads/soulseek/complete/album --id 1a2b3c4d-...
 
-# Ask about each saved plan, then import it; --dry-run prints every change only.
+# Ask about each saved plan, wait while one file sets every album's category and
+# genres, then import them; --dry-run prints every change only.
 beets-manager import --apply --dry-run
 
 # Share an artist's albums, list the rules, and make the share match them.
@@ -129,8 +130,9 @@ that library albums have in another letter case takes the spelling of the most
 albums. Every command sets the beets option `musicbrainz.genres` to `yes`,
 because beets reads no MusicBrainz genres without it.
 
-`import --apply` asks every question of every album before the first import. When
-a plan replaces a library album outside the archive, the questions of that album
+`import --apply` asks every question of every album before the first import. The
+questions of an album with missing tracks include `import it incomplete? [y/N]`.
+When a plan replaces a library album outside the archive, the questions of that album
 include `replace it? [y/N]`, after a warning that names the library album by album
 artist, album, year, file formats, and folder. An answer of `y` or `yes` imports
 the album, removes the library album's rows without deleting its files, moves its
@@ -140,6 +142,45 @@ stays in place when other library tracks are in it. Any other answer skips the
 album with the reason `not replacing FOLDER` and keeps its plan. With `--dry-run`,
 the command asks the same question and prints the removal and the move without
 making them.
+
+After those questions, `import --apply` writes one TOML file, the sheet, with an
+`[[album]]` table for each album that the answers keep. The sheet is a new file in
+`~/.local/state/beets-manager/import/` whose name starts with the date and time of
+the run. The command prints one line with its absolute path and waits:
+
+```text
+edit /home/me/.local/state/beets-manager/import/20261130T221500-k3j9x2a1.toml, save it, then press Enter; q then Enter imports nothing:
+```
+
+After Enter, the command reads the sheet; `--dry-run` waits for it as well. Each
+table contains the album's `folder`, its release match as a comment, and its
+proposed `category` and `genres`, each followed by its source as a comment; the
+comments at the top of the file list the categories and genres of library albums.
+
+```toml
+[[album]]
+# match: 97.5%  Steve Reich - Drumming (1974), 2 tracks, Discogs 440955
+folder = "/home/me/Downloads/soulseek/complete/Drumming"
+category = "other" # from albums by Steve Reich
+genres = [
+    "Minimalism", # from Discogs release
+    "Classical", # from albums by Steve Reich
+]
+```
+
+A file saved unchanged accepts every proposal, and `genres = []` or `genres = "-"`
+sets no genres. When the file is not valid TOML, contains a key other than
+`folder`, `category`, and `genres`, gives a value of another type or an empty
+category, or does not list each album exactly once, the command rewrites the
+sheet with one `# ERROR:` comment per problem at the top, prints its path again,
+and waits for Enter again. When the sheet sets categories or genres that no
+library album has, the command names them and asks `use them? [y/N]` once for the
+whole sheet; any answer other than `y` or `yes` adds an `# ERROR:` comment that
+names the refused values and waits again. An answer of `q` at the path prompt, or
+the end of standard input, imports nothing, keeps the sheet, and exits with code
+1. Once the sheet is accepted, the command removes it and prints its path; with
+`--dry-run`, it keeps the sheet and prints where it is. When standard input is not
+a terminal, the command exits with code 2 before the checks.
 
 `cache stats` reports the rows of an analyzer whose program is not installed as
 version unknown, and `cache prune` keeps those rows.
@@ -154,6 +195,7 @@ A first Ctrl+C finishes the album in progress; a second one rolls it back.
 | ------------------------------- | ---------------------------------------------------- |
 | Log, rotated                    | `~/.local/state/beets-manager/log/beets-manager.log` |
 | Import plans                    | `~/.local/state/beets-manager/plans/`                |
+| Import sheets                   | `~/.local/state/beets-manager/import/`               |
 | Journals of imports in progress | `~/.local/state/beets-manager/journal/`              |
 | Lock                            | `~/.local/state/beets-manager/mutate.lock`           |
 | Measurement cache               | `~/.cache/beets-manager/checks.sqlite3`              |

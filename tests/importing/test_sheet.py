@@ -1,0 +1,155 @@
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from beets_manager.importing.plan import ImportPlan, Proposed
+from beets_manager.importing.sheet import (
+    EditedAlbum,
+    SheetErrors,
+    parse_sheet,
+    render_sheet,
+)
+from beets_manager.library.backend import Candidate
+
+FOLDER = Path("/downloads/one")
+MATCH = Candidate(
+    release_id="440955",
+    artist="Steve Reich",
+    album="Drumming",
+    year=1974,
+    source="Discogs",
+    tracks=2,
+    similarity=0.975,
+)
+# The raw string keeps the escapes that the TOML text contains.
+EXPECTED = r"""
+# Set the category and the genres of each album, save the file, then press Enter
+# at the beets-manager prompt. An unchanged file accepts every proposal.
+# genres = [] or genres = "-" sets no genres. A category or genre that no library
+# album has is confirmed after Enter. Answering q at the prompt imports nothing.
+
+# Categories in the library:
+#   (none)
+# Genres in the library:
+#   "Classical", "Dark \"Ambient\"", "Drone", "Minimalism", "Noise", "Post-Minimalism",
+#   "Steve Reich's Drone"
+
+[[album]]
+# match: 97.5%  Steve Reich - Drumming (1974), 2 tracks, Discogs 440955
+folder = "/downloads/one"
+category = "other" # from albums by Steve Reich
+genres = [
+    "Minimalism", # from Discogs release
+    "Classical", # from albums by Steve Reich
+]
+
+[[album]]
+# match: 97.5%  Steve\x01 Reich - Drumming (1974), 2 tracks, Discogs 440955
+folder = "/downloads/two"
+category = "" # no category from albums by Steve\x01 Reich
+genres = []
+""".removeprefix("\n")
+
+
+def _plan(
+    folder: Path = FOLDER,
+    category: Proposed | None = None,
+    genres: tuple[Proposed, ...] = (),
+    match: Candidate = MATCH,
+) -> ImportPlan:
+    return ImportPlan(
+        plan_id="p",
+        folder=folder,
+        release_id=match.release_id,
+        match=match,
+        manifest=(),
+        tracks=2,
+        destination=Path("music_archive/A/one"),
+        files=(),
+        category=category or Proposed(value="other", source="albums by Steve Reich"),
+        genres=genres,
+        missing=0,
+        missing_note="",
+    )
+
+
+def test_the_sheet_lists_each_album_with_its_proposals_and_their_sources() -> None:
+    plans = [
+        _plan(
+            genres=(
+                Proposed(value="Minimalism", source="Discogs release"),
+                Proposed(value="Classical", source="albums by Steve Reich"),
+            )
+        ),
+        _plan(
+            Path("/downloads/two"),
+            Proposed(value="", source="albums by Steve\x01 Reich"),
+            match=replace(MATCH, artist="Steve\x01 Reich"),
+        ),
+    ]
+    genres = {
+        "Noise",
+        "Drone",
+        "Minimalism",
+        "Classical",
+        'Dark "Ambient"',
+        "Post-Minimalism",
+        "Steve Reich's Drone",
+    }
+    assert render_sheet(plans, set(), genres) == EXPECTED
+
+
+@given(
+    category=st.text(min_size=1),
+    genres=st.lists(st.text(), max_size=3),
+    source=st.text(),
+)
+def test_an_unchanged_sheet_reads_back_each_value_literally(
+    category: str, genres: list[str], source: str
+) -> None:
+    plan = _plan(
+        category=Proposed(value=category, source=source),
+        genres=tuple(Proposed(value=genre, source=source) for genre in genres),
+    )
+    parsed = parse_sheet(render_sheet([plan], {category}, set(genres)), [plan])
+    trimmed = (genre.strip() for genre in genres)
+    assert parsed == {
+        FOLDER: EditedAlbum(
+            folder=FOLDER,
+            category=category,
+            genres=tuple(dict.fromkeys(genre for genre in trimmed if genre)),
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "album = [",
+        "album = 1",
+        '[[album]]\nfolder = "/downloads/one"\ncategory = "x"\ngenres = "Drone"',
+        '[[album]]\nfolder = "/downloads/one"\ncategory = 1\ngenres = []',
+        '[[album]]\nfolder = "/downloads/one"\ngenres = []',
+        '[[album]]\nfolder = "/downloads/one"\ncategory = "x"\ngenres = []\nyear = 1',
+        '[[album]]\nfolder = "/downloads/one"\ncategory = "x"\ngenres = [1]',
+        (
+            'colour = "red"\n'
+            '[[album]]\nfolder = "/downloads/one"\ncategory = "x"\ngenres = []'
+        ),
+    ],
+    ids=[
+        "not-toml",
+        "not-tables",
+        "genres-text",
+        "category-number",
+        "no-category",
+        "unknown-key",
+        "genre-number",
+        "unknown-top-key",
+    ],
+)
+def test_a_sheet_of_the_wrong_shape_is_reported(text: str) -> None:
+    assert isinstance(parse_sheet(text, [_plan()]), SheetErrors)

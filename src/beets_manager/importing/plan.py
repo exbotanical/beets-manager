@@ -9,14 +9,14 @@ from pydantic import ValidationError
 
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.errors import PlanError
-from beets_manager.library.backend import PlannedFile
+from beets_manager.library.backend import Candidate, PlannedFile
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from music_manager_runtime.scan import ScannedFile
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class ManifestEntry(FrozenModel):
@@ -48,10 +48,11 @@ class Replacement(FrozenModel):
 class ImportPlan(FrozenModel):
     """What ``import --apply`` does with one folder, decided when it was proposed."""
 
-    schema_version: Literal[2] = SCHEMA_VERSION
+    schema_version: Literal[3] = SCHEMA_VERSION
     plan_id: str
     folder: Path
     release_id: str
+    match: Candidate
     manifest: tuple[ManifestEntry, ...]
     tracks: int
     destination: Path

@@ -7,7 +7,7 @@ from rich.filesize import decimal
 from rich.text import Text
 
 from beets_manager.doctor.probes import Status
-from beets_manager.importing.proposals import missing_note
+from beets_manager.importing.proposals import describe_candidate, missing_note
 
 PERCENT = 100
 # The number of runner-up candidates printed after the best match.
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from beets_manager.importing.plan import ImportPlan, Proposed
     from beets_manager.importing.propose import FolderProposal, Matched
     from beets_manager.importing.questions import Skipped
-    from beets_manager.library.backend import Candidate, FieldValue
+    from beets_manager.library.backend import FieldValue
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.service import Selection, SyncPlan, SyncReport
 
@@ -113,14 +113,6 @@ def propose_start(folders: Sequence[Path], files: Sequence[ScannedFile]) -> str:
     return f"proposing {plural(len(folders), 'folder')} ({counted}, {total})"
 
 
-def candidate(match: Candidate) -> str:
-    year = f" ({match.year})" if match.year else ""
-    return (
-        f"{match.similarity * PERCENT:.1f}%  {match.artist} - {match.album}{year},"
-        f" {plural(match.tracks, 'track')}, {match.source} {match.release_id}"
-    )
-
-
 def outcome(*, passed: bool, subject: str) -> Text:
     return Text.assemble(PASSED if passed else FAILED, " ", subject)
 
@@ -165,7 +157,7 @@ def _matched_lines(matched: Matched) -> list[str]:
     category = matched.category
     counted = f"from {plural(category.count, 'album')}"
     lines = [
-        f"  match     {candidate(report.best)}",
+        f"  match     {describe_candidate(report.best)}",
         f"  folder    {destination}",
         *(
             f"  file      {planned.source.name} -> {planned.destination.name}"
@@ -175,7 +167,7 @@ def _matched_lines(matched: Matched) -> list[str]:
         f"  category  {category.value or '?'} ({counted} by {artist})",
         f"  genres    {_sourced(matched.genres) or '?'}",
         *(
-            f"  other     {candidate(other)}"
+            f"  other     {describe_candidate(other)}"
             for other in report.candidates[1 : 1 + ALTERNATIVES]
         ),
     ]

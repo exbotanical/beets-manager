@@ -8,13 +8,19 @@ from music_manager_runtime.progress import ProgressState
 
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.importing import ApplyOptions, import_folders
-from beets_manager.errors import ImportVerificationError, PlanError, PlanMismatchError
+from beets_manager.errors import (
+    EditorError,
+    ImportVerificationError,
+    PlanError,
+    PlanMismatchError,
+)
 from beets_manager.importing.apply import ProgressImporter
 from beets_manager.importing.plan import PlanStore
 from beets_manager.library.backend import ImportRequest, ItemCopied, ItemWritten
 from tests.beets_env import AlbumSpec
 from tests.cli.albums import JPEG, PNG, AlbumFolder, release
 from tests.cli.harness import Harness
+from tests.editor import sheet
 from tests.plugins.fakesource import FakeCatalog, FakeRelease
 
 if TYPE_CHECKING:
@@ -32,8 +38,13 @@ EIGHTEEN = release("rel-18", "Steve Reich", "Music for 18 Musicians", ["Pulses"]
 # A catalog with integer_ids answers the integer release ID 440955.
 DISCOGS_DRUMMING = release("440955", "Steve Reich", "Drumming", ["Part I", "Part II"])
 
-# A category that no album has yet, confirmed, and no genres.
-NEW_CATEGORY = ["noise", "y", "-"]
+# A category that no album has yet, and no genres; "y" confirms the category.
+CONFIRMED = ["y"]
+
+
+def _noise(*folders: Path) -> str:
+    return sheet(*((folder, "noise", "-") for folder in folders))
+
 
 type Row = tuple[str, bool, str, tuple[str, ...], int, str, str]
 
@@ -79,6 +90,7 @@ class World:
         self,
         folders: Sequence[Path],
         answers: Sequence[str] = (),
+        edits: Sequence[str | None] = (),
         options: ApplyOptions = APPLY,
     ) -> ExitCode:
         self.harness.clear_output()
@@ -86,6 +98,7 @@ class World:
             lambda ctx: import_folders(list(folders), options=options, ctx=ctx),
             self.recordings,
             answers,
+            edits,
         )
 
     def rows(self) -> list[Row]:
@@ -133,9 +146,12 @@ def test_each_folder_gets_the_answers(world: World) -> None:
     one = world.folder("one", DRUMMING)
     two = world.folder("two", EIGHTEEN)
     assert world.propose([one, two]) == ExitCode.OK
-    answers = ["", "", "noise", "y", "Drone, Minimalism", "y"]
+    edited = sheet(
+        (one, "other", ["Minimalism", "Classical"]),
+        (two, "noise", ["Drone", "Minimalism"]),
+    )
     # Without folders, --apply imports every saved plan.
-    code = world.apply([], answers)
+    code = world.apply([], CONFIRMED, [edited])
     archive = "music/music_archive/Steve Reich"
     assert (
         code,
@@ -178,6 +194,38 @@ def test_each_folder_gets_the_answers(world: World) -> None:
     )
 
 
+def test_an_unchanged_file_imports_the_proposals(world: World) -> None:
+    _earlier_album(world)
+    one = world.folder("one", DRUMMING)
+    assert world.propose([one]) == ExitCode.OK
+    code = world.apply([one], edits=[None])
+    assert (
+        code,
+        [row[2:4] for row in world.rows()],
+        list(world.harness.dirs.sheets.iterdir()),
+    ) == (ExitCode.OK, [("other", ("Minimalism", "Classical"))] * 2, [])
+
+
+# Without scripted edits, the sheet's prompt is answered with q.
+@pytest.mark.parametrize(
+    ("terminal", "error"),
+    [(False, UsageError), (True, EditorError)],
+    ids=["no-terminal", "editor-failed"],
+)
+def test_without_an_edited_file_nothing_is_imported(
+    world: World, *, terminal: bool, error: type[Exception]
+) -> None:
+    one = world.folder("one", DRUMMING)
+    assert world.propose([one]) == ExitCode.OK
+    with pytest.raises(error):
+        _ = world.harness.run(
+            lambda ctx: import_folders([one], options=APPLY, ctx=ctx),
+            world.recordings,
+            terminal=terminal,
+        )
+    assert (world.rows(), world.has_plan(one)) == ([], True)
+
+
 def test_images_move_by_content_and_the_rest_is_deleted(world: World) -> None:
     images = {
         "Scans/Back.JPEG": JPEG,
@@ -189,7 +237,7 @@ def test_images_move_by_content_and_the_rest_is_deleted(world: World) -> None:
     others = ("playlist.m3u", "info.nfo", "setup.exe")
     one = world.folder("one", DRUMMING, images, others)
     assert world.propose([one]) == ExitCode.OK
-    code = world.apply([one], ["noise", "y", "-"])
+    code = world.apply([one], CONFIRMED, [_noise(one)])
     assert (
         code,
         world.files("music/music_archive/Steve Reich/Drumming"),
@@ -228,7 +276,7 @@ def test_a_folder_without_a_plan_stops_every_import(world: World) -> None:
     unplanned = world.folder("unplanned", EIGHTEEN)
     assert world.propose([good]) == ExitCode.OK
     with pytest.raises(PlanError):
-        _ = world.apply([good, unplanned], ["", ""])
+        _ = world.apply([good, unplanned])
     assert (world.rows(), world.has_plan(good)) == ([], True)
 
 
@@ -240,7 +288,7 @@ def test_a_changed_folder_imports_nothing(world: World, name: str) -> None:
     assert world.propose([one, two]) == ExitCode.OK
     _ = (two / name).write_bytes(b"changed")
     with pytest.raises(PlanMismatchError):
-        _ = world.apply([one, two], [*NEW_CATEGORY, *NEW_CATEGORY])
+        _ = world.apply([one, two], CONFIRMED, [_noise(one, two)])
     assert world.rows() == []
 
 
@@ -250,7 +298,7 @@ def test_an_invalid_plan_imports_nothing(world: World) -> None:
     plan = PlanStore(world.harness.dirs.plans).path(one)
     _ = plan.write_text(plan.read_text().replace('"tracks": 2', '"tracks": "two"'))
     with pytest.raises(PlanError):
-        _ = world.apply([one], ["", ""])
+        _ = world.apply([one])
     assert world.rows() == []
 
 
@@ -259,7 +307,7 @@ def test_an_invalid_plan_imports_nothing(world: World) -> None:
     [
         (["n"], []),
         (
-            ["y", "", "-"],
+            ["y", "y"],
             [
                 (
                     "Drumming",
@@ -285,8 +333,7 @@ def test_an_incomplete_album_is_imported_only_if_confirmed(
     world.releases.append(partial)
     world.env.write_releases(FakeCatalog(releases=world.releases))
     assert world.propose([folder], release_id="rel-drumming") == ExitCode.OK
-    # An empty category answer with no proposal is asked again; "y" confirms it.
-    code = world.apply([folder], [*answers[:1], "", "Field", "y", *answers[2:]])
+    code = world.apply([folder], answers, [sheet((folder, "Field", []))])
     assert (code, world.rows(), world.has_plan(folder)) == (
         ExitCode.OK,
         [(*row[:2], "Field", *row[3:]) for row in expected],
@@ -299,10 +346,10 @@ def test_an_album_beets_skips_keeps_its_plan_and_folder(world: World) -> None:
     assert world.propose([one]) == ExitCode.OK
     world.env.write_releases(FakeCatalog())
     with pytest.raises(ImportVerificationError):
-        _ = world.apply([one], NEW_CATEGORY)
+        _ = world.apply([one], CONFIRMED, [_noise(one)])
     before = (world.rows(), world.has_plan(one), one.exists())
     world.env.write_releases(FakeCatalog(releases=world.releases))
-    code = world.apply([one], NEW_CATEGORY)
+    code = world.apply([one], CONFIRMED, [_noise(one)])
     assert (before, code, len(world.rows())) == (([], True, True), ExitCode.OK, 1)
 
 
@@ -323,7 +370,7 @@ def test_a_failed_album_ends_the_run_after_its_summary(world: World) -> None:
     )
     with pytest.raises(ImportVerificationError):
         _ = world.apply(
-            [eighteen, partial, drumming], [*NEW_CATEGORY, "n", *NEW_CATEGORY]
+            [eighteen, partial, drumming], ["n", "y"], [_noise(eighteen, drumming)]
         )
     notices = [
         re.sub(r" in \d+\.\d s$", " in T s", line)
@@ -348,13 +395,14 @@ def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:
     one = world.folder("one", DRUMMING, images, ("rip.log",))
     assert world.propose([one]) == ExitCode.OK
     before = world.files("downloads")
-    code = world.apply([one], ["", "noise", "y", "-"], DRY_RUN)
+    code = world.apply([one], CONFIRMED, [_noise(one)], DRY_RUN)
     assert (
         code,
         world.harness.output_lines(),
         world.rows(),
         world.files("downloads"),
         world.has_plan(one),
+        len(list(world.harness.dirs.sheets.glob("*.toml"))),
     ) == (
         ExitCode.OK,
         [
@@ -375,6 +423,7 @@ def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:
         [],
         before,
         True,
+        1,
     )
 
 
@@ -403,7 +452,7 @@ def test_a_discogs_match_is_planned_with_its_release_id_as_text(
 def test_apply_imports_the_planned_discogs_release(world: World) -> None:
     folder = _discogs_folder(world)
     assert world.propose([folder]) == ExitCode.OK
-    code = world.apply([folder], NEW_CATEGORY)
+    code = world.apply([folder], CONFIRMED, [_noise(folder)])
     albums = [(album.album, album.mb_albumid) for album in world.env.open().albums()]
     assert (code, albums, world.has_plan(folder)) == (
         ExitCode.OK,

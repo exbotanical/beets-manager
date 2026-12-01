@@ -7,7 +7,8 @@ from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.importing import ApplyOptions
 from tests.beets_env import AlbumSpec
 from tests.cli.albums import release
-from tests.importing.test_apply import NEW_CATEGORY, World
+from tests.editor import sheet
+from tests.importing.test_apply import World
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,6 +31,10 @@ def _old_album(world: World) -> Path:
     old.mkdir(parents=True)
     _ = (old / "01 One.flac").write_text("old\n")
     return old
+
+
+def _noise(folder: Path) -> str:
+    return sheet((folder, "noise", "-"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,8 +65,10 @@ REPLACED = replace(
     logged=1,
     plan_kept=False,
 )
+# "y" replaces the album, then confirms the category noise that the file sets.
+CONFIRMED = ["y", "y"]
 CASES: list[tuple[ApplyOptions, list[str], Outcome]] = [
-    (APPLY, ["y", *NEW_CATEGORY], REPLACED),
+    (APPLY, CONFIRMED, REPLACED),
     # An empty answer is no, as is any answer other than y or yes.
     *(
         (APPLY, [answer], replace(UNCHANGED, skipped=["not replacing {old}"]))
@@ -69,7 +76,7 @@ CASES: list[tuple[ApplyOptions, list[str], Outcome]] = [
     ),
     (
         DRY_RUN,
-        ["y", *NEW_CATEGORY],
+        CONFIRMED,
         replace(
             UNCHANGED,
             previewed=[
@@ -91,7 +98,7 @@ def test_a_replacement_happens_only_when_confirmed(
     old = _old_album(world)
     folder = world.folder("replacing", REPLACING)
     assert world.propose([folder]) == ExitCode.OK
-    code = world.apply([folder], answers, options)
+    code = world.apply([folder], answers, [_noise(folder)], options)
     log = world.root / "replaced.log"
     replaced = world.root / "replaced"
     (row,) = world.rows()
@@ -125,6 +132,6 @@ def test_the_new_album_loses_the_disambiguation(world: World) -> None:
     _ = _old_album(world)
     folder = world.folder("replacing", REPLACING)
     assert world.propose([folder]) == ExitCode.OK
-    _ = world.apply([folder], ["y", *NEW_CATEGORY])
+    _ = world.apply([folder], CONFIRMED, [_noise(folder)])
     (row,) = world.rows()
     assert (row[1], row[-1]) == (True, "music/music_archive/Old Artist/replacing")

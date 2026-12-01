@@ -1,3 +1,4 @@
+import sys
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from music_manager_runtime.signals import ShutdownController
     from rich.text import Text
 
+    from beets_manager.cli.editor import Terminal
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
     from beets_manager.importing.questions import Prompter
@@ -47,6 +49,8 @@ class AppContext:
     search_path: str | None = None
     # The answers to questions; the console's standard input when None.
     answers: Prompter | None = None
+    # Whether standard input is a terminal, which the import sheet's prompt needs.
+    stdin: Terminal = field(default_factory=lambda: sys.stdin)
     redactor: RedactingFilter = field(default_factory=RedactingFilter)
     output: Console = field(default_factory=lambda: Console(soft_wrap=True))
     notices: Console = field(

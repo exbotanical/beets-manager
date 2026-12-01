@@ -12,7 +12,7 @@ from beets_manager.importing.questions import Decision, InUse, Skipped
 from beets_manager.library.backend import ItemCopied, ItemWritten
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from music_manager_runtime.progress import ProgressSink
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from beets_manager.checks.engine import CheckReport
     from beets_manager.importing.phase import FolderRules
     from beets_manager.importing.plan import ImportPlan
-    from beets_manager.importing.questions import Questions
     from beets_manager.importing.transaction import AlbumTransaction
     from beets_manager.journal.events import ImageRenamed
     from beets_manager.library.backend import (
@@ -69,13 +68,6 @@ def values_in_use(library: LibraryBackend) -> InUse:
         categories=frozenset(album.category for album in albums if album.category),
         genres=frozenset(genre for album in albums for genre in album.genres),
     )
-
-
-def decide(
-    plans: Iterable[ImportPlan], questions: Questions
-) -> list[Decision | Skipped]:
-    """Ask every question of every album before the first import."""
-    return [questions.ask(plan) for plan in plans]
 
 
 @dataclass(frozen=True, slots=True)

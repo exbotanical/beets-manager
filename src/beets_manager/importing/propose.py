@@ -230,6 +230,7 @@ def _plan(
         plan_id=uuid.uuid4().hex,
         folder=folder,
         release_id=report.best.release_id,
+        match=report.best,
         manifest=entries,
         tracks=len(matched.files),
         destination=matched.files[0].destination.parent,
