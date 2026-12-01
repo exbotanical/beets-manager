@@ -55,7 +55,6 @@ class SyncReport:
 
 @dataclass(frozen=True, slots=True)
 class ShareSettings:
-    archive_subfolder: str
     dry_run: bool
 
 
@@ -138,9 +137,7 @@ class ShareService:
         for album in sorted(albums, key=lambda album: album.id):
             if album.path is None:
                 continue
-            name = link_name(
-                album.path, self.library.directory, self.settings.archive_subfolder
-            )
+            name = link_name(album.path, self.library.directory)
             if (other := wanted.get(name)) is not None:
                 message = f"two albums would share as {name}: {other} and {album.path}"
                 raise LinkCollisionError(message)

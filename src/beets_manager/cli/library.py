@@ -60,11 +60,9 @@ def scratch_library(
 
 
 def album_services(context: AppContext, library: LibraryBackend) -> AlbumServices:
-    settings = context.settings
     return AlbumServices(
         library=library,
         plans=PlanStore(context.dirs.plans),
-        archive_subfolder=settings.paths.archive_subfolder,
         folders=folder_rules(context),
         replaced=replaced_directory(context),
         measurements=context.cache,

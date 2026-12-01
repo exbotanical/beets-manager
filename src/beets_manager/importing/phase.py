@@ -40,7 +40,6 @@ class AlbumServices:
 
     library: LibraryBackend
     plans: PlanStore
-    archive_subfolder: str
     folders: FolderRules
     # This run's folder in paths.replaced, where each replaced album's folder goes.
     replaced: Path

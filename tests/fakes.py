@@ -94,7 +94,6 @@ def album_record(
         artpath=None,
         genres=(),
         category="",
-        archive=False,
         missing=0,
         missing_note="",
     )

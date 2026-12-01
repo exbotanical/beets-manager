@@ -117,20 +117,15 @@ def test_links_of_an_absent_share_are_none(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("album", "expected"),
     [
-        (
-            "/lib/music_archive/Steve Reich/Drumming (1974)",
-            "Steve Reich/Drumming (1974)",
-        ),
         ("/lib/The Godz/Contact High (1966)", "The Godz/Contact High (1966)"),
-        ("/lib/music_archive", "music_archive"),
-        ("/lib/Artist/music_archive", "Artist/music_archive"),
+        ("/lib/Artist", "Artist"),
     ],
 )
 def test_link_names(album: str, expected: str) -> None:
-    assert link_name(Path(album), Path("/lib"), "music_archive") == Path(expected)
+    assert link_name(Path(album), Path("/lib")) == Path(expected)
 
 
 @pytest.mark.parametrize("album", ["/elsewhere/A/B", "/lib"])
 def test_link_name_refuses_albums_outside_the_library(album: str) -> None:
     with pytest.raises(ShareError):
-        _ = link_name(Path(album), Path("/lib"), "music_archive")
+        _ = link_name(Path(album), Path("/lib"))

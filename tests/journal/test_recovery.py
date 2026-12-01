@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 CHECKPOINTS = 17
 COMMIT = 9
 BACKENDS = ["fake", "beets"]
-ALBUM = "music/music_archive/A/B"
+ALBUM = "music/A/B"
 DOWNLOADS = {
     "downloads/album/01.flac": b"one",
     "downloads/album/02.flac": b"two",
@@ -49,7 +49,6 @@ COMPLETED: Snapshot = (
             "A",
             "B",
             "rel-1",
-            "True",
             ALBUM,
             f"{ALBUM}/cover.jpg",
             f"{ALBUM}/01 One.flac",

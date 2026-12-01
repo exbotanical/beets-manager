@@ -12,15 +12,12 @@ if TYPE_CHECKING:
     from music_manager_runtime.actions import Action
 
 
-def link_name(album: Path, library: Path, archive_subfolder: str) -> Path:
-    """Return the album's path in the library, without a leading archive subfolder."""
+def link_name(album: Path, library: Path) -> Path:
+    """Return the album's path in the library."""
     if not album.is_relative_to(library) or album == library:
         message = f"album outside the library: {album}"
         raise ShareError(message)
-    parts = album.relative_to(library).parts
-    if parts[0] == archive_subfolder and len(parts) > 1:
-        parts = parts[1:]
-    return Path(*parts)
+    return album.relative_to(library)
 
 
 @dataclass(frozen=True, slots=True)

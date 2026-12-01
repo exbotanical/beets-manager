@@ -60,5 +60,5 @@ def _share(context: AppContext) -> ShareService:
         links=LinkTree(settings.share),
         checker=album_checker(context),
         runner=ActionRunner(dry_run=True, emit=context.emit),
-        settings=ShareSettings(settings.archive_subfolder, dry_run=True),
+        settings=ShareSettings(dry_run=True),
     )

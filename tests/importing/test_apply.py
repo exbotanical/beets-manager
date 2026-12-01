@@ -54,7 +54,7 @@ def _noise(*folders: Path) -> str:
     return sheet(*((folder, "noise", "-") for folder in folders))
 
 
-type Row = tuple[str, bool, str, tuple[str, ...], int, str, str]
+type Row = tuple[str, str, tuple[str, ...], int, str, str]
 
 
 @dataclass
@@ -116,7 +116,6 @@ class World:
         return [
             (
                 album.album,
-                album.archive,
                 album.category,
                 album.genres,
                 album.missing,
@@ -162,7 +161,7 @@ def test_each_folder_gets_the_answers(world: World) -> None:
     )
     # Without folders, --apply imports every saved plan.
     code = world.apply([], CONFIRMED, [edited])
-    archive = "music/music_archive/Steve Reich"
+    artist = "music/Steve Reich"
     assert (
         code,
         world.rows(),
@@ -173,7 +172,6 @@ def test_each_folder_gets_the_answers(world: World) -> None:
         [
             (
                 "Different Trains",
-                False,
                 "other",
                 ("Minimalism", "Classical"),
                 0,
@@ -182,21 +180,19 @@ def test_each_folder_gets_the_answers(world: World) -> None:
             ),
             (
                 "Drumming",
-                True,
                 "other",
                 ("Minimalism", "Classical"),
                 0,
                 "",
-                f"{archive}/Drumming",
+                f"{artist}/Drumming",
             ),
             (
                 "Music for 18 Musicians",
-                True,
                 "noise",
                 ("Drone", "Minimalism"),
                 0,
                 "",
-                f"{archive}/Music for 18 Musicians",
+                f"{artist}/Music for 18 Musicians",
             ),
         ],
         False,
@@ -211,7 +207,7 @@ def test_an_unchanged_file_imports_the_proposals(world: World) -> None:
     code = world.apply([one], edits=[None])
     assert (
         code,
-        [row[2:4] for row in world.rows()],
+        [row[1:3] for row in world.rows()],
         list(world.harness.dirs.sheets.iterdir()),
     ) == (ExitCode.OK, [("other", ("Minimalism", "Classical"))] * 2, [])
 
@@ -236,7 +232,7 @@ def test_without_an_edited_file_nothing_is_imported(
     assert (world.rows(), world.has_plan(one)) == ([], True)
 
 
-ARCHIVED = "{root}/music/music_archive/Steve Reich/Drumming"
+IMPORTED = "{root}/music/Steve Reich/Drumming"
 LEFTOVERS = [
     "  image: cover (2).jpg",
     "  image: front.png",
@@ -251,13 +247,13 @@ LEFTOVERS = [
 @pytest.mark.parametrize(
     ("verbose", "lines"),
     [
-        (False, [f"imported {ARCHIVED}", "  art: cover.jpg"]),
+        (False, [f"imported {IMPORTED}", "  art: cover.jpg"]),
         (
             True,
             [
                 "{one}/playlist.m3u: type: neither audio nor artwork",
                 "{one}/setup.exe: type: neither audio nor artwork",
-                f"imported {ARCHIVED}",
+                f"imported {IMPORTED}",
                 "  art: cover.jpg",
                 *LEFTOVERS,
             ],
@@ -282,7 +278,7 @@ def test_images_move_by_content_and_the_rest_is_deleted(
     code = world.apply([one], CONFIRMED, [_noise(one)])
     assert (
         code,
-        world.files("music/music_archive/Steve Reich/Drumming"),
+        world.files("music/Steve Reich/Drumming"),
         world.harness.output_lines(),
         one.exists(),
     ) == (
@@ -344,12 +340,11 @@ def test_an_invalid_plan_imports_nothing(world: World) -> None:
             [
                 (
                     "Drumming",
-                    True,
                     "",
                     (),
                     1,
                     "missing 1 of 3: #3 100% $5",
-                    "music/music_archive/Steve Reich/Drumming",
+                    "music/Steve Reich/Drumming",
                 )
             ],
         ),
@@ -369,7 +364,7 @@ def test_an_incomplete_album_is_imported_only_if_confirmed(
     code = world.apply([folder], answers, [sheet((folder, "Field", []))])
     assert (code, world.rows(), world.has_plan(folder)) == (
         ExitCode.OK,
-        [(*row[:2], "Field", *row[3:]) for row in expected],
+        [(row[0], "Field", *row[2:]) for row in expected],
         not expected,
     )
 
@@ -440,11 +435,10 @@ def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:
         ExitCode.OK,
         [
             str(one),
-            "  -> music_archive/Steve Reich/Drumming",
+            "  -> Steve Reich/Drumming",
             "  rename inlay.png -> inlay.jpg",
-            "  copy 01.flac -> music_archive/Steve Reich/Drumming/01 Part I.flac",
-            "  copy 02.flac -> music_archive/Steve Reich/Drumming/02 Part II.flac",
-            "  set archive = 1",
+            "  copy 01.flac -> Steve Reich/Drumming/01 Part I.flac",
+            "  copy 02.flac -> Steve Reich/Drumming/02 Part II.flac",
             "  set category = noise",
             "  set missing = 0",
             "  set genres = (none)",
@@ -476,7 +470,7 @@ def test_apply_carries_the_audio_measurements_to_the_imported_files(
     assert world.propose([one]) == ExitCode.OK
     before = _cached_rows(world)
     code = world.apply([one], CONFIRMED, [_noise(one)], options)
-    album = world.root / "music/music_archive/Steve Reich/Drumming"
+    album = world.root / "music/Steve Reich/Drumming"
     digests = {sha256_file(path) for path in album.glob("*.flac")}
     assert (code, len(digests), _cached_rows(world) - before) == (
         ExitCode.OK,

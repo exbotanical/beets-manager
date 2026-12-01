@@ -98,7 +98,7 @@ def test_propose_prints_the_plan_and_saves_it(
                 "  match     100.0%  Steve Reich - Drumming (1974), 2 tracks,"
                 " FakeSource rel-drumming"
             ),
-            "  folder    music_archive/Steve Reich/Drumming",
+            "  folder    Steve Reich/Drumming",
             "  missing   none",
             "  category  ? (from 0 albums by Steve Reich)",
             (
@@ -179,7 +179,7 @@ def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
                 "  match     100.0%  Steve Reich - Drumming (1974), 2 tracks,"
                 " FakeSource rel-drumming"
             ),
-            "  folder    music_archive/Steve Reich/Drumming",
+            "  folder    Steve Reich/Drumming",
             *(files if verbose else []),
             "  missing   none",
             "  category  ? (from 0 albums by Steve Reich)",

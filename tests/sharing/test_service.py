@@ -88,14 +88,6 @@ def test_tool_error_changes_nothing(tmp_path: Path) -> None:
     assert scenario.links() == {}
 
 
-def test_archive_albums_share_without_the_archive_folder(tmp_path: Path) -> None:
-    scenario = Scenario(tmp_path)
-    service = scenario.service()
-    plan = service.plan([QueryRule(query='albumartist:"Steve Reich"')])
-    _ = service.apply(plan, NO_SKIP)
-    assert scenario.links() == {"Steve Reich/Drumming (1974)": str(scenario.album(5))}
-
-
 def test_link_name_collision_changes_nothing(tmp_path: Path) -> None:
     scenario = Scenario(tmp_path)
     with pytest.raises(LinkCollisionError):

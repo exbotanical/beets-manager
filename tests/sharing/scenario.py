@@ -16,13 +16,14 @@ if TYPE_CHECKING:
     from music_manager_runtime.scan import PathPatterns
 
 # The albums of soulseek_share's shpec, by id: the library directory is "lib".
+# Albums 3 and 6 share a folder, so they would share as one link.
 ALBUMS: tuple[tuple[int, str, str, str], ...] = (
     (1, "Nurse With Wound", "Chance", "Nurse With Wound/Chance (1979)"),
     (2, "Nurse With Wound", "Live", "Nurse With Wound/Live (1984)"),
     (3, "The Godz", "Contact High", "The Godz/Contact High (1966)"),
     (4, "Flagged", "Video", "Flagged/Video (2001)"),
-    (5, "Steve Reich", "Drumming", "music_archive/Steve Reich/Drumming (1974)"),
-    (6, "The Godz", "Contact High", "music_archive/The Godz/Contact High (1966)"),
+    (5, "Steve Reich", "Drumming", "Steve Reich/Drumming (1974)"),
+    (6, "The Godz", "Contact High", "The Godz/Contact High (1966)"),
 )
 QUERIES: Mapping[str, frozenset[int]] = {
     'albumartist:"Nurse With Wound"': frozenset({1, 2}),
@@ -92,7 +93,7 @@ class Scenario:
             links=LinkTree(self.share),
             checker=checker or FakeChecker(failing),
             runner=ActionRunner(dry_run=dry_run, emit=self.emitted.append, echo=True),
-            settings=ShareSettings("music_archive", dry_run),
+            settings=ShareSettings(dry_run),
         )
 
     def links(self) -> dict[str, str]:

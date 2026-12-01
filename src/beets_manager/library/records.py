@@ -25,6 +25,5 @@ class AlbumRecord(FrozenModel):
     artpath: Path | None
     genres: tuple[str, ...]
     category: str
-    archive: bool
     missing: int
     missing_note: str

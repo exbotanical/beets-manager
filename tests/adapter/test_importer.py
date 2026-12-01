@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from tests.beets_env import BeetsEnv
 
 DRUMMING = release("rel-drumming", "Steve Reich", "Drumming", ["Part I", "Part II"])
-FIELDS = {"archive": 1, "category": "noise", "genres": ("Minimalism",)}
+FIELDS = {"category": "noise", "genres": ("Minimalism",)}
 
 
 class RefusalError(Exception):

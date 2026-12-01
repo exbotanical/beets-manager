@@ -43,9 +43,9 @@ if TYPE_CHECKING:
     )
     from tests.beets_env import BeetsEnv
 
-ARCHIVE = Path("music_archive/A/B")
+ALBUM_FOLDER = Path("A/B")
 TITLES = ("One", "Two")
-FIELDS: dict[str, FieldValue] = {"archive": 1, "category": "noise", "missing": 0}
+FIELDS: dict[str, FieldValue] = {"category": "noise", "missing": 0}
 TAGGED = b" tagged"
 IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png"}
 AUDIO_EXTENSIONS = frozenset({"flac", "mp3"})
@@ -102,7 +102,6 @@ class FakeWriter:
             artpath=None,
             genres=(),
             category="noise",
-            archive=True,
             missing=0,
             missing_note="",
         )
@@ -154,8 +153,6 @@ class BeetsWriter:
             for number, (title, source) in enumerate(sources, start=1)
         ]
         album = self.library.add_album(items)
-        album["archive"] = "1"
-        album.store(inherit=True)
         assert album.id is not None
         return album.id, tuple(item.id for item in items if item.id is not None)
 
@@ -187,7 +184,7 @@ class ScriptedImporter:
         # beets copies a file without an extension to one with it, in place.
         _ = shutil.copyfile(folder / "untitled", folder / "untitled.txt")
         sources = [(title, folder / f"0{n}.flac") for n, title in enumerate(TITLES, 1)]
-        album_dir = self.library_dir / ARCHIVE
+        album_dir = self.library_dir / ALBUM_FOLDER
         destinations = [album_dir / f"0{n} {t}.flac" for n, t in enumerate(TITLES, 1)]
         created = [
             d
@@ -289,7 +286,7 @@ class Scenario:
         files = tuple(
             PlannedFile(
                 source=self.folder / f"0{n}.flac",
-                destination=ARCHIVE / f"0{n} {t}.flac",
+                destination=ALBUM_FOLDER / f"0{n} {t}.flac",
             )
             for n, t in enumerate(TITLES, 1)
         )
@@ -308,7 +305,7 @@ class Scenario:
             ),
             manifest=manifest(self.folder, subjects),
             tracks=len(TITLES),
-            destination=ARCHIVE,
+            destination=ALBUM_FOLDER,
             files=files,
             category=Proposed(value="noise", source="albums by A"),
             genres=(),
@@ -322,7 +319,6 @@ class Scenario:
         return AlbumServices(
             library=self.library,
             plans=self.plans,
-            archive_subfolder="music_archive",
             folders=FolderRules(content_mime_type, IMAGE_TYPES, AUDIO_EXTENSIONS),
             replaced=self.root / "replaced",
             measurements=self.cache,
@@ -359,7 +355,6 @@ class Scenario:
                 album.albumartist,
                 album.album,
                 album.mb_albumid,
-                str(album.archive),
                 self._relative(album.path),
                 self._relative(album.artpath),
                 *(

@@ -132,7 +132,7 @@ class FakeMatcher:
         return tuple(
             PlannedFile(
                 source=Path(f"/downloads/{self.last}/0{n}.flac"),
-                destination=Path(f"music_archive/A/{self.last}/0{n} T.flac"),
+                destination=Path(f"A/{self.last}/0{n} T.flac"),
             )
             for n in (1, 2)
         )
@@ -345,7 +345,7 @@ def test_plan_records_the_proposal(tmp_path: Path) -> None:
         ["01.flac", "02.flac", "cover.jpg", "rip.log", "setup.exe"],
         sha256_file(folder / "01.flac").hex(),
         2,
-        Path("music_archive/A/partial"),
+        Path("A/partial"),
         Proposed(value="noise", source="albums by A"),
         (Proposed(value="Drone", source="albums by A"),),
         1,

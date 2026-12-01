@@ -67,7 +67,7 @@ def _plan(
         match=match,
         manifest=(),
         tracks=2,
-        destination=Path("music_archive/A/one"),
+        destination=Path("A/one"),
         files=(),
         category=category or Proposed(value="other", source="albums by Steve Reich"),
         genres=genres,

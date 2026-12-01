@@ -37,11 +37,9 @@ def plan(text: str = "100% $5 {x}") -> ImportPlan:
         ),
         manifest=(ManifestEntry(path=Path("01.flac"), sha256="ab" * 32, size=3),),
         tracks=1,
-        destination=Path("music_archive/A/B"),
+        destination=Path("A/B"),
         files=(
-            PlannedFile(
-                source=FOLDER / "01.flac", destination=Path("music_archive/A/B/01.flac")
-            ),
+            PlannedFile(source=FOLDER / "01.flac", destination=Path("A/B/01.flac")),
         ),
         category=Proposed(value=text, source=text),
         genres=(

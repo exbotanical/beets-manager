@@ -48,7 +48,7 @@ def _plan(
         match=MATCH,
         manifest=(),
         tracks=2,
-        destination=Path("music_archive/A/one"),
+        destination=Path("A/one"),
         files=(),
         category=Proposed(value=category, source="albums by Steve Reich"),
         genres=(
@@ -231,13 +231,13 @@ def test_only_an_album_with_a_question_is_named_before_the_new_values() -> None:
             "use them? [y/N]: ",
         ],
         [
-            "\n/downloads/one\n  -> music_archive/A/one",
+            "\n/downloads/one\n  -> A/one",
             (
                 "no library album has these values yet: category Noise;"
                 " genre Kosmische; genre Krautrock"
             ),
         ],
-        ["\n/downloads/two\n  -> music_archive/A/one"],
+        ["\n/downloads/two\n  -> A/one"],
     )
 
 
@@ -274,7 +274,6 @@ def test_a_missing_answer_or_a_failed_editor_decides_nothing(
 def test_fields_are_literal() -> None:
     decision = Decision(_plan(missing=1), "50% off", ())
     assert decision.fields() == {
-        "archive": 1,
         "category": "50% off",
         "missing": 1,
         "genres": (),

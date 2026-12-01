@@ -20,7 +20,6 @@ def _bash_defaults(settings: Settings) -> dict[str, object]:
     check = settings.check
     return {
         "share": settings.paths.share,
-        "archive_subfolder": settings.paths.archive_subfolder,
         "ignore": settings.paths.ignore,
         "audio_content_pattern": check.audio_content_pattern.pattern,
         "band_edges_hz": check.band_edges_hz,
@@ -39,7 +38,6 @@ def test_defaults() -> None:
     home = Path.home()
     assert _bash_defaults(load_settings(None)) == {
         "share": home / "soulseek/share",
-        "archive_subfolder": "music_archive",
         "ignore": (),
         "audio_content_pattern": "audio|flac|mpeg|ogg|wave|iso media|asf",
         "band_edges_hz": (13000, 14000, 15000, 16000, 17000, 18000, 19000, 20000),

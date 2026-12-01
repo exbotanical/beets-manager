@@ -47,7 +47,6 @@ class PathSettings(FrozenModel):
     ignore: tuple[PathPattern, ...]
     share: AbsolutePath
     replaced: AbsolutePath
-    archive_subfolder: Annotated[str, Field(min_length=1)]
     legacy_check_cache: AbsolutePath
 
 

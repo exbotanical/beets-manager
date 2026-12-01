@@ -168,7 +168,6 @@ def _item(item_id: int, path: Path) -> ItemRecord:
 
 
 ONE_FOLDER = [_item(1, OLD_FOLDER / "01.mp3"), _item(2, OLD_FOLDER / "02.mp3")]
-ARCHIVED = OLD.model_copy(update={"archive": True})
 OTHER = album_record(8, "X", "Y", LIBRARY / "X/Y")
 IS_IN = "the release is already in the library at /lib/Old Artist/replacing"
 DUPLICATE = "beets would skip it as a duplicate of /lib/Old Artist/replacing"
@@ -182,7 +181,6 @@ BOTH = "/lib/Old Artist/replacing, /lib/X/Y"
         ((OLD,), (), ONE_FOLDER, OLD),
         ((), (OLD,), ONE_FOLDER, OLD),
         ((OLD,), (OLD,), ONE_FOLDER, OLD),
-        ((ARCHIVED,), (), ONE_FOLDER, ARCHIVED),
         ((), (), ONE_FOLDER, None),
         (
             (OLD,),

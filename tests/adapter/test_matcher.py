@@ -39,7 +39,7 @@ OTHER = FakeRelease(
     year=1990,
     tracks=[FakeTrack(title="Nothing", medium_index=1)],
 )
-ARCHIVE = Path("music_archive/Steve Reich/Drumming")
+DESTINATION = Path("Steve Reich/Drumming")
 
 
 def _folder(env: BeetsEnv, genres: str = "Minimalism") -> list[Path]:
@@ -109,8 +109,8 @@ def test_match_by_id_reports_the_release_and_previews_paths(
         (),
         ("Steve Reich", "Drumming"),
         (
-            PlannedFile(source=files[0], destination=ARCHIVE / "01 Part I.flac"),
-            PlannedFile(source=files[1], destination=ARCHIVE / "02 Part II.flac"),
+            PlannedFile(source=files[0], destination=DESTINATION / "01 Part I.flac"),
+            PlannedFile(source=files[1], destination=DESTINATION / "02 Part II.flac"),
         ),
     )
 
@@ -206,9 +206,9 @@ def test_preview_of_a_replacement_drops_the_disambiguation(
     kept = matcher.preview(None)[0].destination.parent
     _ = matcher.match(_folder(beets_env), "rel-drumming")
     replaced = matcher.preview(old)[0].destination.parent
-    assert (kept != ARCHIVE, replaced, [a.id for a in library.albums()]) == (
+    assert (kept != DESTINATION, replaced, [a.id for a in library.albums()]) == (
         True,
-        ARCHIVE,
+        DESTINATION,
         [old],
     )
 

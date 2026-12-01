@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from tests.plugins.fakesource import FakeCatalog
 
 PLUGINS = Path(__file__).parent / "plugins"
-ARCHIVE_FORMAT = "music_archive/$albumartist/$album%aunique{}/$track $title"
 DEFAULT_FORMAT = "$albumartist/$album%aunique{}/$track $title"
 # Checks the bundled beets alone: no program resolves on a search path that names
 # no directory.
@@ -79,7 +78,7 @@ class BeetsEnv:
                 "search_limit": 5,
                 "search_query_ascii": False,
             },
-            "paths": {"archive:1": ARCHIVE_FORMAT, "default": DEFAULT_FORMAT},
+            "paths": {"default": DEFAULT_FORMAT},
             "create_backup_before_migrations": False,
         }
         # JSON is valid YAML.

@@ -173,18 +173,17 @@ class CommitPhase(Phase[AlbumRun, AlbumState]):
 
     @staticmethod
     def _difference(album: AlbumRun, record: AlbumRecord) -> str | None:
-        services = album.state.services
-        archive = services.library.directory / services.archive_subfolder
-        items = services.library.album_items(record.id)
+        library = album.state.services.library
+        items = library.album_items(record.id)
         written = {event.item_id for event in album.state.journal.of_kind(ItemWritten)}
         checks: Sequence[tuple[bool, str]] = (
             (
                 record.mb_albumid == album.plan.release_id,
                 f"release {record.mb_albumid}",
             ),
-            (record.archive, "archive is not set"),
             (
-                record.path is not None and record.path.is_relative_to(archive),
+                record.path is not None
+                and record.path.is_relative_to(library.directory),
                 f"{record.path}",
             ),
             (

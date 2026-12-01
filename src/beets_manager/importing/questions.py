@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import FieldValue, LibraryBackend
 
 YES = frozenset({"y", "yes"})
-ARCHIVE_FIELD = "archive"
 
 
 class Prompter(Protocol):
@@ -54,7 +53,6 @@ class Decision:
     def fields(self) -> dict[str, FieldValue]:
         """Return the fields that the album and its items get, as literal values."""
         fields: dict[str, FieldValue] = {
-            ARCHIVE_FIELD: 1,
             "category": self.category,
             "missing": self.plan.missing,
             "genres": self.genres,

@@ -74,7 +74,7 @@ def test_items_under_selects_by_folder(beets_env: BeetsEnv) -> None:
 
 
 def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
-    folder = beets_env.music / "music_archive/Steve Reich/Drumming"
+    folder = beets_env.music / "Steve Reich/Drumming"
     album_id = beets_env.add_album(
         AlbumSpec(
             "Steve Reich",
@@ -84,7 +84,7 @@ def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
             mb_albumid="rel-1",
             year=1974,
             genres=("Minimalism", "Classical"),
-            flexible={"archive": "1", "missing": "2", "category": "50% off"},
+            flexible={"missing": "2", "category": "50% off"},
         )
     )
     library = beets_env.open()
@@ -106,7 +106,6 @@ def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
             "artpath": None,
             "genres": ("Minimalism", "Classical"),
             "category": "50% off",
-            "archive": True,
             "missing": 2,
             "missing_note": "",
         },
@@ -122,15 +121,14 @@ def test_set_fields_stores_text_and_lists(beets_env: BeetsEnv) -> None:
     library = beets_env.open()
     library.set_fields(
         album_id,
-        {"category": "noise", "missing": 1, "genres": ("Drone", "Noise"), "archive": 1},
+        {"category": "noise", "missing": 1, "genres": ("Drone", "Noise")},
     )
     album = library.album(album_id)
     assert album is not None
-    assert (album.category, album.missing, album.genres, album.archive) == (
+    assert (album.category, album.missing, album.genres) == (
         "noise",
         1,
         ("Drone", "Noise"),
-        True,
     )
 
 

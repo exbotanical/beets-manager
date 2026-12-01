@@ -34,8 +34,6 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import MatchOutcome
     from beets_manager.library.records import AlbumRecord
 
-# The flexible field that the archive path formats select on.
-ARCHIVE_FIELD = "archive"
 # beets logs a metadata source's exception with one of these prefixes and drops it:
 # "Error in 'MusicBrainz.candidates': ..." (beets/metadata_plugins.py:74), and
 # "Error searching MusicBrainz: ..." (beets/metadata_plugins.py:431).
@@ -143,8 +141,6 @@ def _destinations(library: Library, match: AlbumMatch) -> tuple[PlannedFile, ...
     if not match.items:
         return ()
     match.apply_metadata()
-    for item in match.items:
-        item[ARCHIVE_FIELD] = 1
     album = library.add_album(match.items)
     files = tuple(
         sorted(

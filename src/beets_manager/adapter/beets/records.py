@@ -37,8 +37,6 @@ def album_record(album: Album) -> AlbumRecord:
             "artpath": _path(album.artpath),
             "genres": album.genres,
             "category": album.get("category", ""),
-            # Untyped flexible attributes read back as text, so archive=1 is "1".
-            "archive": album.get("archive", False),
             "missing": album.get("missing", 0),
             "missing_note": album.get("missing_note", ""),
         }

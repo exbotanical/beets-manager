@@ -42,7 +42,8 @@ def _noise(folder: Path) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    archived: bool
+    # The category of the one library album: the new album's, or the old one's.
+    category: str
     old_kept: bool
     retired: list[str]
     moved: list[str]
@@ -52,7 +53,7 @@ class Outcome:
 
 
 UNCHANGED = Outcome(
-    archived=False,
+    category="",
     old_kept=True,
     retired=[],
     moved=[],
@@ -62,7 +63,7 @@ UNCHANGED = Outcome(
 )
 REPLACED = replace(
     UNCHANGED,
-    archived=True,
+    category="noise",
     old_kept=False,
     retired=["RUN/Old Artist/replacing/01 One.flac"],
     moved=["replaced: {old} moved to {replaced}/RUN/Old Artist/replacing"],
@@ -106,8 +107,9 @@ def test_a_replacement_happens_only_when_confirmed(
     (row,) = world.rows()
     reason = f"  {folder}: "
     outcome = Outcome(
-        archived=row[1],
-        old_kept=old.exists(),
+        category=row[1],
+        # The new album takes the old folder's path once the old folder moves.
+        old_kept=(old / "01 One.flac").read_bytes() == b"old\n",
         retired=[
             _run_named(f"/{path}").removeprefix("/")
             for path in (world.files("replaced") if replaced.exists() else [])
@@ -148,4 +150,4 @@ def test_the_new_album_loses_the_disambiguation(world: World) -> None:
     assert world.propose([folder]) == ExitCode.OK
     _ = world.apply([folder], CONFIRMED, [_noise(folder)])
     (row,) = world.rows()
-    assert (row[1], row[-1]) == (True, "music/music_archive/Old Artist/replacing")
+    assert row[-1] == "music/Old Artist/replacing"
