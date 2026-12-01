@@ -87,11 +87,7 @@ def album_changes(
     replaced_target: Path | None,
     rules: FolderRules,
 ) -> AlbumChanges:
-    """Compute the changes from the folder as it is, without changing it.
-
-    The image that beets copies as the album art is unknown until the import, so
-    the leftovers count it among the images moved.
-    """
+    """Compute the changes from the folder as it is, without changing it."""
     folder = decision.plan.folder
     listing = list(walk_files(folder))
     renames = tuple(image_renames(listing, rules))

@@ -444,8 +444,6 @@ def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:
             "  set category = noise",
             "  set missing = 0",
             "  set genres = (none)",
-            "  image: cover.jpg",
-            "  image: inlay.jpg",
             "  deleted: rip.log",
             f"  remove {one}",
         ],

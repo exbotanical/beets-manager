@@ -344,7 +344,6 @@ def _leftover_lines(leftovers: Leftovers, folder: Path) -> list[str]:
     if leftovers.kept_for is not None:
         return [f"  keep {folder}, which still contains {leftovers.kept_for.name}"]
     return [
-        *(f"  image: {path.relative_to(folder)}" for path in leftovers.images),
         *(f"  deleted: {path.relative_to(folder)}" for path in leftovers.deleted),
         f"  remove {folder}",
     ]
