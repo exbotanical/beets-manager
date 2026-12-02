@@ -88,7 +88,7 @@ folder with `PASS` or `FAIL` and prints the reason for a failure on the next lin
 its last notice lists each failed folder with its reason. The result of a passing
 folder with files that are neither audio nor artwork ends with an `extras` line,
 which counts them, lists their extensions, and states that the import deletes
-them; the result of a passing folder with files that have a warning ends with a
+them unless `import.image_types` keeps them; the result of a passing folder with files that have a warning ends with a
 `warnings` line, which counts them and names each check with the detail of each
 of its warnings, such as a file's damaged-frame count. After an album is
 imported, `import --apply` moves the other images of its folder, by the MIME types

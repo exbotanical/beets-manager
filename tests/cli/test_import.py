@@ -190,6 +190,7 @@ def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
             (
                 "  extras    7 files neither audio nor artwork"
                 " (.db, .ds_store, .m3u, .m3u8, .sfv, .url), deleted after import"
+                " unless import.image_types keeps them"
             ),
         ],
         not_media,

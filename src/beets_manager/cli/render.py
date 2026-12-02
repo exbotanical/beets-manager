@@ -215,7 +215,9 @@ def _note_lines(notes: Sequence[Finding]) -> list[str]:
     warned = [note for note in notes if note.severity is Severity.WARNING]
     lines: list[str] = []
     if not_media:
-        lines.append(f"  extras    {_not_media(not_media)}, deleted after import")
+        kept = "it" if len(not_media) == 1 else "them"
+        extras = f"  extras    {_not_media(not_media)}, deleted after import"
+        lines.append(f"{extras} unless import.image_types keeps {kept}")
     if warned:
         counted = plural(len({note.path for note in warned}), "file")
         lines.append(f"  warnings  {counted} ({_warning_details(warned)})")
