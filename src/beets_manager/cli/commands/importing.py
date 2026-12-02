@@ -174,6 +174,7 @@ def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> Exit
             shutdown=ctx.shutdown,
             audio_extensions=ctx.settings.check.audio_extensions,
             stop_after_musicbrainz_errors=lookup.stop_after_musicbrainz_errors,
+            category_names=ctx.settings.vocabulary.category_names,
         )
         check = check_scanned(ctx, engine, files, request.skip)
         notes = [finding for finding in check.findings if not blocks_import(finding)]

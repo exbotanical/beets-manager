@@ -22,12 +22,13 @@ from beets_manager.importing.proposals import (
     Unreplaceable,
     artist_genres,
     failure_reason,
-    genre_spellings,
     missing_note,
     most_common,
+    proposed_category,
     proposed_genres,
     replacement_target,
 )
+from beets_manager.importing.vocabulary import Vocabulary
 from beets_manager.library.backend import NoMatch
 from beets_manager.library.selectors import FieldEquals
 
@@ -64,7 +65,9 @@ class Matched:
     unreplaceable: Unreplaceable | None
     # The source name of the album artist's library albums.
     artist_albums: str
-    category: Tally
+    # The categories of the album artist's library albums.
+    artist_categories: Tally
+    category: Proposed
     genres: tuple[Proposed, ...]
 
 
@@ -85,7 +88,7 @@ class _Run:
     failing: set[Path]
     release_id: str | None
     passed: dict[tuple[str, ...], Path]
-    spellings: Mapping[str, str]
+    vocabulary: Vocabulary
     musicbrainz_errors: _MusicBrainzErrors
 
 
@@ -144,6 +147,8 @@ class ProposeService:
     shutdown: ShutdownController
     audio_extensions: frozenset[str]
     stop_after_musicbrainz_errors: int
+    # Each genre that names a category, and that category.
+    category_names: Mapping[str, str]
 
     def propose(
         self,
@@ -162,7 +167,7 @@ class ProposeService:
             failing=blocking_paths(check),
             release_id=release_id,
             passed={},
-            spellings=genre_spellings(self.library.albums()),
+            vocabulary=Vocabulary.of(self.library.albums(), self.category_names),
             musicbrainz_errors=_MusicBrainzErrors(),
         )
         by_folder = {folder: files_in(folder, files) for folder in folders}
@@ -202,7 +207,7 @@ class ProposeService:
         run.musicbrainz_errors.record(outcome.failed_sources)
         if isinstance(outcome, NoMatch):
             return FolderProposal(folder, None, outcome.reason, None)
-        matched = self._matched(outcome, run.spellings)
+        matched = self._matched(outcome, run.vocabulary)
         reason = failure_reason(
             outcome,
             forced=release_id is not None,
@@ -217,32 +222,39 @@ class ProposeService:
             run.passed[outcome.duplicate_key] = folder
         return FolderProposal(folder, matched, reason, None)
 
-    def _matched(self, report: MatchReport, spellings: Mapping[str, str]) -> Matched:
+    def _matched(self, report: MatchReport, vocabulary: Vocabulary) -> Matched:
         best = report.best
-        artist = best.artist
-        artist_albums = f"albums by {artist}"
+        artist_albums = f"albums by {best.artist}"
         # Read before the preview, which removes a replaced album from the copy.
-        by_artist = self.library.albums(FieldEquals("albumartist", artist))
+        by_artist = self.library.albums(FieldEquals("albumartist", best.artist))
         target = replacement_target(
             report, self.library.album_items, self.library.directory
         )
         replacement = None if isinstance(target, Unreplaceable) else target
         files = self.matcher.preview(None if replacement is None else replacement.id)
+        artist_categories = most_common(album.category for album in by_artist)
+        genres = proposed_genres(
+            [
+                GenreSource(f"{best.source} release", report.release_genres),
+                GenreSource(artist_albums, artist_genres(by_artist)),
+                GenreSource("the files' tags", report.tag_genres),
+            ],
+            vocabulary,
+        )
+        hints = [
+            GenreSource(f"the {best.source} release's", report.release_genres),
+            GenreSource("the files'", report.tag_genres),
+        ]
+        artist = Proposed(value=artist_categories.value, source=artist_albums)
         return Matched(
             report=report,
             files=files,
             replacement=replacement,
             unreplaceable=target if isinstance(target, Unreplaceable) else None,
             artist_albums=artist_albums,
-            category=most_common(album.category for album in by_artist),
-            genres=proposed_genres(
-                [
-                    GenreSource(f"{best.source} release", report.release_genres),
-                    GenreSource("the files' tags", report.tag_genres),
-                    GenreSource(artist_albums, artist_genres(by_artist)),
-                ],
-                spellings,
-            ),
+            artist_categories=artist_categories,
+            category=proposed_category(artist, hints, genres, vocabulary),
+            genres=genres,
         )
 
     def _store(
@@ -278,7 +290,7 @@ def _plan(
         tracks=len(matched.files),
         destination=matched.files[0].destination.parent,
         files=matched.files,
-        category=Proposed(value=matched.category.value, source=matched.artist_albums),
+        category=matched.category,
         genres=matched.genres,
         missing=len(missing),
         missing_note=missing_note(report.tracks),

@@ -54,16 +54,17 @@ global `--config PATH` names; a missing file means the defaults. Every default i
 in `src/beets_manager/config/defaults.toml`, and a user file replaces any of
 them. An invalid file stops every command with exit code 2.
 
-| Table         | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`     | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced` (where `import --apply` moves the folder of each album that it replaces), `legacy_check_cache`                                                                                                                          |
-| `[beets]`     | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
-| `[lookup]`    | `musicbrainz` (`false` matches without MusicBrainz, as `import --no-musicbrainz` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_musicbrainz_errors`                                                                                                                                                                   |
-| `[check]`     | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
-| `[import]`    | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                                                                                                                                                   |
-| `[resources]` | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                             |
-| `[logging]`   | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                      |
-| `[output]`    | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                    |
+| Table          | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[paths]`      | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced` (where `import --apply` moves the folder of each album that it replaces), `legacy_check_cache`                                                                                                                          |
+| `[beets]`      | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
+| `[lookup]`     | `musicbrainz` (`false` matches without MusicBrainz, as `import --no-musicbrainz` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_musicbrainz_errors`                                                                                                                                                                   |
+| `[check]`      | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
+| `[import]`     | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                                                                                                                                                   |
+| `[vocabulary]` | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals)                                                                                                                                                                                                                                                                    |
+| `[resources]`  | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                             |
+| `[logging]`    | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                      |
+| `[output]`     | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                    |
 
 Paths may start with `~`; every other path must be absolute.
 
@@ -139,15 +140,26 @@ beets-manager doctor
 ```
 
 `import` proposes a category and at most five genres for each album, and prints
-the source of each. The category is the most common category of the library's
-albums by the same album artist. The genres come from three sources, in this
-order: the matched release's genres in its metadata source (the Discogs styles,
-or the MusicBrainz genres), the genres in the files' tags, most frequent first,
-and the genres of the artist's library albums, most common first. A genre that
-an earlier source proposed, in any letter case, is proposed once, and a genre
-that library albums have in another letter case takes the spelling of the most
-albums. Every command sets the beets option `musicbrainz.genres` to `yes`,
+the source of each. Two genres match when they are equal after ignoring letter
+case, spaces, hyphens, `&`, the word `and`, and punctuation other than `/`. The
+genres come from three sources, in this order: the matched release's genres in its
+metadata source (the Discogs styles, or the MusicBrainz genres), the genres of the
+artist's library albums, most common first, and the genres in the files' tags, most
+frequent first. A genre that names a category is dropped: a library category, or a
+key of `vocabulary.category_names`. A genre that an earlier source proposed is
+proposed once. A genre takes the spelling of the most library albums that have it;
+a genre that no library album has gets Title Case, in which `a`, `and`, `in`, `of`,
+and `the` stay lower case after the first word, and each part after a hyphen is
+capitalised. Every command sets the beets option `musicbrainz.genres` to `yes`,
 because beets reads no MusicBrainz genres without it.
+
+The category is the most common category of the library's albums by the same album
+artist. Without one, it is the category of the library albums that share the most
+proposed genres, each album counting once per shared genre; a tie goes to the
+category of more library albums, and then to the category that sorts first. Without
+one, it is the library category that the most dropped genres of the release and of
+the files' tags name, through `vocabulary.category_names`, the release's genre first
+on a tie. Without one, `import` proposes no category.
 
 `import` sets the beets option `musicbrainz.search_limit` to
 `lookup.musicbrainz_search_limit`, and `discogs.search_limit` to

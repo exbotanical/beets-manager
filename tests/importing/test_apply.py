@@ -209,7 +209,12 @@ def test_an_unchanged_file_imports_the_proposals(world: World) -> None:
         code,
         [row[1:3] for row in world.rows()],
         list(world.harness.dirs.sheets.iterdir()),
-    ) == (ExitCode.OK, [("other", ("Minimalism", "Classical"))] * 2, [])
+    ) == (
+        ExitCode.OK,
+        # Classical names the category Western Art Music, so no proposal has it.
+        [("other", ("Minimalism", "Classical")), ("other", ("Minimalism",))],
+        [],
+    )
 
 
 # Without scripted edits, the sheet's prompt is answered with q.

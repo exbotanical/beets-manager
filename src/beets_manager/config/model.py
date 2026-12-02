@@ -83,12 +83,18 @@ class ImportSettings(FrozenModel):
     image_types: dict[str, str]
 
 
+class VocabularySettings(FrozenModel):
+    # Each genre that names a category, and that category.
+    category_names: dict[str, str]
+
+
 class Settings(FrozenModel):
     paths: PathSettings
     beets: BeetsSettings
     lookup: LookupSettings
     check: CheckSettings
     import_: Annotated[ImportSettings, Field(alias="import")]
+    vocabulary: VocabularySettings
     resources: ResourceSettings
     logging: LoggingSettings
     output: OutputSettings

@@ -14,6 +14,7 @@ from music_manager_runtime.signals import ShutdownController
 from beets_manager.checks.analyzers import FileSubject
 from beets_manager.checks.checks import Finding, Severity
 from beets_manager.checks.engine import CheckReport
+from beets_manager.cli import render
 from beets_manager.importing.plan import PlanStore, Proposed, Replacement
 from beets_manager.importing.propose import (
     FolderProposal,
@@ -144,9 +145,9 @@ class Scenario:
         self.library_dir: Path = root / "lib"
         self.plans: PlanStore = PlanStore(root / "plans")
         self.shutdown: ShutdownController = ShutdownController(lambda _: None)
-        self.audio_extensions: frozenset[str] = isolated_settings(
-            root
-        ).check.audio_extensions
+        settings = isolated_settings(root)
+        self.audio_extensions: frozenset[str] = settings.check.audio_extensions
+        self.category_names: Mapping[str, str] = settings.vocabulary.category_names
         old = self.library_dir / "Old Artist/replacing"
         earlier = album_record(1, "A", "Earlier", self.library_dir / "A/Earlier")
         self.library: FakeLibrary = FakeLibrary.of(
@@ -211,6 +212,7 @@ class Scenario:
             shutdown=self.shutdown,
             audio_extensions=self.audio_extensions,
             stop_after_musicbrainz_errors=MUSICBRAINZ_ERRORS,
+            category_names=self.category_names,
         )
         files = checker.scan(folders, NO_SKIP)
         check = checker.check(files)
@@ -366,9 +368,14 @@ def test_plan_records_the_proposal(tmp_path: Path) -> None:
                 ("Minimalism", "the files' tags"),
             ),
         ),
+        (
+            (),
+            ("Minimalism",),
+            (("Drone", "albums by A"), ("Minimalism", "the files' tags")),
+        ),
         ((), (), (("Drone", "albums by A"),)),
     ],
-    ids=["release-first", "artist-only"],
+    ids=["release-first", "artist-before-tags", "artist-only"],
 )
 def test_genres_are_proposed_from_every_source(
     tmp_path: Path,
@@ -384,6 +391,138 @@ def test_genres_are_proposed_from_every_source(
     _ = scenario.propose([folder], {"one": report})
     genres = scenario.plans.load(folder).genres
     assert tuple((genre.value, genre.source) for genre in genres) == expected
+
+
+# Library albums as the archive has them after its genre alignment of 2026-12-01.
+ARCHIVE = (
+    ("Can", "Rock", ("Krautrock", "Experimental Rock")),
+    ("DNA", "Rock", ("No Wave", "Post-Punk", "Art Rock")),
+    ("Source Direct", "Electronic", ("Drum and Bass", "Jungle")),
+    ("Ladytron", "Pop", ("Synth Pop", "New Wave")),
+    ("R. Stevie Moore", "Pop", ("Lo-Fi", "Art Pop")),
+)
+
+
+def _sheet_report(
+    artist: str, source: str, release: tuple[str, ...], tags: tuple[str, ...]
+) -> MatchReport:
+    report = _report("sheet", artist=artist)
+    best = replace(report.best, source=source)
+    return replace(report, candidates=(best,), release_genres=release, tag_genres=tags)
+
+
+@pytest.mark.parametrize(
+    ("report", "expected"),
+    [
+        (
+            _sheet_report(
+                "Neu!",
+                "MusicBrainz",
+                ("krautrock", "electronic", "experimental", "rock"),
+                (),
+            ),
+            (
+                ("Rock", "library albums with Krautrock"),
+                (("Krautrock", "MusicBrainz release"),),
+                "Rock (from library albums with Krautrock)",
+            ),
+        ),
+        (
+            _sheet_report(
+                "Ladytron",
+                "Discogs",
+                ("Electro", "Synth-pop"),
+                ("Alternative/Indie Rock", "Electronic", "Indie Electronic"),
+            ),
+            (
+                ("Pop", "albums by Ladytron"),
+                (
+                    ("Electro", "Discogs release"),
+                    ("Synth Pop", "Discogs release"),
+                    ("New Wave", "albums by Ladytron"),
+                    ("Alternative/Indie Rock", "the files' tags"),
+                    ("Indie Electronic", "the files' tags"),
+                ),
+                "Pop (from 1 album by Ladytron)",
+            ),
+        ),
+        (
+            _sheet_report(
+                "Ariel Pink",
+                "MusicBrainz",
+                ("electronic", "lo-fi", "pop rock", "rock", "experimental"),
+                (),
+            ),
+            (
+                ("Pop", "library albums with Lo-Fi"),
+                (("Lo-Fi", "MusicBrainz release"), ("Pop Rock", "MusicBrainz release")),
+                "Pop (from library albums with Lo-Fi)",
+            ),
+        ),
+        (
+            _sheet_report(
+                "Boymerang",
+                "MusicBrainz",
+                ("drum and bass", "electronic", "footwork jungle", "techstep"),
+                ("Jungle",),
+            ),
+            (
+                ("Electronic", "library albums with Drum and Bass, Jungle"),
+                (
+                    ("Drum and Bass", "MusicBrainz release"),
+                    ("Footwork Jungle", "MusicBrainz release"),
+                    ("Techstep", "MusicBrainz release"),
+                    ("Jungle", "the files' tags"),
+                ),
+                "Electronic (from library albums with Drum and Bass, Jungle)",
+            ),
+        ),
+        (
+            _sheet_report(
+                "James Chance",
+                "MusicBrainz",
+                ("no wave", "dance-punk", "jazz-funk"),
+                ("Art Punk",),
+            ),
+            (
+                ("Rock", "library albums with No Wave"),
+                (
+                    ("No Wave", "MusicBrainz release"),
+                    ("Dance-Punk", "MusicBrainz release"),
+                    ("Jazz-Funk", "MusicBrainz release"),
+                    ("Art Punk", "the files' tags"),
+                ),
+                "Rock (from library albums with No Wave)",
+            ),
+        ),
+    ],
+    ids=["neu", "ladytron", "ariel-pink", "boymerang", "james-chance"],
+)
+def test_the_sheet_of_2026_12_01_gets_the_approved_vocabulary(
+    tmp_path: Path,
+    report: MatchReport,
+    expected: tuple[tuple[str, str], tuple[tuple[str, str], ...], str],
+) -> None:
+    scenario = Scenario(tmp_path)
+    for album_id, (artist, category, genres) in enumerate(ARCHIVE, start=10):
+        album = album_record(album_id, artist, "X", scenario.library_dir / artist)
+        scenario.library.records[album_id] = album.model_copy(
+            update={"category": category, "genres": genres}
+        )
+    folder = scenario.folder("sheet")
+    (proposal,) = scenario.run([folder], {"sheet": report})
+    assert isinstance(proposal, FolderProposal)
+    plan = scenario.plans.load(folder)
+    rendered = [
+        str(line).removeprefix("  category  ")
+        for line in render.proposal(proposal, (), files=False)
+        if str(line).startswith("  category  ")
+    ]
+    assert (
+        (plan.category.value, plan.category.source),
+        tuple((genre.value, genre.source) for genre in plan.genres),
+        *rendered,
+    ) == expected
 
 
 def test_one_blocking_old_album_becomes_the_replacement(tmp_path: Path) -> None:

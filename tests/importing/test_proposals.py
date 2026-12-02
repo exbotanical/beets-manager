@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from beets_manager.config.loader import load_settings
 from beets_manager.importing.plan import Proposed
 from beets_manager.importing.proposals import (
     GenreSource,
@@ -11,12 +12,13 @@ from beets_manager.importing.proposals import (
     artist_genres,
     describe_candidate,
     failure_reason,
-    genre_spellings,
     missing_note,
     most_common,
+    proposed_category,
     proposed_genres,
     replacement_target,
 )
+from beets_manager.importing.vocabulary import Vocabulary
 from beets_manager.library.backend import Candidate, MatchReport, ReleaseTrack
 from beets_manager.library.records import AlbumRecord, ItemRecord
 from tests.fakes import album_record
@@ -102,7 +104,21 @@ def _proposed(*pairs: tuple[str, str]) -> tuple[Proposed, ...]:
     return tuple(Proposed(value=value, source=source) for value, source in pairs)
 
 
-SPELLINGS = {"drone": "Drone", "dark ambient": "Dark Ambient"}
+def _categorized(album_id: int, category: str, *genres: str) -> AlbumRecord:
+    album = album_record(album_id, "X", f"Y{album_id}", LIBRARY / f"X/{album_id}")
+    return album.model_copy(update={"category": category, "genres": genres})
+
+
+VOCABULARY = Vocabulary.of(
+    [
+        _categorized(1, "Rock", "Krautrock", "No Wave"),
+        _categorized(2, "Rock", "Post-Punk", "No Wave"),
+        _categorized(3, "Electronic", "Drone", "Dark Ambient", "Krautrock"),
+        _categorized(4, "Contemporary Experimental", "Drone", "Musique Concrète"),
+        _categorized(5, "Pop", "Synth Pop"),
+    ],
+    load_settings(None).vocabulary.category_names,
+)
 
 
 @pytest.mark.parametrize(
@@ -115,39 +131,139 @@ SPELLINGS = {"drone": "Drone", "dark ambient": "Dark Ambient"}
                 ("Minimalism", "release"), ("Drone", "release"), ("Noise", "tags")
             ),
         ),
-        # The library's spelling replaces any other case; blanks are dropped.
+        # The library's spelling replaces any case, hyphen, or "&"; blanks are dropped.
         (
-            _sources(release=("DARK AMBIENT", " ", ""), tags=(" drone ",)),
-            _proposed(("Dark Ambient", "release"), ("Drone", "tags")),
+            _sources(release=("DARK AMBIENT", " ", ""), tags=(" drone ", "synth-pop")),
+            _proposed(
+                ("Dark Ambient", "release"), ("Drone", "tags"), ("Synth Pop", "tags")
+            ),
+        ),
+        # A genre no library album has takes Title Case.
+        (
+            _sources(
+                release=("footwork jungle", "dance-punk"), tags=("rock in opposition",)
+            ),
+            _proposed(
+                ("Footwork Jungle", "release"),
+                ("Dance-Punk", "release"),
+                ("Rock in Opposition", "tags"),
+            ),
+        ),
+        # A genre that names a category, configured or in the library, is dropped.
+        (
+            _sources(
+                release=("electronic", "Krautrock", "Hip-Hop", "experimental"),
+                tags=("Contemporary Experimental", "electronic music", "post punk"),
+            ),
+            _proposed(("Krautrock", "release"), ("Post-Punk", "tags")),
         ),
         # The first five genres only.
         (
             _sources(release=("a", "b", "c"), tags=("d", "e", "f")),
             _proposed(
-                ("a", "release"),
-                ("b", "release"),
-                ("c", "release"),
-                ("d", "tags"),
-                ("e", "tags"),
+                ("A", "release"),
+                ("B", "release"),
+                ("C", "release"),
+                ("D", "tags"),
+                ("E", "tags"),
             ),
         ),
         (_sources(release=(), tags=()), ()),
     ],
-    ids=["ranked", "spelled", "limited", "none"],
+    ids=["ranked", "spelled", "title-case", "category-names", "limited", "none"],
 )
 def test_proposed_genres(
     sources: list[GenreSource], expected: tuple[Proposed, ...]
 ) -> None:
-    assert proposed_genres(sources, SPELLINGS) == expected
+    assert proposed_genres(sources, VOCABULARY) == expected
 
 
-def test_genre_spellings_take_the_spelling_of_most_albums() -> None:
-    albums = [
-        _with_genres(OLD, "Drone", "noise"),
-        _with_genres(OLD, "drone", "Noise"),
-        _with_genres(OLD, "drone"),
-    ]
-    assert genre_spellings(albums) == {"drone": "drone", "noise": "noise"}
+ARTIST = Proposed(value="Jazz", source="albums by A")
+NO_ARTIST = Proposed(value="", source="albums by A")
+RELEASE = "the MusicBrainz release's"
+TAGS = "the files'"
+
+
+@pytest.mark.parametrize(
+    ("artist", "hints", "genres", "expected"),
+    [
+        # The artist's albums rank first, even with a category outside the library.
+        (ARTIST, {RELEASE: ("rock",)}, ("No Wave",), ARTIST),
+        # Then the library albums that share the proposed genres, ahead of the hints;
+        # each library album counts once per proposed genre that it has.
+        (
+            NO_ARTIST,
+            {RELEASE: ("electronic",)},
+            ("Krautrock", "Drone", "No Wave"),
+            Proposed(value="Rock", source="library albums with Krautrock, No Wave"),
+        ),
+        # A tie goes to the category of more library albums: Rock has 2, Electronic 1.
+        (
+            NO_ARTIST,
+            {},
+            ("Krautrock",),
+            Proposed(value="Rock", source="library albums with Krautrock"),
+        ),
+        # Then to the category that sorts first, whatever the library order.
+        (
+            NO_ARTIST,
+            {},
+            ("Drone",),
+            Proposed(
+                value="Contemporary Experimental", source="library albums with Drone"
+            ),
+        ),
+        # Without a shared genre, the most frequent category that the hints name.
+        (
+            NO_ARTIST,
+            {RELEASE: ("electronic", "rock"), TAGS: ("Rock", "pop")},
+            ("Footwork Jungle",),
+            Proposed(value="Rock", source="the MusicBrainz release's genre rock"),
+        ),
+        # The release's genre wins a tie with the files' genre.
+        (
+            NO_ARTIST,
+            {RELEASE: ("experimental",), TAGS: ("Electronic",)},
+            (),
+            Proposed(
+                value="Contemporary Experimental",
+                source="the MusicBrainz release's genre experimental",
+            ),
+        ),
+        # A named category that the library lacks is passed over.
+        (
+            NO_ARTIST,
+            {RELEASE: ("krautrock", "jazz"), TAGS: (" pop ",)},
+            (),
+            Proposed(value="Pop", source="the files' genre pop"),
+        ),
+        (
+            NO_ARTIST,
+            {TAGS: ("jazz", "hip hop")},
+            ("Footwork Jungle",),
+            NO_ARTIST,
+        ),
+    ],
+    ids=[
+        "artist",
+        "shared",
+        "shared-tie-albums",
+        "shared-tie-name",
+        "named",
+        "named-tie",
+        "named-not-in-library",
+        "none",
+    ],
+)
+def test_proposed_category(
+    artist: Proposed,
+    hints: dict[str, tuple[str, ...]],
+    genres: tuple[str, ...],
+    expected: Proposed,
+) -> None:
+    sources = [GenreSource(name, values) for name, values in hints.items()]
+    proposed = _proposed(*((genre, "release") for genre in genres))
+    assert proposed_category(artist, sources, proposed, VOCABULARY) == expected
 
 
 def test_artist_genres_are_most_common_first() -> None:

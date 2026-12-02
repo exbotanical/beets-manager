@@ -101,10 +101,7 @@ def test_propose_prints_the_plan_and_saves_it(
             "  folder    Steve Reich/Drumming",
             "  missing   none",
             "  category  ? (from 0 albums by Steve Reich)",
-            (
-                "  genres    Minimalism, Percussion (from FakeSource release);"
-                " Classical (from the files' tags)"
-            ),
+            "  genres    Minimalism, Percussion (from FakeSource release)",
         ],
         [
             "beets-manager: proposing 1 folder (3 files, B bytes)",
@@ -183,10 +180,7 @@ def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
             *(files if verbose else []),
             "  missing   none",
             "  category  ? (from 0 albums by Steve Reich)",
-            (
-                "  genres    Minimalism, Percussion (from FakeSource release);"
-                " Classical (from the files' tags)"
-            ),
+            "  genres    Minimalism, Percussion (from FakeSource release)",
             (
                 "  extras    7 files neither audio nor artwork"
                 " (.db, .ds_store, .m3u, .m3u8, .sfv, .url), deleted after import"

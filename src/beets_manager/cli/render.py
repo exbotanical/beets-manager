@@ -186,10 +186,7 @@ def propose_summary(
 
 def _matched_lines(matched: Matched, *, files: bool) -> list[str]:
     report = matched.report
-    artist = report.best.artist
     destination = matched.files[0].destination.parent if matched.files else "?"
-    category = matched.category
-    counted = f"from {plural(category.count, 'album')}"
     lines = [
         f"  match     {describe_candidate(report.best)}",
         f"  folder    {destination}",
@@ -198,7 +195,7 @@ def _matched_lines(matched: Matched, *, files: bool) -> list[str]:
             for planned in (matched.files if files else ())
         ),
         f"  missing   {missing_note(report.tracks) or 'none'}",
-        f"  category  {category.value or '?'} ({counted} by {artist})",
+        f"  category  {_category(matched)}",
         f"  genres    {_sourced(matched.genres) or '?'}",
         *(
             f"  other     {describe_candidate(other)}"
@@ -208,6 +205,14 @@ def _matched_lines(matched: Matched, *, files: bool) -> list[str]:
     if (replaced := matched.replacement) is not None:
         lines.append(f"  replace   {replaced.path} (--apply asks first)")
     return lines
+
+
+def _category(matched: Matched) -> str:
+    category = matched.category
+    if category.source != matched.artist_albums:
+        return f"{category.value} (from {category.source})"
+    counted = plural(matched.artist_categories.count, "album")
+    return f"{category.value or '?'} (from {counted} by {matched.report.best.artist})"
 
 
 def _note_lines(notes: Sequence[Finding]) -> list[str]:

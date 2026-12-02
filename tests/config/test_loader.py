@@ -31,6 +31,7 @@ def _bash_defaults(settings: Settings) -> dict[str, object]:
         "nice": settings.resources.nice,
         "io_class": settings.resources.io_class,
         "image_types": settings.import_.image_types,
+        "category_names": settings.vocabulary.category_names,
     }
 
 
@@ -49,6 +50,18 @@ def test_defaults() -> None:
         "nice": 19,
         "io_class": "idle",
         "image_types": {"image/jpeg": "jpg", "image/png": "png"},
+        "category_names": {
+            "classical": "Western Art Music",
+            "experimental": "Contemporary Experimental",
+            "electronic": "Electronic",
+            "electronic music": "Electronic",
+            "rock": "Rock",
+            "folk": "Folk",
+            "pop": "Pop",
+            "jazz": "Jazz",
+            "hip hop": "Hip Hop",
+            "rap": "Hip Hop",
+        },
     }
 
 

@@ -3,12 +3,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.importing.plan import Proposed
+from beets_manager.importing.vocabulary import genre_key
 from beets_manager.text import plural
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
+    from beets_manager.importing.vocabulary import Vocabulary
     from beets_manager.library.backend import Candidate, MatchReport, ReleaseTrack
     from beets_manager.library.records import AlbumRecord, ItemRecord
 
@@ -71,15 +73,6 @@ def most_common(values: Iterable[str]) -> Tally:
     return Tally(counts.most_common(1)[0][0], counts.total())
 
 
-def genre_spellings(albums: Iterable[AlbumRecord]) -> dict[str, str]:
-    """Map each library genre, case-folded, to its spelling on the most albums."""
-    counts = Counter(genre for album in albums for genre in album.genres)
-    spellings: dict[str, str] = {}
-    for genre, _ in counts.most_common():
-        _ = spellings.setdefault(genre.casefold(), genre)
-    return spellings
-
-
 def artist_genres(albums_by_artist: Sequence[AlbumRecord]) -> tuple[str, ...]:
     """Return the genres of the artist's albums, most common first."""
     counts = Counter(genre for album in albums_by_artist for genre in album.genres)
@@ -87,23 +80,46 @@ def artist_genres(albums_by_artist: Sequence[AlbumRecord]) -> tuple[str, ...]:
 
 
 def proposed_genres(
-    sources: Sequence[GenreSource], spellings: Mapping[str, str]
+    sources: Sequence[GenreSource], vocabulary: Vocabulary
 ) -> tuple[Proposed, ...]:
     """Return at most ``MAX_GENRES`` genres, the first source's genres first.
 
-    A genre that an earlier source proposed, in any case, is not proposed again, and
-    a genre that the library has, in any case, gets the library's spelling.
+    A genre that names a category is dropped, a genre that an earlier source proposed
+    under the same ``genre_key`` is not proposed again, and each genre takes the
+    library's spelling.
     """
     proposed: dict[str, Proposed] = {}
     for source in sources:
         for genre in source.genres:
             name = genre.strip()
-            key = name.casefold()
-            if name and key not in proposed:
+            key = genre_key(name)
+            if key and key not in proposed and not vocabulary.names_category(name):
                 proposed[key] = Proposed(
-                    value=spellings.get(key, name), source=source.name
+                    value=vocabulary.spelling(name), source=source.name
                 )
     return tuple(proposed.values())[:MAX_GENRES]
+
+
+def proposed_category(
+    artist: Proposed,
+    hints: Sequence[GenreSource],
+    genres: Sequence[Proposed],
+    vocabulary: Vocabulary,
+) -> Proposed:
+    """Return ``artist``, the category of the artist's albums, when it is not empty.
+
+    Otherwise the category is that of the library albums that share the most of
+    ``genres``, and then the library category that the most genres of ``hints``
+    name, the earlier genre on a tie. The name of each source of ``hints`` is the
+    possessive that names one of its genres, such as "the files'". ``artist``, empty,
+    is the result when no library category fits.
+    """
+    if artist.value:
+        return artist
+    category = _shared_category(genres, vocabulary)
+    if category is None:
+        category = _named_category(hints, vocabulary)
+    return artist if category is None else category
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +176,46 @@ def failure_reason(
     if report.unmatched_files:
         return f"{report.unmatched_files} files match no track of the release"
     return None if unreplaceable is None else unreplaceable.reason
+
+
+def _named_category(
+    hints: Sequence[GenreSource], vocabulary: Vocabulary
+) -> Proposed | None:
+    sources: dict[str, str] = {}
+    counts: Counter[str] = Counter()
+    for hint in hints:
+        for genre in hint.genres:
+            name = genre.strip()
+            if category := vocabulary.named_category(name):
+                counts[category] += 1
+                _ = sources.setdefault(category, f"{hint.name} genre {name}")
+    if not counts:
+        return None
+    category = counts.most_common(1)[0][0]
+    return Proposed(value=category, source=sources[category])
+
+
+def _shared_category(
+    genres: Sequence[Proposed], vocabulary: Vocabulary
+) -> Proposed | None:
+    """Return the category with the most genres of ``genres`` on its library albums.
+
+    A tie goes to the category of more library albums, and then to the category that
+    sorts first.
+    """
+    keys = {genre_key(genre.value): genre.value for genre in genres}
+    weights: Counter[str] = Counter()
+    shared: defaultdict[str, set[str]] = defaultdict(set)
+    for album in vocabulary.albums:
+        if common := keys.keys() & album.genres:
+            weights[album.category] += len(common)
+            shared[album.category] |= common
+    if not weights:
+        return None
+    albums = Counter(album.category for album in vocabulary.albums)
+    category = min(weights, key=lambda name: (-weights[name], -albums[name], name))
+    names = ", ".join(name for key, name in keys.items() if key in shared[category])
+    return Proposed(value=category, source=f"library albums with {names}")
 
 
 def _blocked_by(report: MatchReport, album: AlbumRecord) -> str:
