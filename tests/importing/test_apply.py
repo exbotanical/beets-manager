@@ -68,7 +68,11 @@ class World:
     harness: Harness = field(init=False)
 
     def __post_init__(self) -> None:
-        self.harness = Harness(self.root, f'beets.config_dir = "{self.env.root}"')
+        self.harness = Harness(
+            self.root,
+            f'beets.config_dir = "{self.env.root}"',
+            f'paths.downloads = "{self.root / "downloads"}"',
+        )
 
     def folder(
         self,
@@ -159,7 +163,7 @@ def test_each_folder_gets_the_answers(world: World) -> None:
         (one, "other", ["Minimalism", "Classical"]),
         (two, "noise", ["Drone", "Minimalism"]),
     )
-    # Without folders, --apply imports every saved plan.
+    # Without folders, --apply imports the plan of each folder in the downloads.
     code = world.apply([], CONFIRMED, [edited])
     artist = "music/Steve Reich"
     assert (
@@ -489,6 +493,7 @@ def test_apply_carries_the_audio_measurements_to_the_imported_files(
 
 
 def test_apply_without_saved_plans_is_a_usage_error(world: World) -> None:
+    (world.root / "downloads").mkdir()
     with pytest.raises(UsageError):
         _ = world.apply([])
 

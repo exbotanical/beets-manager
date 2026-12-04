@@ -125,7 +125,7 @@ def import_folders(
     ----------
     paths
         Album folders; without any, each folder in paths.downloads, or with
-        --apply, the folder of each saved plan.
+        --apply, each of those folders that has a saved plan.
     options
         How the plans are applied.
     matching
@@ -312,7 +312,7 @@ def _preview(
 def _decisions(
     ctx: AppContext, library: LibraryBackend, request: _Request, *, dry_run: bool
 ) -> list[Decision | Skipped]:
-    plans = _plans(ctx, request.paths)
+    plans = _plans(ctx, request.paths, dry_run=dry_run)
     # The checks read every file, so a missing terminal is reported before them.
     ensure_terminal(ctx.stdin)
     engine, files = scan_folders(ctx, [plan.folder for plan in plans])
@@ -337,9 +337,44 @@ def _decisions(
     return decisions
 
 
-def _plans(ctx: AppContext, paths: Sequence[Path]) -> list[ImportPlan]:
+def _plans(
+    ctx: AppContext, paths: Sequence[Path], *, dry_run: bool
+) -> list[ImportPlan]:
     store = PlanStore(ctx.dirs.plans)
-    folders = resolve_folders(paths, ctx.settings.paths) if paths else store.folders()
+    folders = (
+        resolve_folders(paths, ctx.settings.paths)
+        if paths
+        else _planned_downloads(ctx, store, dry_run=dry_run)
+    )
     if not folders:
         raise UsageError(NO_PLANS)
     return [store.load(folder) for folder in folders]
+
+
+def _planned_downloads(
+    ctx: AppContext, store: PlanStore, *, dry_run: bool
+) -> list[Path]:
+    """Return each folder in the downloads that has a plan.
+
+    Each plan whose folder no longer exists is removed first; a dry run only lists it.
+    """
+    downloads = resolve_folders([], ctx.settings.paths)
+    saved = store.folders()
+    _remove_stale(
+        ctx, store, [folder for folder in saved if not folder.exists()], dry_run=dry_run
+    )
+    planned = set(saved)
+    return [folder for folder in downloads if folder in planned]
+
+
+def _remove_stale(
+    ctx: AppContext, store: PlanStore, stale: Sequence[Path], *, dry_run: bool
+) -> None:
+    if not dry_run:
+        for folder in stale:
+            store.remove(folder)
+    if not stale or ctx.quiet:
+        return
+    ctx.notify(render.stale_plans(dry_run=dry_run))
+    for folder in stale:
+        ctx.notify_detail(f"  {folder}")

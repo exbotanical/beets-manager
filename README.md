@@ -117,8 +117,9 @@ beets-manager check ~/Downloads/soulseek/complete/album --skip '*/Scans/*'
 # Check and match album folders, print how each would be imported, save a plan.
 beets-manager import ~/Downloads/soulseek/complete/album --id 1a2b3c4d-...
 
-# Ask about each saved plan, wait while one file sets every album's category and
-# genres, then import them; --dry-run prints every change only.
+# Ask about the saved plan of each folder in paths.downloads, wait while one file
+# sets every album's category and genres, then import them; --dry-run prints every
+# change only.
 beets-manager import --apply --dry-run
 
 # Share an artist's albums, list the rules, and make the share match them.
@@ -179,6 +180,12 @@ plans; after its summary, it prints one notice that names the MusicBrainz errors
 `import --no-musicbrainz`, lists the remaining folders, and exits with code 1. A
 folder that MusicBrainz answers resets the count, and a folder that `import` does
 not look up, such as one that fails its checks, leaves the count as it is.
+
+Without a PATH, `import --apply` applies the saved plans of the folders that
+`import` proposes without a PATH, and no other plan; it applies the plan of another
+folder only when that folder is given. It first removes each saved plan whose
+folder no longer exists and lists those folders; `--dry-run` lists them and removes
+nothing.
 
 `import --apply` asks every question of every album before the first import. The
 questions of an album with missing tracks include `import it incomplete? [y/N]`.

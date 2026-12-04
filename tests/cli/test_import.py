@@ -359,3 +359,61 @@ def test_apply_lists_each_skipped_folder_with_its_reason(
             f"  {folder}: it is incomplete",
         ],
     )
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["apply", "dry-run"])
+def test_apply_without_paths_takes_the_planned_folders_of_the_downloads(
+    beets_env: BeetsEnv, tmp_path: Path, *, dry_run: bool
+) -> None:
+    longer = [*RELEASE.tracks, FakeTrack(title="Part III", medium_index=3)]
+    release = RELEASE.model_copy(update={"tracks": longer})
+    beets_env.write_releases(FakeCatalog(releases=[release]))
+    downloads = tmp_path / "downloads"
+    folder = downloads / "drumming"
+    ignored = downloads / "incomplete"
+    elsewhere = tmp_path / "elsewhere"
+    gone = downloads / "gone"
+    recordings = _album(folder)
+    harness = Harness(
+        tmp_path,
+        f'beets.config_dir = "{beets_env.root}"',
+        f'paths.downloads = "{downloads}"',
+        f'paths.ignore = ["{ignored}"]',
+    )
+    proposed = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    store = PlanStore(harness.dirs.plans)
+    plan = store.load(folder)
+    for other in (ignored, elsewhere, gone):
+        store.save(plan.model_copy(update={"folder": other}))
+    ignored.mkdir()
+    elsewhere.mkdir()
+    proposing = len(harness.notice_lines())
+    options = ApplyOptions(apply=True, dry_run=dry_run)
+    code = harness.run(
+        lambda ctx: import_folders(options=options, ctx=ctx),
+        recordings,
+        answers=["n"],
+    )
+    notices = [
+        re.sub(r"\d+ bytes", "B bytes", line)
+        for line in harness.notice_lines()[proposing:]
+    ]
+    removed = "would remove" if dry_run else "removed"
+    imported = "would import" if dry_run else "imported"
+    assert (proposed, code, notices[:3], notices[-2:], store.folders()) == (
+        ExitCode.OK,
+        ExitCode.OK,
+        [
+            (
+                f"beets-manager: {removed} the saved plan of each folder"
+                " that no longer exists:"
+            ),
+            f"  {gone}",
+            "beets-manager: applying 1 plan (3 files, B bytes)",
+        ],
+        [
+            f"beets-manager: {imported} 0 albums; skipped 1 in 0.0 s",
+            f"  {folder}: it is incomplete",
+        ],
+        sorted([folder, ignored, elsewhere, *([gone] if dry_run else [])]),
+    )

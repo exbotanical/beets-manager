@@ -265,6 +265,11 @@ def apply_start(plans: Sequence[ImportPlan], files: Sequence[ScannedFile]) -> st
     return f"applying {plural(len(plans), 'plan')} ({counted}, {total})"
 
 
+def stale_plans(*, dry_run: bool) -> str:
+    removed = "would remove" if dry_run else "removed"
+    return f"{removed} the saved plan of each folder that no longer exists:"
+
+
 def skipped(decision: Skipped) -> str:
     return f"skipped {decision.plan.folder}: {decision.reason}"
 
