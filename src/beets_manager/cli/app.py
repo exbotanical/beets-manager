@@ -38,6 +38,11 @@ COMMANDS: tuple[CommandEntry, ...] = (
         "beets_manager.cli.commands.doctor:app",
         "Report the tools, configuration, locks, journals, and share drift.",
     ),
+    (
+        "completion",
+        "beets_manager.cli.commands.completion:app",
+        "Print the bash completion script.",
+    ),
 )
 
 app = command_app(

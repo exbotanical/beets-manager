@@ -138,6 +138,9 @@ beets-manager cache clear
 # Report tool and beets versions, clamd, signatures, folders, the lock, journals,
 # and share drift.
 beets-manager doctor
+
+# Print the bash completion script.
+beets-manager completion > ~/.local/share/bash-completion/completions/beets-manager
 ```
 
 `import` proposes a category and at most five genres for each album, and prints
