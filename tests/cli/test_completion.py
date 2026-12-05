@@ -28,7 +28,7 @@ printf '%s\\n' "${COMPREPLY[@]}"
         (("",), [name for name, _, _ in COMMANDS]),
         (("c",), ["check", "cache", "completion"]),
         (("cache", ""), ["stats", "prune", "clear"]),
-        (("check", "--s"), ["--skip"]),
+        (("check", "--s"), ["--skip-check"]),
     ],
     ids=["commands", "prefix", "subcommands", "options"],
 )

@@ -112,7 +112,7 @@ warnings and errors. `beets-manager COMMAND --help` lists each command's options
 
 ```bash
 # Check files for malware, damage, and lossy transcodes.
-beets-manager check ~/Downloads/soulseek/complete/album --skip '*/Scans/*'
+beets-manager check ~/Downloads/soulseek/complete/album --skip-check '*/Scans/*'
 
 # Check and match album folders, print how each would be imported, save a plan.
 beets-manager import ~/Downloads/soulseek/complete/album --id 1a2b3c4d-...

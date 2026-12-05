@@ -100,7 +100,7 @@ class MatchOptions:
 @dataclass(frozen=True, slots=True)
 class _Request:
     paths: Sequence[Path]
-    skip: Sequence[str]
+    skip_check: Sequence[str]
 
 
 DEFAULT_OPTIONS = ApplyOptions()
@@ -114,8 +114,8 @@ def import_folders(
     *,
     options: ApplyOptions = DEFAULT_OPTIONS,
     matching: MatchOptions = DEFAULT_MATCHING,
-    skip: Annotated[
-        tuple[str, ...], Parameter(name=["--skip", "-s"], negative=())
+    skip_check: Annotated[
+        tuple[str, ...], Parameter(name=["--skip-check", "-s"], negative=())
     ] = (),
     ctx: Annotated[AppContext, Parameter(parse=False)],
 ) -> ExitCode:
@@ -130,13 +130,17 @@ def import_folders(
         How the plans are applied.
     matching
         How the folders are matched.
-    skip
-        Do not check files whose absolute path matches this glob; repeatable.
+    skip_check
+        Exclude the files whose absolute path matches this glob from every check,
+        including the malware and content checks, and import them unchecked;
+        repeatable. --apply checks the files again and refuses every plan when a
+        file it checks fails, so give it the same globs as the import that saved
+        the plans.
     ctx
         The services of this invocation.
 
     """
-    request = _Request(paths or [], skip)
+    request = _Request(paths or [], skip_check)
     if options.apply:
         if matching.release_id is not None or matching.no_musicbrainz:
             given = "--id" if matching.release_id is not None else "--no-musicbrainz"
@@ -176,7 +180,7 @@ def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> Exit
             stop_after_musicbrainz_errors=lookup.stop_after_musicbrainz_errors,
             category_names=ctx.settings.vocabulary.category_names,
         )
-        check = check_scanned(ctx, engine, files, request.skip)
+        check = check_scanned(ctx, engine, files, request.skip_check)
         notes = [finding for finding in check.findings if not blocks_import(finding)]
         for outcome in service.propose(folders, files, check, release_id):
             if isinstance(outcome, MusicBrainzStopped):
@@ -317,7 +321,7 @@ def _decisions(
     ensure_terminal(ctx.stdin)
     engine, files = scan_folders(ctx, [plan.folder for plan in plans])
     ctx.notify(render.apply_start(plans, files))
-    check = check_scanned(ctx, engine, files, request.skip)
+    check = check_scanned(ctx, engine, files, request.skip_check)
     ctx.shutdown.stop_if_draining()
     verify_plans(plans, files, check, library.directory)
     prompter = ctx.prompter()

@@ -88,7 +88,7 @@ def _exit_code(arguments: list[str]) -> object:
     [
         ["check"],
         ["check", "-x", "."],
-        ["check", "--skip"],
+        ["check", "--skip-check"],
         ["--bogus", "check", "."],
         ["check", "absent"],
     ],
@@ -198,7 +198,7 @@ def test_an_unexpected_error_is_logged_with_its_traceback(
     "arguments",
     [
         ["share", "add", "-x"],
-        ["share", "sync", "--skip"],
+        ["share", "sync", "--skip-check"],
         ["share", "add"],
         ["share", "add", "--artist", "A", "--query", "q"],
         ["share", "add", "--path", "/a", "--album", "B"],

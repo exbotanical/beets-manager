@@ -29,7 +29,7 @@ type Context = Annotated[AppContext, Parameter(parse=False)]
 SPECIFIER_USAGE = "give --artist, --album with an optional --artist, --path, or --query"
 CHECK_FAILURE = (
     "the files above failed the checks, so nothing changed; fix them,"
-    " or rerun with --skip GLOB to share them as they are"
+    " or rerun with --skip-check GLOB to share them as they are"
 )
 
 
@@ -85,13 +85,17 @@ class SyncOptions:
     ----------
     dry_run
         Print the changes and change nothing; run no checks.
-    skip
-        Do not check files whose absolute path matches this glob; repeatable.
+    skip_check
+        Exclude the files whose absolute path matches this glob from every check,
+        including the malware and content checks, and share them unchecked;
+        repeatable.
 
     """
 
     dry_run: Annotated[bool, Parameter(negative=())] = False
-    skip: Annotated[tuple[str, ...], Parameter(name=["--skip", "-s"], negative=())] = ()
+    skip_check: Annotated[
+        tuple[str, ...], Parameter(name=["--skip-check", "-s"], negative=())
+    ] = ()
 
 
 NO_RULE = RuleOptions()
@@ -218,7 +222,7 @@ def _sync(
     context.notify(render.share_start(plan))
     for rule in plan.stopped:
         context.warn(render.share_stopped(rule))
-    report = service.apply(plan, PathPatterns(options.skip))
+    report = service.apply(plan, PathPatterns(options.skip_check))
     if report.blocked:
         context.warn(CHECK_FAILURE)
         return ExitCode.FAILURE

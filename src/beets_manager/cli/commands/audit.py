@@ -21,8 +21,8 @@ def audit(
     query: str | None = None,
     /,
     *,
-    skip: Annotated[
-        tuple[str, ...], Parameter(name=["--skip", "-s"], negative=())
+    skip_check: Annotated[
+        tuple[str, ...], Parameter(name=["--skip-check", "-s"], negative=())
     ] = (),
     ctx: Annotated[AppContext, Parameter(parse=False)],
 ) -> ExitCode:
@@ -33,8 +33,9 @@ def audit(
     query
         A beets query that selects the albums to audit, such as 'albumartist:Godz';
         without one, every album.
-    skip
-        Do not check files whose absolute path matches this glob; repeatable.
+    skip_check
+        Exclude the files whose absolute path matches this glob from the decode and
+        flac checks; repeatable.
     ctx
         The services of this invocation.
 
@@ -48,7 +49,7 @@ def audit(
     for path in missing:
         ctx.emit(render.missing_file(path))
     present = [path for path in paths if path.exists()]
-    report = run_checks(ctx, present, PathPatterns(skip), AUDIT_CHECKS)
+    report = run_checks(ctx, present, PathPatterns(skip_check), AUDIT_CHECKS)
     if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if report.failures or missing else ExitCode.OK

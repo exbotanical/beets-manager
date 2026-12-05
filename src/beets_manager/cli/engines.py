@@ -58,7 +58,7 @@ def check_engine(context: AppContext, suite: CheckSuite) -> CheckEngine:
 def run_checks(
     context: AppContext,
     paths: Sequence[Path],
-    skip: PathPatterns,
+    skip_check: PathPatterns,
     checks: Collection[str] | None = None,
     *,
     deleted_on_import: bool = False,
@@ -71,7 +71,7 @@ def run_checks(
     """
     suite = CheckSuite.from_settings(context.settings.check)
     engine = check_engine(context, suite if checks is None else suite.select(checks))
-    files = engine.scan(paths, skip)
+    files = engine.scan(paths, skip_check)
     context.notify(render.check_start(files, engine.workers))
     report = engine.check(files)
     findings = report.findings
@@ -96,13 +96,13 @@ def check_scanned(
     context: AppContext,
     engine: CheckEngine,
     files: Sequence[ScannedFile],
-    skip: Sequence[str],
+    skip_check: Sequence[str],
 ) -> CheckReport:
-    """Check the files that no ``skip`` glob matches, for an import.
+    """Check the files that no ``skip_check`` glob matches, for an import.
 
     Only the findings that stop an import are printed, unless ``verbose``.
     """
-    patterns = PathPatterns(skip)
+    patterns = PathPatterns(skip_check)
     checked = [scanned for scanned in files if not patterns.matches(scanned.path)]
     context.notify(render.check_start(checked, engine.workers))
     report = engine.check(checked)

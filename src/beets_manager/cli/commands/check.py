@@ -16,8 +16,8 @@ def check(
     paths: list[Path],
     /,
     *,
-    skip: Annotated[
-        tuple[str, ...], Parameter(name=["--skip", "-s"], negative=())
+    skip_check: Annotated[
+        tuple[str, ...], Parameter(name=["--skip-check", "-s"], negative=())
     ] = (),
     ctx: Annotated[AppContext, Parameter(parse=False)],
 ) -> ExitCode:
@@ -27,9 +27,10 @@ def check(
     ----------
     paths
         Files or directories; directories are followed through symlinks.
-    skip
-        Do not check files whose absolute path matches this glob, in which * also
-        matches /; repeat for more globs.
+    skip_check
+        Exclude the files whose absolute path matches this glob, in which * also
+        matches /, from every check, including the malware and content checks;
+        repeat for more globs.
     ctx
         The services of this invocation.
 
@@ -37,7 +38,7 @@ def check(
     ctx.shutdown.drain_notice = (
         "finishing the files in progress; press Ctrl+C again to abort"
     )
-    report = run_checks(ctx, paths, PathPatterns(skip), deleted_on_import=True)
+    report = run_checks(ctx, paths, PathPatterns(skip_check), deleted_on_import=True)
     if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if report.failures else ExitCode.OK
