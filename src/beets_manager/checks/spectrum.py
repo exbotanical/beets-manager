@@ -85,20 +85,20 @@ def find_cutoff(
     sample_rate: int,
     thresholds: CutoffThresholds,
 ) -> Cutoff | None:
-    # The steepest drop between adjacent bands whose lower band is audible, at the
-    # upper band's lower edge, as soulseek_check's awk program computes it.
+    # A lossy encoder's lowpass leaves every band above its edge far below the band
+    # under it, while a narrow tone or a notch is followed by louder bands. So a
+    # cutoff is a drop from an audible band after which no band comes within drop_db
+    # of that band, and the steepest cutoff is reported, at the upper band's lower
+    # edge.
     if sample_rate < thresholds.min_sample_rate_hz:
         return None
-    steepest: Cutoff | None = None
-    for (_, previous), (index, level) in pairwise(enumerate(levels)):
-        drop = previous - level
-        if previous > thresholds.audible_dbfs and drop > (
-            steepest.drop_db if steepest else 0
-        ):
-            steepest = Cutoff(drop, edges[index])
-    if steepest is None or steepest.drop_db < thresholds.drop_db:
-        return None
-    return steepest
+    cutoffs = (
+        Cutoff(previous - levels[index], edges[index])
+        for index, previous in enumerate(levels[:-1], start=1)
+        if previous > thresholds.audible_dbfs
+        and max(levels[index:]) <= previous - thresholds.drop_db
+    )
+    return max(cutoffs, key=lambda cutoff: cutoff.drop_db, default=None)
 
 
 def _dbfs(mean_square: float) -> float:

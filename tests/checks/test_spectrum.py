@@ -33,6 +33,34 @@ def test_cutoff() -> None:
     assert rendered == "[][52 dB drop at 17 kHz][][][54 dB drop at 18 kHz][]"
 
 
+@pytest.mark.parametrize(
+    ("levels", "expected"),
+    [
+        # The tone at 17-18 kHz of Kate NV's "зря SEE" comes within 13 dB of 13-14 kHz.
+        ((-50.7, -83.5, -85.5, -76.3, -63.8, -78.0, -74.5), None),
+        ((-46.0, -46.5, -47.0, -48.0, -105.0, -106.0, -107.0), "57 dB drop at 17 kHz"),
+        ((-45.0, -48.0, -115.0, -50.0, -52.0, -60.0, -110.0), "50 dB drop at 19 kHz"),
+        ((-92.0, -95.0, -130.0, -131.0, -132.0, -133.0, -134.0), None),
+        (
+            (-40.0, -100.0, -70.0, -100.0, -100.0, -100.0, -100.0),
+            "60 dB drop at 14 kHz",
+        ),
+    ],
+    ids=[
+        "tone-after-drop",
+        "brickwall",
+        "lowpass-after-notch",
+        "below-audible",
+        "recovery-to-drop-db-below",
+    ],
+)
+def test_a_cutoff_is_a_drop_that_no_band_above_recovers_from(
+    levels: tuple[float, ...], expected: str | None
+) -> None:
+    cutoff = find_cutoff(levels, EDGES, 44100, THRESHOLDS)
+    assert (cutoff.describe() if cutoff else None) == expected
+
+
 def _sine(
     frequency: float, amplitude: float, seconds: float = 2.0
 ) -> np.ndarray[tuple[int], np.dtype[np.float32]]:
