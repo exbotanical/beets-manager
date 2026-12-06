@@ -94,16 +94,6 @@ def test_clear_keeps_permanent_rows(cache: MeasurementCache) -> None:
     )
 
 
-def test_insert_new_keeps_existing_rows(cache: MeasurementCache) -> None:
-    with cache.transaction() as connection:
-        inserted = MeasurementCache.insert_new(
-            connection,
-            [CacheRow(A, "audio", "2:new", "other"), CacheRow(B, "flac", "1:x", "b")],
-        )
-    found = cache.get_many([A, B], {"audio": "2:new", "flac": "1:x"})
-    assert (inserted, found) == (1, {(A, "audio"): "a-new", (B, "flac"): "b"})
-
-
 def test_copy_rows_copies_the_named_analyzers_as_stored(
     cache: MeasurementCache,
 ) -> None:
@@ -128,17 +118,10 @@ def test_reopening_keeps_rows_and_schema(tmp_path: Path) -> None:
         assert second.get_many([A], VERSIONS) == {(A, "audio"): "x"}
 
 
-def _insert_valid_then_invalid(cache: MeasurementCache) -> None:
-    with cache.transaction() as connection:
-        _ = MeasurementCache.insert_new(connection, [CacheRow(B, "flac", "1", "b")])
-        _ = MeasurementCache.insert_new(
-            connection, [CacheRow(Digest(b"short"), "flac", "1", "x")]
-        )
-
-
 def test_failed_transaction_rolls_back(cache: MeasurementCache) -> None:
+    rows = [CacheRow(B, "flac", "1", "b"), CacheRow(Digest(b"short"), "flac", "1", "x")]
     with pytest.raises(sqlite3.IntegrityError):
-        _insert_valid_then_invalid(cache)
+        cache.put_many(rows)
     assert cache.get_many([B], {"flac": "1"}) == {}
 
 

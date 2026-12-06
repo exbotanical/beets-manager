@@ -4,7 +4,6 @@
 ignore = []
 share = "~/soulseek/share"
 replaced = "/tmp/beets-manager/replaced"
-legacy_check_cache = "~/.cache/soulseek/check.tsv"
 
 [beets]
 disabled_plugins = ["chroma", "proposal", "candidates"]

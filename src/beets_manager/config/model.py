@@ -46,7 +46,6 @@ class PathSettings(FrozenModel):
     ignore: tuple[PathPattern, ...]
     share: AbsolutePath
     replaced: AbsolutePath
-    legacy_check_cache: AbsolutePath
 
 
 class BeetsSettings(FrozenModel):

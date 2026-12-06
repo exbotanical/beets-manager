@@ -42,11 +42,6 @@ UPSERT = """
         payload = excluded.payload,
         measured_at = excluded.measured_at
 """
-INSERT_NEW = """
-    INSERT INTO measurements (digest, analyzer, version, payload, measured_at)
-    VALUES (?, ?, ?, ?, unixepoch())
-    ON CONFLICT (digest, analyzer) DO NOTHING
-"""
 COPY_ROWS = """
     INSERT INTO measurements (digest, analyzer, version, payload, measured_at)
     SELECT ?, analyzer, version, payload, measured_at FROM measurements
@@ -56,14 +51,9 @@ COPY_ROWS = """
 COUNT_VERSIONS = """
     SELECT analyzer, version, count(*) FROM measurements GROUP BY analyzer, version
 """
-UPSERT_META = """
-    INSERT INTO meta (key, value) VALUES (?, ?)
-    ON CONFLICT (key) DO UPDATE SET value = excluded.value
-"""
 
 _ROWS = TypeAdapter(list[tuple[bytes, str, str, str]])
 _COUNTS = TypeAdapter(list[tuple[str, str, int]])
-_META = TypeAdapter(tuple[str] | None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,13 +135,6 @@ class MeasurementCache:
         with self.transaction() as connection:
             _ = connection.executemany(UPSERT, [_values(row) for row in rows])
 
-    @staticmethod
-    def insert_new(connection: sqlite3.Connection, rows: Iterable[CacheRow]) -> int:
-        # Inserts the rows whose (digest, analyzer) has no row yet; returns their count.
-        return sum(
-            connection.execute(INSERT_NEW, _values(row)).rowcount for row in rows
-        )
-
     def copy_rows(
         self, copies: Iterable[tuple[Digest, Digest]], analyzers: Collection[str]
     ) -> int:
@@ -208,18 +191,6 @@ class MeasurementCache:
                 for analyzer in self._analyzers(connection)
                 if analyzer not in permanent
             )
-
-    def meta(self, connection: sqlite3.Connection, key: str) -> str | None:
-        row = _META.validate_python(
-            connection.execute(
-                "SELECT value FROM meta WHERE key = ?", (key,)
-            ).fetchone()
-        )
-        return row[0] if row else None
-
-    @staticmethod
-    def set_meta(connection: sqlite3.Connection, key: str, value: str) -> None:
-        _ = connection.execute(UPSERT_META, (key, value))
 
     @staticmethod
     def _analyzers(connection: sqlite3.Connection) -> list[str]:

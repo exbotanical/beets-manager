@@ -60,7 +60,6 @@ def environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _config(root: Path, *extra: str) -> Path:
     config = root / "config.toml"
     lines = [
-        f'paths.legacy_check_cache = "{root / "check.tsv"}"',
         f"resources.nice = {os.getpriority(os.PRIO_PROCESS, 0)}",
         'resources.io_class = "none"',
         *extra,

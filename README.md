@@ -56,7 +56,7 @@ them. An invalid file stops every command with exit code 2.
 
 | Table          | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`      | `ignore` (paths or globs that no command scans or selects, such as the Soulseek incomplete folder), `share`, `replaced` (where `import` moves the folder of each album that it replaces), `legacy_check_cache`                                                                                                                                                                            |
+| `[paths]`      | `ignore` (paths or globs that no command scans or selects, such as the Soulseek incomplete folder), `share`, `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                  |
 | `[beets]`      | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
 | `[lookup]`     | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                   |
 | `[check]`      | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
@@ -407,28 +407,6 @@ interrupted; `import` takes it after its plans and before its questions. A first
 Ctrl+C finishes the release or the album in progress and imports nothing more; a
 second one rolls the album in progress back.
 
-## Upgrading from the two-step import
-
-`import` used to save a plan per folder, and `import --apply` imported the saved
-plans. `import` now plans and imports in one run, and these changes break earlier
-use:
-
-1. `import --apply` is gone: run `import`. `--no-musicbrainz` is now
-   `--no-source musicbrainz`, and `--skip-check` takes no glob: it skips the
-   failures of the checks that it may skip, for every selected release.
-2. `check` takes releases, as `import` does: it no longer takes a file.
-3. A command without a PATH works on the current directory. Remove `paths.downloads`
-   from `config.toml`; rename `lookup.stop_after_musicbrainz_errors` to
-   `lookup.stop_after_source_errors`, and replace `lookup.musicbrainz = false` with
-   `lookup.disabled_sources = ["musicbrainz"]`. A config file with an old key stops
-   every command with exit code 2.
-4. The saved plans in `~/.local/state/beets-manager/plans/` and the records in
-   `~/.local/state/beets-manager/unmatched/` are no longer read; delete both
-   folders. The first `import` or `check` of each release runs its components again;
-   the measurement cache keeps its rows, so no file is measured again, but each
-   release is looked up again. A match that `--id` or `--identify` chose is not
-   carried over.
-
 ## Files
 
 | What                            | Where                                                |
@@ -442,7 +420,6 @@ use:
 | Measurement cache               | `~/.cache/beets-manager/checks.sqlite3`              |
 | Share rules                     | `~/.local/share/beets-manager/share.toml`            |
 
-The first cache open copies the malware results of `~/.cache/soulseek/check.tsv`.
 Each run logs one `perf` record with its timings.
 
 ## Exit codes

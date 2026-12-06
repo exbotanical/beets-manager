@@ -19,7 +19,6 @@ from music_manager_runtime.progress import (
 )
 from rich.console import Console
 
-from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.cli.prompts import ConsolePrompter
 from beets_manager.dirs import APP_NAME
@@ -126,10 +125,7 @@ class AppContext:
 
     @cached_property
     def cache(self) -> MeasurementCache:
-        cache = self.resources.enter_context(MeasurementCache.open(self.dirs.cache_db))
-        tsv = self.settings.paths.legacy_check_cache
-        _ = LegacyTsvImporter(cache, tsv).import_once()
-        return cache
+        return self.resources.enter_context(MeasurementCache.open(self.dirs.cache_db))
 
     def prompter(self) -> Prompter:
         return self.answers or ConsolePrompter(self.notices)
