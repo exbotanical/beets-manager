@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 QUIT = "q"
 NO_TERMINAL = (
-    "import --apply waits for Enter after the sheet is edited, so its standard"
-    " input must be a terminal"
+    "import asks its questions and waits for Enter after the sheet is edited, so"
+    " its standard input must be a terminal"
 )
 
 
