@@ -15,8 +15,7 @@ EDGES = (13000, 14000, 15000, 16000, 17000, 18000, 19000, 20000)
 THRESHOLDS = CutoffThresholds(drop_db=30, audible_dbfs=-90, min_sample_rate_hz=44100)
 INF = SILENT_DBFS
 
-# The six spectra of soulseek_check_shpec.bash, bands from 13 kHz upward, with
-# astats' -inf read as -200 dB.
+# Six spectra, bands from 13 kHz upward, with astats' -inf read as -200 dB.
 SPECTRA = [
     (44100, (-45.8, -46.1, -46.4, -46.7, -46.9, -47.2, -47.3)),
     (44100, (-46.2, -46.4, -46.8, -49.7, -102.1, -103.9, -104.7)),

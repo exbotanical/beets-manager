@@ -56,7 +56,7 @@ them. An invalid file stops every command with exit code 2.
 
 | Table          | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`      | `ignore` (paths or globs that no command scans or selects, such as the Soulseek incomplete folder), `share`, `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                  |
+| `[paths]`      | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `share`, `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                             |
 | `[beets]`      | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
 | `[lookup]`     | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                   |
 | `[check]`      | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
@@ -81,10 +81,10 @@ it is not valid, and is skipped with a warning.
 
 `check`, `import`, and `status` take zero or more PATHs. A PATH that is a release
 selects that release; any other PATH selects each folder directly in it, so that
-`import ~/Downloads/soulseek/complete` selects each release in that folder. Without
-a PATH, the current directory is the PATH. A PATH that does not exist is read as a
-glob, such as `'Steve Reich*'`; a PATH or a glob that names no folder stops the
-command with exit code 2. A folder directly in a PATH that is not a valid release,
+`import ~/Downloads/music` selects each release in that folder. Without a PATH,
+the current directory is the PATH. A PATH that does not exist is read as a glob,
+such as `'Steve Reich*'`; a PATH or a glob that names no folder stops the command
+with exit code 2. A folder directly in a PATH that is not a valid release,
 such as one without audio files or one whose audio files are in folders not named
 as discs, is skipped with a warning that states the reason. A release inside
 another selected release is skipped in the same way.
@@ -93,7 +93,8 @@ another selected release is skipped in the same way.
 the PATH named it or a PATH stands for it; it is repeatable. A glob without a `/`
 matches the folder's name, and any other glob its absolute path, in which `*` also
 matches `/`. `paths.ignore` always leaves out what it matches, folders and files
-alike, such as the Soulseek `incomplete` and `received` folders.
+alike, such as the folders of a download client's partial downloads and received
+files.
 
 ## Plans
 
@@ -222,11 +223,11 @@ command's options.
 beets-manager check
 
 # Plan and import each release in a folder but one; --dry-run prints every change.
-beets-manager import ~/Downloads/soulseek/complete --exclude 'Bootleg*' --dry-run
-beets-manager import ~/Downloads/soulseek/complete --exclude 'Bootleg*'
+beets-manager import ~/Downloads/music --exclude 'Bootleg*' --dry-run
+beets-manager import ~/Downloads/music --exclude 'Bootleg*'
 
 # Match one release against one release ID, then import it.
-beets-manager import ~/Downloads/soulseek/complete/album --id 1a2b3c4d-...
+beets-manager import ~/Downloads/music/album --id 1a2b3c4d-...
 
 # Ask for the release ID of each release that no release fits, then import.
 beets-manager import --identify
@@ -361,7 +362,7 @@ comments at the top of the file list the categories and genres of library albums
 ```toml
 [[album]]
 # match: 97.5%  Steve Reich - Drumming (1974), 2 tracks, Discogs 440955
-folder = "/home/me/Downloads/soulseek/complete/Drumming"
+folder = "/home/me/Downloads/music/Drumming"
 category = "other" # from albums by Steve Reich
 genres = [
     "Minimalism", # from Discogs release
@@ -490,10 +491,9 @@ with code 1 when a case's fastest round is more than 10% slower than in the late
 baseline.
 
 The integration tests skip each tool that is not installed; the flac and clamscan
-tests run only on a machine that has them, such as eve. After they pass there, add
-a `[[run]]` table for that machine to `src/beets_manager/doctor/tested.toml`, with
-the versions that `beets-manager doctor` prints, so that doctor reports them as
-tested.
+tests run only on a machine that has them. After they pass there, add a `[[run]]`
+table for that machine to `src/beets_manager/doctor/tested.toml`, with the versions
+that `beets-manager doctor` prints, so that doctor reports them as tested.
 
 `typings/` contains stubs that correct the beets and pytest-benchmark annotations a
 type checker cannot read; each names the package version it mirrors.

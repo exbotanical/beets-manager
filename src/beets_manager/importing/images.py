@@ -19,8 +19,8 @@ FIRST_COPY_NUMBER = 2
 
 
 def _split(name: str) -> tuple[str, str]:
-    # As soulseek_import: a name has an extension when a dot follows its first
-    # character, so ".hidden" has none.
+    # A name has an extension when a dot follows its first character, so ".hidden"
+    # has none.
     if "." not in name[1:]:
         return name, ""
     stem, _, extension = name.rpartition(".")

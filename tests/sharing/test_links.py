@@ -78,7 +78,7 @@ def test_reconcile(
     [
         ({"Old/Gone": "/lib/Old/Gone"}, {}, ["- Old/Gone"]),
         ({}, {"New/Here": "/lib/New/Here"}, ["+ New/Here"]),
-        # As soulseek_share prints a link whose target changed: removed, then added.
+        # A link whose target changed is printed as removed, then added.
         (
             {"A/B": "/lib/A/B (old name)"},
             {"A/B": "/lib/A/B"},

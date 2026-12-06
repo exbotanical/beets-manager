@@ -47,9 +47,8 @@ EVENTS = (
     ),
 )
 
-# The journal of EVENTS as beets-manager 06cfb0f wrote it, before the journal moved
-# to music-manager-runtime.
-WRITTEN = Path(__file__).with_name("written-06cfb0f.jsonl").read_bytes()
+# The journal of EVENTS in the format that every release writes and reads.
+WRITTEN = Path(__file__).with_name("written.jsonl").read_bytes()
 
 
 def test_journals_keep_the_format_of_earlier_releases(tmp_path: Path) -> None:

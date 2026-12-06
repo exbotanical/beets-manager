@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from music_manager_runtime.scan import PathPatterns
 
-# The albums of soulseek_share's shpec, by id: the library directory is "lib".
+# The albums of the library, by id: the library directory is "lib".
 # Albums 3 and 6 share a folder, so they would share as one link.
 ALBUMS: tuple[tuple[int, str, str, str], ...] = (
     (1, "Nurse With Wound", "Chance", "Nurse With Wound/Chance (1979)"),

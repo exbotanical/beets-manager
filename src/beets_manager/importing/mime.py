@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 def mime_type_reader(
     runner: CommandRunner, search_path: str | None = None
 ) -> Callable[[Path], str]:
-    """Return a reader of each file's MIME type, as soulseek_import judged images.
+    """Return a reader of each file's MIME type, by which an import judges images.
 
     It runs ``file --mime-type``, which it looks up and checks on the first read.
     """
