@@ -13,6 +13,7 @@ from tests.fakes import FakeLibrary, ScriptedEditor, ScriptedPrompter, album_rec
 IN_USE = InUse(
     categories=frozenset({"noise", "other"}),
     genres=frozenset({"Classical", "Drone", "Minimalism"}),
+    listed_genres=frozenset({"Classical", "Drone", "Minimalism"}),
 )
 PROPOSED = ("Minimalism", "Classical")
 ONE = Path("/downloads/one")

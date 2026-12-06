@@ -42,6 +42,8 @@ class InUse:
 
     categories: frozenset[str]
     genres: frozenset[str]
+    # The genres that the sheet lists: those of ``genres`` that are not denied.
+    listed_genres: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +120,7 @@ class Questions:
 
     def _edit(self, albums: Sequence[AlbumImport]) -> dict[Path, EditedAlbum]:
         in_use = self.in_use
-        text = render_sheet(albums, in_use.categories, in_use.genres)
+        text = render_sheet(albums, in_use.categories, in_use.listed_genres)
         while True:
             text = self.editor.edit(text)
             edited = parse_sheet(text, albums)

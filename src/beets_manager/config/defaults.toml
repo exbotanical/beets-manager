@@ -48,6 +48,13 @@ malware_parallel_scans = 8
 [import]
 image_types = { "image/jpeg" = "jpg", "image/png" = "png" }
 
+# The genres that import never proposes: a list, or the absolute path of a UTF-8 file
+# with one genre per line, in which blank lines and lines starting with "#" are
+# skipped. A genre matches an entry that equals it ignoring letter case, accents,
+# and repeated whitespace.
+[vocabulary]
+denied_genres = []
+
 # Each genre that names a category, and that category. A proposed genre that names a
 # category is dropped. A genre matches a key, and a category matches a library
 # category, ignoring case, spaces, hyphens, "&", "and", and punctuation.

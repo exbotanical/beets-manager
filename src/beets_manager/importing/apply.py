@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from beets_manager.importing.album import AlbumImport
     from beets_manager.importing.phase import FolderRules
     from beets_manager.importing.transaction import AlbumTransaction
+    from beets_manager.importing.vocabulary import Vocabulary
     from beets_manager.journal.events import ImageRenamed
     from beets_manager.library.backend import (
         AlbumImporter,
@@ -31,11 +32,13 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-def values_in_use(library: LibraryBackend) -> InUse:
+def values_in_use(library: LibraryBackend, vocabulary: Vocabulary) -> InUse:
     albums = library.albums()
+    genres = frozenset(genre for album in albums for genre in album.genres)
     return InUse(
         categories=frozenset(album.category for album in albums if album.category),
-        genres=frozenset(genre for album in albums for genre in album.genres),
+        genres=genres,
+        listed_genres=frozenset(g for g in genres if not vocabulary.denies(g)),
     )
 
 

@@ -7,6 +7,7 @@ from beets_manager.config.loader import load_settings
 from beets_manager.importing.vocabulary import (
     CategorizedAlbum,
     Vocabulary,
+    fold_genre,
     genre_key,
     title_case,
 )
@@ -32,6 +33,7 @@ LIBRARY = Vocabulary.of(
         _album(4, "Western Art Music"),
     ],
     CATEGORY_NAMES,
+    (),
 )
 
 
@@ -124,3 +126,54 @@ def test_the_vocabulary_keeps_categorized_albums_only() -> None:
         CategorizedAlbum("Rock", frozenset({"postpunk", "musiqueconcrète"})),
         CategorizedAlbum("Western Art Music", frozenset()),
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Electronica", "electronica"),
+        ("électronica", "electronica"),
+        (" ELECTRÓNICA ", "electronica"),
+        ("Musique\tConcrète", "musique concrete"),
+        ("Drum  &   Bass", "drum & bass"),
+        ("Straße", "strasse"),
+        ("\N{FULLWIDTH LATIN SMALL LETTER M}etal", "metal"),
+        ("", ""),
+    ],
+)
+def test_fold_genre_drops_case_accents_and_repeated_whitespace(
+    name: str, expected: str
+) -> None:
+    assert fold_genre(name) == expected
+
+
+DENYING = Vocabulary.of(
+    [
+        _album(1, "Rock", "Electronica", "Post-Punk"),
+        _album(2, "Rock", "Electronica"),
+        _album(3, "Rock", "electronica."),
+    ],
+    CATEGORY_NAMES,
+    ("Electronica",),
+)
+
+
+@pytest.mark.parametrize(
+    ("genre", "expected"),
+    [
+        ("Electronica", True),
+        ("electronica", True),
+        ("Électronica", True),
+        (" ELECTRÓNICA ", True),
+        ("Electronic", False),
+        ("Electronica Jazz", False),
+        ("Post-Punk", False),
+    ],
+)
+def test_a_denied_genre_matches_its_whole_name(genre: str, *, expected: bool) -> None:
+    assert DENYING.denies(genre) is expected
+
+
+def test_a_denied_library_spelling_gives_way_to_the_next() -> None:
+    # "Electronica" is on two albums and "electronica." on one.
+    assert DENYING.spelling("ELECTRONICA!") == "electronica."

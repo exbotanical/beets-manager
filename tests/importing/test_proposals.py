@@ -9,6 +9,7 @@ from beets_manager.importing.proposals import (
     GenreSource,
     Tally,
     Unreplaceable,
+    album_proposals,
     artist_genres,
     describe_candidate,
     match_failure,
@@ -117,16 +118,16 @@ def _categorized(album_id: int, category: str, *genres: str) -> AlbumRecord:
     return album.model_copy(update={"category": category, "genres": genres})
 
 
-VOCABULARY = Vocabulary.of(
-    [
-        _categorized(1, "Rock", "Krautrock", "No Wave"),
-        _categorized(2, "Rock", "Post-Punk", "No Wave"),
-        _categorized(3, "Electronic", "Drone", "Dark Ambient", "Krautrock"),
-        _categorized(4, "Contemporary Experimental", "Drone", "Musique Concrète"),
-        _categorized(5, "Pop", "Synth Pop"),
-    ],
-    load_settings(None).vocabulary.category_names,
-)
+CATEGORY_NAMES = load_settings(None).vocabulary.category_names
+LIBRARY_ALBUMS = [
+    _categorized(1, "Rock", "Krautrock", "No Wave"),
+    _categorized(2, "Rock", "Post-Punk", "No Wave"),
+    _categorized(3, "Electronic", "Drone", "Dark Ambient", "Krautrock"),
+    _categorized(4, "Contemporary Experimental", "Drone", "Musique Concrète"),
+    _categorized(5, "Pop", "Synth Pop"),
+]
+VOCABULARY = Vocabulary.of(LIBRARY_ALBUMS, CATEGORY_NAMES, ())
+DENYING = Vocabulary.of(LIBRARY_ALBUMS, CATEGORY_NAMES, ("Electronica", "No Wave"))
 
 
 @pytest.mark.parametrize(
@@ -165,20 +166,9 @@ VOCABULARY = Vocabulary.of(
             ),
             _proposed(("Krautrock", "release"), ("Post-Punk", "tags")),
         ),
-        # The first five genres only.
-        (
-            _sources(release=("a", "b", "c"), tags=("d", "e", "f")),
-            _proposed(
-                ("A", "release"),
-                ("B", "release"),
-                ("C", "release"),
-                ("D", "tags"),
-                ("E", "tags"),
-            ),
-        ),
         (_sources(release=(), tags=()), ()),
     ],
-    ids=["ranked", "spelled", "title-case", "category-names", "limited", "none"],
+    ids=["ranked", "spelled", "title-case", "category-names", "none"],
 )
 def test_proposed_genres(
     sources: list[GenreSource], expected: tuple[Proposed, ...]
@@ -272,6 +262,94 @@ def test_proposed_category(
     sources = [GenreSource(name, values) for name, values in hints.items()]
     proposed = _proposed(*((genre, "release") for genre in genres))
     assert proposed_category(artist, sources, proposed, VOCABULARY) == expected
+
+
+def _by_artist(*genres: str) -> list[AlbumRecord]:
+    return [_with_genres(album_record(9, "A", "Earlier", LIBRARY / "A/E"), *genres)]
+
+
+@pytest.mark.parametrize(
+    ("release", "by_artist", "tags", "expected"),
+    [
+        (
+            ("Electronica", "Drone"),
+            (),
+            (),
+            (_proposed(("Drone", "MusicBrainz release")), ("Electronica",)),
+        ),
+        (
+            (),
+            ("electronica", "Drone"),
+            (),
+            (_proposed(("Drone", "albums by A")), ("Electronica",)),
+        ),
+        (
+            ("Drone",),
+            (),
+            (" ÉLECTRONICA ", "Electronic Jazz"),
+            (
+                _proposed(
+                    ("Drone", "MusicBrainz release"),
+                    ("Electronic Jazz", "the files' tags"),
+                ),
+                ("ÉLECTRONICA",),
+            ),
+        ),
+        # A genre whose library spelling is denied keeps a spelling of its own.
+        (
+            ("no-wave",),
+            (),
+            (),
+            (_proposed(("No-Wave", "MusicBrainz release")), ()),
+        ),
+        # Five genres are proposed once the denied ones are gone.
+        (
+            ("a", "Electronica", "b", "c"),
+            (),
+            ("d", "e", "f"),
+            (
+                _proposed(
+                    ("A", "MusicBrainz release"),
+                    ("B", "MusicBrainz release"),
+                    ("C", "MusicBrainz release"),
+                    ("D", "the files' tags"),
+                    ("E", "the files' tags"),
+                ),
+                ("Electronica",),
+            ),
+        ),
+        (("Drone",), (), (), (_proposed(("Drone", "MusicBrainz release")), ())),
+    ],
+    ids=["release", "artist", "tags", "library-spelling", "limited", "none-denied"],
+)
+def test_album_proposals_leave_out_denied_genres(
+    release: tuple[str, ...],
+    by_artist: tuple[str, ...],
+    tags: tuple[str, ...],
+    expected: tuple[tuple[Proposed, ...], tuple[str, ...]],
+) -> None:
+    artist = _by_artist(*by_artist) if by_artist else []
+    proposals = album_proposals(BEST, artist, release, tags, DENYING)
+    assert (proposals.genres, proposals.denied) == expected
+
+
+@pytest.mark.parametrize(
+    ("release", "tags"),
+    [
+        # The library albums that share "No Wave" are Rock.
+        (("No Wave",), ()),
+        # "electronic" names the category Electronic.
+        (("Electronica",), ("electronic",)),
+        # The sixth genre is not among the genres that the category comes from.
+        (("a", "b", "c", "d", "e", "Krautrock"), ()),
+    ],
+    ids=["shared", "named", "first-five"],
+)
+def test_denied_genres_leave_the_proposed_category_as_it_is(
+    release: tuple[str, ...], tags: tuple[str, ...]
+) -> None:
+    allowed = album_proposals(BEST, [], release, tags, VOCABULARY).category
+    assert album_proposals(BEST, [], release, tags, DENYING).category == allowed
 
 
 def test_artist_genres_are_most_common_first() -> None:

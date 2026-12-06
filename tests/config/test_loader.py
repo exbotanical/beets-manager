@@ -32,6 +32,7 @@ def _bash_defaults(settings: Settings) -> dict[str, object]:
         "io_class": settings.resources.io_class,
         "image_types": settings.import_.image_types,
         "category_names": settings.vocabulary.category_names,
+        "denied_genres": settings.vocabulary.denied_genres,
     }
 
 
@@ -62,6 +63,7 @@ def test_defaults() -> None:
             "hip hop": "Hip Hop",
             "rap": "Hip Hop",
         },
+        "denied_genres": (),
     }
 
 
@@ -118,6 +120,52 @@ def test_ignore_entries_accept_globs_and_home_paths(
 def test_invalid_config_raises(tmp_path: Path, text: str) -> None:
     with pytest.raises(ConfigError):
         _ = load_settings(_write(tmp_path, text))
+
+
+def _denied_genres(tmp_path: Path, value: str) -> tuple[str, ...]:
+    text = f"[vocabulary]\ndenied_genres = {value}\n"
+    return load_settings(_write(tmp_path, text)).vocabulary.denied_genres
+
+
+def test_denied_genres_are_a_list(tmp_path: Path) -> None:
+    value = '["Electronica", "Nu Jazz"]'
+    assert _denied_genres(tmp_path, value) == ("Electronica", "Nu Jazz")
+
+
+def test_denied_genres_are_the_lines_of_a_file(tmp_path: Path) -> None:
+    listed = tmp_path / "denied-genres.txt"
+    text = "# not proposed\n  Electronica \n\n   # indented comment\nNu Jazz\n\t\n"
+    _ = listed.write_text(text, encoding="utf-8")
+    assert _denied_genres(tmp_path, f'"{listed}"') == ("Electronica", "Nu Jazz")
+
+
+def test_a_denied_genres_file_may_start_with_the_home_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _ = (tmp_path / "denied-genres.txt").write_text("Électronica\n", encoding="utf-8")
+    assert _denied_genres(tmp_path, '"~/denied-genres.txt"') == ("Électronica",)
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [None, b"Electronica\n\xff\xfe\n"],
+    ids=["missing", "not-utf-8"],
+)
+def test_an_unreadable_denied_genres_file_raises(
+    tmp_path: Path, contents: bytes | None
+) -> None:
+    listed = tmp_path / "denied-genres.txt"
+    if contents is not None:
+        _ = listed.write_bytes(contents)
+    with pytest.raises(ConfigError):
+        _ = _denied_genres(tmp_path, f'"{listed}"')
+
+
+@pytest.mark.parametrize("value", ['"denied-genres.txt"', "3", "[1]"])
+def test_denied_genres_of_another_form_raise(tmp_path: Path, value: str) -> None:
+    with pytest.raises(ConfigError):
+        _ = _denied_genres(tmp_path, value)
 
 
 def test_missing_explicit_file_raises(tmp_path: Path) -> None:

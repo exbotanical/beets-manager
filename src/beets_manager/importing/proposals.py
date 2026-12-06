@@ -81,7 +81,7 @@ def artist_genres(albums_by_artist: Sequence[AlbumRecord]) -> tuple[str, ...]:
 def proposed_genres(
     sources: Sequence[GenreSource], vocabulary: Vocabulary
 ) -> tuple[Proposed, ...]:
-    """Return at most ``MAX_GENRES`` genres, the first source's genres first.
+    """Return the genres of ``sources``, the first source's genres first.
 
     A genre that names a category is dropped, a genre that an earlier source proposed
     under the same ``genre_key`` is not proposed again, and each genre takes the
@@ -96,7 +96,7 @@ def proposed_genres(
                 proposed[key] = Proposed(
                     value=vocabulary.spelling(name), source=source.name
                 )
-    return tuple(proposed.values())[:MAX_GENRES]
+    return tuple(proposed.values())
 
 
 def proposed_category(
@@ -223,6 +223,8 @@ def _blocked_by(report: MatchReport, album: AlbumRecord) -> str:
 class AlbumProposals:
     category: Proposed
     genres: tuple[Proposed, ...]
+    # The genres that the sources gave and the vocabulary denies.
+    denied: tuple[str, ...]
 
 
 def album_proposals(
@@ -232,10 +234,11 @@ def album_proposals(
     tag_genres: Sequence[str],
     vocabulary: Vocabulary,
 ) -> AlbumProposals:
-    """Propose the category and the genres of a release.
+    """Propose the category and at most ``MAX_GENRES`` genres of a release.
 
     They come from its metadata source, from ``by_artist``, the library albums by
-    its artist, and from the genres in its files' tags.
+    its artist, and from the genres in its files' tags. The category comes from the
+    first ``MAX_GENRES`` genres of those sources, denied or not.
     """
     artist_albums = f"albums by {best.artist}"
     genres = proposed_genres(
@@ -252,5 +255,7 @@ def album_proposals(
     ]
     tally = most_common(album.category for album in by_artist)
     artist = Proposed(value=tally.value, source=artist_albums)
-    category = proposed_category(artist, hints, genres, vocabulary)
-    return AlbumProposals(category, genres)
+    category = proposed_category(artist, hints, genres[:MAX_GENRES], vocabulary)
+    allowed = tuple(genre for genre in genres if not vocabulary.denies(genre.value))
+    denied = tuple(genre.value for genre in genres if vocabulary.denies(genre.value))
+    return AlbumProposals(category, allowed[:MAX_GENRES], denied)

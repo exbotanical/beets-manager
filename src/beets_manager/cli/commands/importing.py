@@ -2,7 +2,7 @@ import tempfile
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Self
 
 from cyclopts import App, Parameter
 from music_manager_runtime.errors import UsageError
@@ -144,6 +144,22 @@ class _Outcome:
 class _Planning:
     release_id: str | None
     skip_check: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Library:
+    """The library that the import proposes from, and its vocabulary."""
+
+    backend: LibraryBackend
+    vocabulary: Vocabulary
+
+    @classmethod
+    def of(cls, context: AppContext, backend: LibraryBackend) -> Self:
+        settings = context.settings.vocabulary
+        vocabulary = Vocabulary.of(
+            backend.albums(), settings.category_names, settings.denied_genres
+        )
+        return cls(backend, vocabulary)
 
 
 @app.default
@@ -328,8 +344,9 @@ def _import(
     outcome: _Outcome,
 ) -> None:
     library, importer = live
-    albums = _albums(context, session, library, accepted, outcome)
-    decisions = _ask(context, library, albums, outcome, dry_run=False)
+    proposing = _Library.of(context, library)
+    albums = _albums(context, session, proposing, accepted, outcome)
+    decisions = _ask(context, proposing, albums, outcome, dry_run=False)
     transaction = AlbumTransaction(
         services=album_services(context, library),
         journals=album_journals(context.dirs.journals),
@@ -350,7 +367,7 @@ def _import(
 def _albums(
     context: AppContext,
     session: _Session,
-    library: LibraryBackend,
+    library: _Library,
     accepted: Sequence[Plan],
     outcome: _Outcome,
 ) -> list[AlbumImport]:
@@ -360,23 +377,26 @@ def _albums(
     outcome.refused.extend(refused)
     for refusal in refused:
         context.warn(render.skipped_release(refusal.folder, refusal.reason))
-    vocabulary = Vocabulary.of(
-        library.albums(), context.settings.vocabulary.category_names
-    )
     albums: list[AlbumImport] = []
     for plan in admitted:
         try:
-            albums.append(album_import(plan, library, vocabulary))
+            album = album_import(plan, library.backend, library.vocabulary)
         except OSError:
             reason = unchanged(scanner, plan.release) or "its files cannot be read"
             context.warn(render.skipped_release(plan.release.path, reason))
             outcome.refused.append(Refused(plan.release.path, reason))
+            continue
+        if album.denied_genres:
+            context.notify_detail_verbose(
+                render.denied_genres_line(album.folder, album.denied_genres)
+            )
+        albums.append(album)
     return albums
 
 
 def _ask(
     context: AppContext,
-    library: LibraryBackend,
+    library: _Library,
     albums: Sequence[AlbumImport],
     outcome: _Outcome,
     *,
@@ -393,8 +413,8 @@ def _ask(
         editor=editor,
         say=context.notify_detail,
         aside=context.notify_detail_verbose,
-        in_use=values_in_use(library),
-        library=library,
+        in_use=values_in_use(library.backend, library.vocabulary),
+        library=library.backend,
     )
     decisions = questions.decide(albums)
     for decision in decisions:
@@ -411,8 +431,9 @@ def _preview(
     outcome: _Outcome,
 ) -> None:
     library = session.lookup().library
-    albums = _albums(context, session, library, accepted, outcome)
-    decisions = _ask(context, library, albums, outcome, dry_run=True)
+    proposing = _Library.of(context, library)
+    albums = _albums(context, session, proposing, accepted, outcome)
+    decisions = _ask(context, proposing, albums, outcome, dry_run=True)
     rules = folder_rules(context)
     previewed = 0
     for decision in decisions:

@@ -1,3 +1,4 @@
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
@@ -9,6 +10,7 @@ if TYPE_CHECKING:
 
 # The words that Title Case leaves in lower case, except as the first word.
 MINOR_WORDS = frozenset({"a", "and", "in", "of", "the"})
+NONSPACING_MARK = "Mn"
 
 
 def genre_key(name: str) -> str:
@@ -19,6 +21,18 @@ def genre_key(name: str) -> str:
     spaced = name.casefold().replace("&", " and ")
     kept = "".join(c if c.isalnum() or c == "/" else " " for c in spaced)
     return "".join(word for word in kept.split() if word != "and")
+
+
+def fold_genre(name: str) -> str:
+    """Return ``name`` without letter case, accents, or repeated whitespace.
+
+    The accents are the nonspacing marks of the NFKD form of ``name``.
+    """
+    decomposed = unicodedata.normalize("NFKD", name)
+    unaccented = "".join(
+        char for char in decomposed if unicodedata.category(char) != NONSPACING_MARK
+    )
+    return " ".join(unaccented.casefold().split())
 
 
 def title_case(name: str) -> str:
@@ -45,32 +59,41 @@ class CategorizedAlbum:
 
 @dataclass(frozen=True, slots=True)
 class Vocabulary:
-    """The library's genres and categories, and the genres that name a category.
+    """The library's genres and categories, and the genres that no proposal has.
 
-    Each mapping is keyed by ``genre_key``.
+    Those are the genres that name a category and the denied genres. Each mapping
+    is keyed by ``genre_key``.
     """
 
-    # The spelling of each library genre on the most albums.
+    # The spelling of each library genre on the most albums, of those not denied.
     spellings: Mapping[str, str]
     categories: Mapping[str, str]
     # The key of the category that each genre names.
     named: Mapping[str, str]
     albums: tuple[CategorizedAlbum, ...]
+    # The ``fold_genre`` of each denied genre.
+    denied: frozenset[str]
 
     @classmethod
     def of(
-        cls, albums: Iterable[AlbumRecord], category_names: Mapping[str, str]
+        cls,
+        albums: Iterable[AlbumRecord],
+        category_names: Mapping[str, str],
+        denied_genres: Iterable[str],
     ) -> Self:
         """Return the vocabulary of ``albums``.
 
         ``category_names`` maps each genre that names a category to that category;
-        every library category also names itself.
+        every library category also names itself. No proposal has a genre of
+        ``denied_genres``, nor a library spelling of one.
         """
         listed = list(albums)
+        denied = frozenset(map(fold_genre, denied_genres))
         counts = Counter(genre for album in listed for genre in album.genres)
         spellings: dict[str, str] = {}
         for genre, _ in counts.most_common():
-            _ = spellings.setdefault(genre_key(genre), genre)
+            if fold_genre(genre) not in denied:
+                _ = spellings.setdefault(genre_key(genre), genre)
         categories = {genre_key(album.category): album.category for album in listed}
         _ = categories.pop("", None)
         configured = {genre_key(g): genre_key(c) for g, c in category_names.items()}
@@ -85,7 +108,11 @@ class Vocabulary:
                 for album in listed
                 if album.category
             ),
+            denied=denied,
         )
+
+    def denies(self, genre: str) -> bool:
+        return fold_genre(genre) in self.denied
 
     def spelling(self, genre: str) -> str:
         """Return the library's spelling of ``genre``, or ``genre`` in Title Case."""

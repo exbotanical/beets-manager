@@ -44,7 +44,8 @@ class Replacement(FrozenModel):
 class AlbumImport:
     """What the import does with the folder of one release whose plan is accepted.
 
-    ``manifest`` records each file's SHA-256 when the import began.
+    ``manifest`` records each file's SHA-256 when the import began, and
+    ``denied_genres`` the genres that the vocabulary kept out of ``genres``.
     """
 
     import_id: str
@@ -58,6 +59,7 @@ class AlbumImport:
     missing: int
     missing_note: str
     replacement: Replacement | None = None
+    denied_genres: tuple[str, ...] = ()
 
     @property
     def destination(self) -> Path:

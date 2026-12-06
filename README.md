@@ -61,7 +61,7 @@ them. An invalid file stops every command with exit code 2.
 | `[lookup]`     | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                   |
 | `[check]`      | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
 | `[import]`     | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                                                                                                                                                   |
-| `[vocabulary]` | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals)                                                                                                                                                                                                                                                                    |
+| `[vocabulary]` | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                  |
 | `[resources]`  | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                             |
 | `[logging]`    | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                      |
 | `[output]`     | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                    |
@@ -336,6 +336,30 @@ A genre that an earlier source proposed is proposed once. A genre takes the
 spelling of the most library albums that have it; a genre that no library album has
 gets Title Case, in which `a`, `and`, `in`, `of`, and `the` stay lower case after
 the first word, and each part after a hyphen is capitalised.
+
+`import` proposes no genre of `vocabulary.denied_genres`, from any source, and the
+sheet does not list one among the genres of library albums. The key is a list of
+genres, or the path of a UTF-8 file with one genre per line, in which surrounding
+whitespace is ignored and blank lines and lines starting with `#` are skipped:
+
+```toml
+[vocabulary]
+denied_genres = ["Electronica", "Nu Jazz"]
+```
+
+```toml
+[vocabulary]
+denied_genres = "~/.config/beets-manager/denied-genres.txt"
+```
+
+A missing or unreadable file, or one that is not UTF-8, stops every command with
+exit code 2. A genre is denied when its whole name equals an entry after both drop
+letter case and accents and collapse runs of whitespace, so the entry `Electronica`
+denies `Electronica`, `electronica`, `Électronica`, and `ELECTRÓNICA`, and
+neither `Electronic` nor `Electronica Jazz`. A denied genre still counts towards
+the proposed category, and a genre typed into the sheet is imported as written,
+denied or not. With the global `--verbose`, `import` prints a line for each album
+that names the denied genres it does not propose.
 
 The category is the most common category of the library's albums by the same album
 artist. Without one, it is the category of the library albums that share the most

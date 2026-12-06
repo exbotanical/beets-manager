@@ -107,6 +107,7 @@ def album_import(
         missing=0 if completeness is None else completeness.missing,
         missing_note="" if completeness is None else completeness.missing_note,
         replacement=None if placed is None else placed.replacement,
+        denied_genres=proposals.denied,
     )
 
 

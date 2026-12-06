@@ -136,6 +136,11 @@ def skipped_line(path: Path, reason: str) -> str:
     return f"  {path}: {reason}"
 
 
+def denied_genres_line(path: Path, genres: Sequence[str]) -> str:
+    denied = plural(len(genres), "denied genre")
+    return f"  {path}: not proposing {denied}: {', '.join(genres)}"
+
+
 def release_lines(verdict: Verdict, *, verbose: bool) -> list[str | Text]:
     """Return a release's outcome line, then each component that did not pass.
 

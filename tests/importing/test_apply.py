@@ -227,6 +227,59 @@ def test_an_unchanged_file_imports_the_proposals(world: World) -> None:
     )
 
 
+DENYING = 'vocabulary.denied_genres = ["Electronica", "minimalism"]'
+STYLED = DRUMMING.model_copy(update={"genres": ["Électronica", "Percussion"]})
+
+
+def _denying(world: World, *, verbose: bool) -> None:
+    config = f'beets.config_dir = "{world.env.root}"'
+    world.harness = Harness(world.root, config, DENYING, verbose=verbose)
+
+
+@pytest.mark.parametrize("verbose", [False, True], ids=["default", "verbose"])
+def test_an_unchanged_file_imports_the_proposals_that_are_not_denied(
+    world: World, *, verbose: bool
+) -> None:
+    _denying(world, verbose=verbose)
+    _earlier_album(world)
+    one = world.folder("one", STYLED)
+    code = world.run([one], CONFIRMED, [None])
+    sheet_text = world.harness.prompter.seen[0]
+    denied = f"  {one}: not proposing 2 denied genres: Électronica, Minimalism"
+    assert (
+        code,
+        [row[1:3] for row in world.rows()],
+        '#   "Classical"\n' in sheet_text,
+        "Minimalism" in sheet_text,
+        denied in world.harness.notice_lines(),
+    ) == (
+        ExitCode.OK,
+        [("other", ("Minimalism", "Classical")), ("other", ("Percussion",))],
+        True,
+        False,
+        verbose,
+    )
+
+
+# A denied genre that a library album has needs no confirmation; a new one does.
+@pytest.mark.parametrize(
+    ("genre", "answers"),
+    [("Minimalism", []), ("Électronica", CONFIRMED)],
+    ids=["in-library", "new"],
+)
+def test_a_denied_genre_typed_into_the_file_is_imported(
+    world: World, genre: str, answers: list[str]
+) -> None:
+    _denying(world, verbose=False)
+    _earlier_album(world)
+    one = world.folder("one", STYLED)
+    code = world.run([one], answers, [sheet((one, "other", [genre]))])
+    assert (code, [row[1:3] for row in world.rows()]) == (
+        ExitCode.OK,
+        [("other", ("Minimalism", "Classical")), ("other", (genre,))],
+    )
+
+
 # Without scripted edits, the sheet's prompt is answered with q.
 @pytest.mark.parametrize(
     ("terminal", "error", "planned"),

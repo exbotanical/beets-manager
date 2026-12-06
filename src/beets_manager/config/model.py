@@ -11,7 +11,7 @@ from music_manager_runtime.config import (
     ResourceSettings,
 )
 from music_manager_runtime.scan import GLOB_CHARACTERS
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, BeforeValidator, Field
 
 
 def _expand_pattern(pattern: str) -> str:
@@ -33,8 +33,33 @@ def _lowercase(values: frozenset[str]) -> frozenset[str]:
     return frozenset(value.lower() for value in values)
 
 
+def _genres_of_file(value: object) -> object:
+    """Return the genres of the file that ``value`` names, when it is a string.
+
+    The file has one genre per line; blank lines and lines starting with "#" are
+    skipped.
+    """
+    if not isinstance(value, str):
+        return value
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        message = "must be a list of genres, or the absolute path of a file of them"
+        raise ValueError(message)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        message = f"{path}: {error.strerror}"
+        raise ValueError(message) from None
+    except UnicodeDecodeError:
+        message = f"{path}: is not UTF-8 text"
+        raise ValueError(message) from None
+    lines = (line.strip() for line in text.splitlines())
+    return tuple(line for line in lines if line and not line.startswith("#"))
+
+
 type PathPattern = Annotated[str, AfterValidator(_expand_pattern)]
 type Extensions = Annotated[frozenset[str], AfterValidator(_lowercase)]
+type GenreList = Annotated[tuple[str, ...], BeforeValidator(_genres_of_file)]
 type BandEdges = Annotated[
     tuple[Annotated[int, Field(gt=0)], ...],
     Field(min_length=2),
@@ -85,6 +110,8 @@ class ImportSettings(FrozenModel):
 class VocabularySettings(FrozenModel):
     # Each genre that names a category, and that category.
     category_names: dict[str, str]
+    # The genres that no proposal has.
+    denied_genres: GenreList
 
 
 class Settings(FrozenModel):
