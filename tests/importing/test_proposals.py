@@ -11,7 +11,7 @@ from beets_manager.importing.proposals import (
     Unreplaceable,
     artist_genres,
     describe_candidate,
-    failure_reason,
+    match_failure,
     missing_note,
     most_common,
     proposed_category,
@@ -343,40 +343,26 @@ def test_replacement_target(
 
 
 @pytest.mark.parametrize(
-    ("report", "forced", "unreplaceable", "expected"),
+    ("report", "forced", "expected"),
     [
-        (REPORT, False, None, None),
+        (REPORT, False, None),
         (
             replace(REPORT, candidates=(replace(BEST, similarity=0.5),)),
             False,
-            None,
             "best match 50.0% is below 75%",
         ),
-        (
-            replace(REPORT, candidates=(replace(BEST, similarity=0.5),)),
-            True,
-            None,
-            None,
-        ),
+        (replace(REPORT, candidates=(replace(BEST, similarity=0.5),)), True, None),
         (
             replace(REPORT, unmatched_files=2),
             True,
-            Unreplaceable("blocked"),
             "2 files match no track of the release",
         ),
-        (replace(REPORT, existing=(OLD,)), False, Unreplaceable("blocked"), "blocked"),
     ],
 )
-def test_failure_reason(
-    report: MatchReport,
-    *,
-    forced: bool,
-    unreplaceable: Unreplaceable | None,
-    expected: str | None,
+def test_match_failure(
+    report: MatchReport, *, forced: bool, expected: str | None
 ) -> None:
-    assert (
-        failure_reason(report, forced=forced, unreplaceable=unreplaceable) == expected
-    )
+    assert match_failure(report, forced=forced) == expected
 
 
 @pytest.mark.parametrize(

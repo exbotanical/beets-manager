@@ -1,5 +1,6 @@
 import signal
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,7 @@ from beets_manager.importing.propose import (
     ProposeService,
     resolve_folders,
 )
+from beets_manager.importing.unmatched import UnmatchedFolder, UnmatchedStore
 from beets_manager.library.backend import (
     Candidate,
     MatchReport,
@@ -144,6 +146,7 @@ class Scenario:
         self.downloads: Path = root / "downloads"
         self.library_dir: Path = root / "lib"
         self.plans: PlanStore = PlanStore(root / "plans")
+        self.unmatched: UnmatchedStore = UnmatchedStore(root / "unmatched")
         self.shutdown: ShutdownController = ShutdownController(lambda _: None)
         settings = isolated_settings(root)
         self.audio_extensions: frozenset[str] = settings.check.audio_extensions
@@ -208,6 +211,7 @@ class Scenario:
             library=self.library,
             matcher=FakeMatcher(outcomes, unplanned),
             plans=self.plans,
+            unmatched=self.unmatched,
             progress=ProgressState(),
             shutdown=self.shutdown,
             audio_extensions=self.audio_extensions,
@@ -658,3 +662,84 @@ def test_a_folder_without_a_lookup_keeps_the_count_and_a_stop_keeps_later_plans(
         MusicBrainzStopped(errors=2, remaining=(folders[3],)),
         True,
     )
+
+
+EARLIER = "the reason of an earlier run"
+
+
+def _weak() -> MatchReport:
+    report = _report("one")
+    return replace(report, candidates=(replace(report.best, similarity=0.5),))
+
+
+def _record(folder: Path) -> UnmatchedFolder:
+    recorded = datetime(2026, 12, 1, tzinfo=UTC)
+    return UnmatchedFolder(folder=folder, reason=EARLIER, best=None, recorded=recorded)
+
+
+# Two library albums block the folder, and only one can be replaced.
+BLOCKED = replace(
+    _report("one"),
+    existing=(
+        album_record(1, "A", "One", Path("/lib/A/One")),
+        album_record(2, "A", "One (2)", Path("/lib/A/One (2)")),
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "extra", "expected"),
+    [
+        (NoMatch("no candidates"), (), ("no candidates", None)),
+        (_weak(), (), ("best match 50.0% is below 75%", "rel-one")),
+        (
+            replace(_report("one"), unmatched_files=2),
+            (),
+            ("2 files match no track of the release", "rel-one"),
+        ),
+        (NoMatch("no candidates", MUSICBRAINZ_DOWN), (), (EARLIER, None)),
+        (replace(_weak(), failed_sources=("Discogs",)), (), (EARLIER, None)),
+        (_report("one"), (), None),
+        (_report("one"), ("bad.flac",), None),
+        (NoMatch("error: unreadable"), (), None),
+        (BLOCKED, (), None),
+    ],
+    ids=[
+        "no-candidates",
+        "below-threshold",
+        "files-match-no-track",
+        "no-candidates-after-a-source-error",
+        "below-threshold-after-a-source-error",
+        "passes",
+        "fails-the-checks",
+        "unreadable",
+        "unreplaceable",
+    ],
+)
+def test_only_a_folder_whose_match_alone_fails_is_recorded(
+    tmp_path: Path,
+    outcome: MatchOutcome,
+    extra: tuple[str, ...],
+    expected: tuple[str, str | None] | None,
+) -> None:
+    scenario = Scenario(tmp_path)
+    folder = scenario.folder("one", *extra)
+    scenario.unmatched.save(_record(folder))
+    _ = scenario.run([folder], {"one": outcome})
+    found = None
+    if scenario.unmatched.path(folder).exists():
+        record = scenario.unmatched.load(folder)
+        best = None if record.best is None else record.best.release_id
+        found = (record.reason, best)
+    assert found == expected
+
+
+def test_a_stop_after_musicbrainz_errors_keeps_the_records_of_later_folders(
+    tmp_path: Path,
+) -> None:
+    scenario = Scenario(tmp_path)
+    folders = [scenario.folder(name) for name in ("a", "b", "c")]
+    scenario.unmatched.save(_record(folders[2]))
+    outcomes = {"a": _musicbrainz_down("a"), "b": _musicbrainz_down("b")}
+    _ = scenario.run(folders, outcomes)
+    assert scenario.unmatched.folders() == [folders[2]]

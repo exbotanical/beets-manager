@@ -17,6 +17,7 @@ from beets_manager.adapter.beets.gateway import BeetsLibrary
 from beets_manager.adapter.beets.records import album_record, release_id_text
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
+    NO_CANDIDATES,
     Candidate,
     MatchReport,
     NoMatch,
@@ -89,7 +90,7 @@ class BeetsMatcher:
             if errors.messages:
                 reason = f"metadata source error: {errors.messages[0]}"
                 return NoMatch(reason, failed)
-            return NoMatch("no candidates")
+            return NoMatch(NO_CANDIDATES)
         self._last = best
         info = best.info
         threshold = config["match"]["medium_rec_thresh"].as_number()

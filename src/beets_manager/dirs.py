@@ -32,6 +32,10 @@ class BeetsManagerDirs(AppDirs):
         return self.state / "plans"
 
     @property
+    def unmatched(self) -> Path:
+        return self.state / "unmatched"
+
+    @property
     def sheets(self) -> Path:
         return self.state / "import"
 

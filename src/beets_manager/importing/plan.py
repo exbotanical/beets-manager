@@ -90,6 +90,12 @@ def folder_manifest(
     return manifest(folder, subjects)
 
 
+def folder_file(directory: Path, folder: Path) -> Path:
+    """Return the JSON file of ``folder``, named by the SHA-256 of its path."""
+    name = hashlib.sha256(os.fsencode(folder)).hexdigest()
+    return directory / f"{name}.json"
+
+
 class PlanStore:
     """One JSON plan per folder, named by the SHA-256 of the folder's path."""
 
@@ -97,8 +103,7 @@ class PlanStore:
         self.directory: Path = directory
 
     def path(self, folder: Path) -> Path:
-        name = hashlib.sha256(os.fsencode(folder)).hexdigest()
-        return self.directory / f"{name}.json"
+        return folder_file(self.directory, folder)
 
     def save(self, plan: ImportPlan) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)

@@ -125,6 +125,9 @@ beets-manager import --apply --dry-run
 # Import the saved plans of the folders in the current directory.
 beets-manager import --apply .
 
+# Ask for the release ID of each folder that import matched to no release.
+beets-manager import --identify
+
 # Share an artist's albums, list the rules, and make the share match them.
 beets-manager share add --artist 'Nurse With Wound'
 beets-manager share list
@@ -213,6 +216,32 @@ album failed to import; a skipped PATH without a plan and an album declined at a
 question do not count as failures. `import` fails a folder that is in the library,
 so that no plan is saved for it.
 
+`import` records each folder that fails only because no release fits it: beets
+found no candidate, the best match is below the similarity threshold, or files
+match no track of the release. It records a folder only when every metadata source
+answered; after a MusicBrainz or Discogs error, any record of the folder stays as it
+was, and the next `import` looks the folder up again. Any other outcome removes the
+record, and `import` removes and lists the records of folders that no longer
+exist.
+
+`import --identify [PATH...]` selects the recorded folders by the PATH rules of
+`import --apply`, prints each folder with its reason and best candidate, and asks
+`MusicBrainz or Discogs release ID (Enter skips, q quits):`. An ID proposes the
+folder against that release at any similarity, as `import FOLDER --id ID` does,
+with `--no-musicbrainz` and `--skip-check` if given. When the folder passes, its
+plan is saved and its record removed; when it fails, the command prints the reason,
+keeps or removes the record as `import` does, and asks again. Enter moves to the
+next folder; `q`, the end of standard input, or Ctrl+C and then Enter stops, and
+the remaining records stay. The command ends with the counts of folders planned,
+skipped, and still unmatched, and exits with code 0, or with the code of a signal
+that stopped it. It imports nothing, so `import --apply` imports the new plans. It
+needs a terminal, and rejects `--apply`, `--dry-run`, and `--id`.
+
+beets passes an ID to every enabled metadata source. MusicBrainz takes any text
+that contains a release ID, such as `https://musicbrainz.org/release/ID`; Discogs
+takes the release number as `123`, `r123`, or `[r123]`, or a `discogs.com` release
+URL.
+
 `import --apply` asks every question of every album before the first import. The
 questions of an album with missing tracks include `import it incomplete? [y/N]`.
 `import` plans to replace the library album that blocks a folder, because the
@@ -299,6 +328,7 @@ A first Ctrl+C finishes the album in progress; a second one rolls it back.
 | ------------------------------- | ---------------------------------------------------- |
 | Log, rotated                    | `~/.local/state/beets-manager/log/beets-manager.log` |
 | Import plans                    | `~/.local/state/beets-manager/plans/`                |
+| Unmatched folders               | `~/.local/state/beets-manager/unmatched/`            |
 | Import sheets                   | `~/.local/state/beets-manager/import/`               |
 | Journals of imports in progress | `~/.local/state/beets-manager/journal/`              |
 | Lock                            | `~/.local/state/beets-manager/mutate.lock`           |

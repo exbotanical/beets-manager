@@ -42,6 +42,7 @@ if TYPE_CHECKING:
         MusicBrainzStopped,
     )
     from beets_manager.importing.questions import Skipped
+    from beets_manager.importing.unmatched import UnmatchedFolder
     from beets_manager.library.backend import FieldValue
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.service import Selection, SyncPlan, SyncReport
@@ -270,13 +271,28 @@ def apply_start(plans: Sequence[ImportPlan], files: Sequence[ScannedFile]) -> st
     return f"applying {plural(len(plans), 'plan')} ({counted}, {total})"
 
 
-def stale_plans(*, dry_run: bool) -> str:
+def stale_saved(noun: str, *, dry_run: bool) -> str:
+    """Return the notice that lists the stale saved files; ``noun`` names them."""
     removed = "would remove" if dry_run else "removed"
-    return f"{removed} the saved plan of each folder that no longer exists:"
+    return f"{removed} the saved {noun} of each folder that no longer exists:"
 
 
-def unplanned_path(path: Path) -> str:
-    return f"skipped {path}: neither it nor a folder directly in it has a saved plan"
+def unselected_path(path: Path, noun: str) -> str:
+    return f"skipped {path}: neither it nor a folder directly in it has a saved {noun}"
+
+
+def unmatched_folder(record: UnmatchedFolder) -> list[str]:
+    lines = [str(record.folder), f"  reason    {record.reason}"]
+    if record.best is not None:
+        lines.append(f"  match     {describe_candidate(record.best)}")
+    return lines
+
+
+def identify_summary(*, planned: int, skipped: int, unmatched: int) -> str:
+    return (
+        f"planned {plural(planned, 'folder')}; skipped {skipped};"
+        f" {unmatched} still unmatched"
+    )
 
 
 def skipped(decision: Skipped | Refused) -> str:

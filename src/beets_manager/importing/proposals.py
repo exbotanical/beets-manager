@@ -160,10 +160,8 @@ def replacement_target(
     return album
 
 
-def failure_reason(
-    report: MatchReport, *, forced: bool, unreplaceable: Unreplaceable | None
-) -> str | None:
-    """Return why the import cannot go ahead, or None.
+def match_failure(report: MatchReport, *, forced: bool) -> str | None:
+    """Return why the best match does not fit the folder, or None.
 
     ``forced`` waives the similarity threshold, as a release that --id names does.
     """
@@ -175,7 +173,7 @@ def failure_reason(
         )
     if report.unmatched_files:
         return f"{report.unmatched_files} files match no track of the release"
-    return None if unreplaceable is None else unreplaceable.reason
+    return None
 
 
 def _named_category(

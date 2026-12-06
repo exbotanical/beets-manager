@@ -13,6 +13,9 @@ if TYPE_CHECKING:
 
 type FieldValue = str | int | tuple[str, ...]
 
+# The reason of a lookup that every metadata source answered with no release.
+NO_CANDIDATES = "no candidates"
+
 
 class LibraryBackend(Protocol):
     """The library operations that every service uses; no operation deletes a file."""

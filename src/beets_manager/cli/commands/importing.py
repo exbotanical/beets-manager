@@ -1,5 +1,5 @@
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -14,6 +14,7 @@ from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.editor import FileEditor, ensure_terminal
 from beets_manager.cli.engines import check_scanned, scan_folders
+from beets_manager.cli.identify import UNMATCHED, identify_folders
 from beets_manager.cli.library import (
     album_services,
     beets_runtime,
@@ -22,6 +23,7 @@ from beets_manager.cli.library import (
     replaced_directory,
     scratch_library,
 )
+from beets_manager.cli.selection import remove_stale, select_folders
 from beets_manager.importing.apply import (
     ApplyReport,
     ApplyService,
@@ -41,8 +43,8 @@ from beets_manager.importing.propose import (
 )
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
-from beets_manager.importing.selection import select_saved
 from beets_manager.importing.transaction import AlbumTransaction
+from beets_manager.importing.unmatched import UnmatchedStore
 from beets_manager.journal.journal import album_journals
 from beets_manager.library.backend import NoMatch
 
@@ -90,14 +92,22 @@ class MatchOptions:
     ----------
     release_id
         Match the one folder only against this MusicBrainz or Discogs release, at
-        any similarity.
+        any similarity: a MusicBrainz release ID, or any text that contains one,
+        such as its musicbrainz.org URL; or a Discogs release ID as 123, r123,
+        [r123], or a discogs.com release URL.
     no_musicbrainz
         Match without MusicBrainz, as lookup.musicbrainz = false does.
+    identify
+        Ask for the release ID of each folder that import found no fitting
+        release for, and propose the folder with each ID given, as --id does,
+        until one passes or Enter skips the folder; q stops. Takes the PATH
+        rules of --apply, and imports nothing.
 
     """
 
     release_id: Annotated[str | None, Parameter(name=["--id", "-i"])] = None
     no_musicbrainz: Flag = False
+    identify: Flag = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +165,17 @@ def import_folders(
 
     """
     request = _Request(paths or [], skip_check)
+    if matching.identify:
+        _reject_with_identify(options, matching)
+        return identify_folders(
+            ctx,
+            request.paths,
+            lambda folder, release_id: _propose(
+                ctx,
+                _Request([folder], skip_check),
+                replace(matching, release_id=release_id),
+            ),
+        )
     if options.apply:
         if matching.release_id is not None or matching.no_musicbrainz:
             given = "--id" if matching.release_id is not None else "--no-musicbrainz"
@@ -164,7 +185,29 @@ def import_folders(
     if options.dry_run:
         message = "--dry-run needs --apply"
         raise UsageError(message)
+    _remove_stale_records(ctx)
     return _propose(ctx, request, matching)
+
+
+def _reject_with_identify(options: ApplyOptions, matching: MatchOptions) -> None:
+    given = [
+        name
+        for name, set_ in (
+            ("--apply", options.apply),
+            ("--dry-run", options.dry_run),
+            ("--id", matching.release_id is not None),
+        )
+        if set_
+    ]
+    if given:
+        message = f"{given[0]} cannot be given with --identify"
+        raise UsageError(message)
+
+
+def _remove_stale_records(ctx: AppContext) -> None:
+    store = UnmatchedStore(ctx.dirs.unmatched)
+    stale = [folder for folder in store.folders() if not folder.exists()]
+    remove_stale(ctx, store, stale, UNMATCHED, dry_run=False)
 
 
 def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> ExitCode:
@@ -188,6 +231,7 @@ def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> Exit
             library=library,
             matcher=matcher,
             plans=PlanStore(ctx.dirs.plans),
+            unmatched=UnmatchedStore(ctx.dirs.unmatched),
             progress=ctx.progress(),
             shutdown=ctx.shutdown,
             audio_extensions=ctx.settings.check.audio_extensions,
@@ -389,24 +433,7 @@ def _plans(
     ctx: AppContext, paths: Sequence[Path], *, dry_run: bool
 ) -> list[ImportPlan]:
     store = PlanStore(ctx.dirs.plans)
-    selection = select_saved(paths, ctx.settings.paths, store.folders())
-    _remove_stale(ctx, store, selection.stale, dry_run=dry_run)
-    for path in selection.unselected:
-        ctx.notify(render.unplanned_path(path))
-    if not selection.folders:
+    folders = select_folders(ctx, paths, store, "plan", dry_run=dry_run)
+    if not folders:
         raise UsageError(NO_PLANS)
-    return [store.load(folder) for folder in selection.folders]
-
-
-def _remove_stale(
-    ctx: AppContext, store: PlanStore, stale: Sequence[Path], *, dry_run: bool
-) -> None:
-    """Remove the plan of each folder in ``stale``; a dry run only lists them."""
-    if not dry_run:
-        for folder in stale:
-            store.remove(folder)
-    if not stale or ctx.quiet:
-        return
-    ctx.notify(render.stale_plans(dry_run=dry_run))
-    for folder in stale:
-        ctx.notify_detail(f"  {folder}")
+    return [store.load(folder) for folder in folders]

@@ -1,6 +1,7 @@
 import os
 import uuid
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,15 +22,16 @@ from beets_manager.importing.proposals import (
     Tally,
     Unreplaceable,
     artist_genres,
-    failure_reason,
+    match_failure,
     missing_note,
     most_common,
     proposed_category,
     proposed_genres,
     replacement_target,
 )
+from beets_manager.importing.unmatched import UnmatchedFolder
 from beets_manager.importing.vocabulary import Vocabulary
-from beets_manager.library.backend import NoMatch
+from beets_manager.library.backend import NO_CANDIDATES, NoMatch
 from beets_manager.library.selectors import FieldEquals
 
 if TYPE_CHECKING:
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from beets_manager.checks.engine import CheckReport
     from beets_manager.config.model import PathSettings
     from beets_manager.importing.plan import ManifestEntry, PlanStore
+    from beets_manager.importing.unmatched import UnmatchedStore
     from beets_manager.library.backend import (
         LibraryBackend,
         Matcher,
@@ -99,6 +102,10 @@ class FolderProposal:
     matched: Matched | None
     reason: str | None
     plan: ImportPlan | None
+    # Whether the folder failed only for its match, in a lookup without errors.
+    unmatched: bool = False
+    # The metadata sources whose search or lookup failed.
+    failed_sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,11 +151,15 @@ def child_folders(parent: Path, ignore: Sequence[str]) -> list[Path]:
 
 @dataclass(frozen=True, slots=True)
 class ProposeService:
-    """Checks and matches folders, and saves a plan for each folder that passes."""
+    """Checks and matches folders, and saves a plan for each folder that passes.
+
+    Each folder that fails only for its match gets a record for import --identify.
+    """
 
     library: LibraryBackend
     matcher: Matcher
     plans: PlanStore
+    unmatched: UnmatchedStore
     progress: ProgressSink
     shutdown: ShutdownController
     audio_extensions: frozenset[str]
@@ -186,6 +197,7 @@ class ProposeService:
                 self.progress.started(folder)
                 proposal = self._propose(folder, by_folder[folder], run)
                 plan = self._store(proposal, by_folder[folder], subjects)
+                self._record(proposal)
                 self.progress.flushed(sum(f.stamp.size for f in by_folder[folder]))
                 self.progress.finished(folder)
                 yield replace(proposal, plan=plan)
@@ -200,7 +212,6 @@ class ProposeService:
     def _propose(
         self, folder: Path, files: Sequence[ScannedFile], run: _Run
     ) -> FolderProposal:
-        release_id = run.release_id
         if folder.is_relative_to(self.library.directory):
             return FolderProposal(folder, None, IN_LIBRARY, None)
         if failed := sum(path.is_relative_to(folder) for path in run.failing):
@@ -211,24 +222,43 @@ class ProposeService:
         ]
         if not audio:
             return FolderProposal(folder, None, "no audio files", None)
-        outcome = self.matcher.match(audio, release_id)
+        outcome = self.matcher.match(audio, run.release_id)
         run.musicbrainz_errors.record(outcome.failed_sources)
         if isinstance(outcome, NoMatch):
-            return FolderProposal(folder, None, outcome.reason, None)
-        matched = self._matched(outcome, run.vocabulary)
-        reason = failure_reason(
-            outcome,
-            forced=release_id is not None,
-            unreplaceable=matched.unreplaceable,
-        )
+            unmatched = outcome.reason == NO_CANDIDATES and not outcome.failed_sources
+            return FolderProposal(
+                folder,
+                None,
+                outcome.reason,
+                None,
+                unmatched=unmatched,
+                failed_sources=outcome.failed_sources,
+            )
+        return self._matched_proposal(folder, outcome, run)
+
+    def _matched_proposal(
+        self, folder: Path, report: MatchReport, run: _Run
+    ) -> FolderProposal:
+        matched = self._matched(report, run.vocabulary)
+        reason = match_failure(report, forced=run.release_id is not None)
+        unmatched = reason is not None and not report.failed_sources
+        if reason is None and matched.unreplaceable is not None:
+            reason = matched.unreplaceable.reason
         if reason is None and not matched.files:
             reason = NO_PLANNED_FILE
-        earlier = run.passed.get(outcome.duplicate_key)
+        earlier = run.passed.get(report.duplicate_key)
         if reason is None and earlier is not None:
             reason = f"beets would skip it as a duplicate of {earlier} of this run"
         if reason is None:
-            run.passed[outcome.duplicate_key] = folder
-        return FolderProposal(folder, matched, reason, None)
+            run.passed[report.duplicate_key] = folder
+        return FolderProposal(
+            folder,
+            matched,
+            reason,
+            None,
+            unmatched=unmatched,
+            failed_sources=report.failed_sources,
+        )
 
     def _matched(self, report: MatchReport, vocabulary: Vocabulary) -> Matched:
         best = report.best
@@ -281,6 +311,24 @@ class ProposeService:
         )
         self.plans.save(plan)
         return plan
+
+    def _record(self, proposal: FolderProposal) -> None:
+        """Record a folder that failed only for its match, for import --identify.
+
+        A lookup with a source error keeps any record, because the next import
+        looks the folder up again; any other outcome removes it.
+        """
+        if proposal.unmatched:
+            best = None if proposal.matched is None else proposal.matched.report.best
+            record = UnmatchedFolder(
+                folder=proposal.folder,
+                reason=proposal.reason or "",
+                best=best,
+                recorded=datetime.now(UTC),
+            )
+            self.unmatched.save(record)
+        elif proposal.reason is None or not proposal.failed_sources:
+            self.unmatched.remove(proposal.folder)
 
 
 def _plan(
