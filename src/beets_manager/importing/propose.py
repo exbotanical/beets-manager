@@ -55,6 +55,7 @@ if TYPE_CHECKING:
 LOOKING_UP = "looking up releases"
 NO_PLANNED_FILE = "the release matches no file of the folder"
 MUSICBRAINZ = "MusicBrainz"
+IN_LIBRARY = "it is in the library"
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,17 +124,22 @@ def resolve_folders(paths: Sequence[Path], settings: PathSettings) -> list[Path]
         if settings.downloads is None:
             message = "give a FOLDER, or set paths.downloads in the config"
             raise UsageError(message)
-        ignore = PathPatterns(settings.ignore)
-        paths = sorted(
-            child
-            for child in settings.downloads.iterdir()
-            if child.is_dir() and not ignore.matches(child)
-        )
+        paths = child_folders(settings.downloads, settings.ignore)
     folders = [Path(os.path.normpath(path.absolute())) for path in paths]
     if missing := [folder for folder in folders if not folder.is_dir()]:
         message = f"not a folder: {', '.join(map(str, missing))}"
         raise UsageError(message)
     return list(dict.fromkeys(folders))
+
+
+def child_folders(parent: Path, ignore: Sequence[str]) -> list[Path]:
+    """Return the direct subfolders of ``parent`` that no ``ignore`` glob matches."""
+    patterns = PathPatterns(ignore)
+    return sorted(
+        child
+        for child in parent.iterdir()
+        if child.is_dir() and not patterns.matches(child)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +201,8 @@ class ProposeService:
         self, folder: Path, files: Sequence[ScannedFile], run: _Run
     ) -> FolderProposal:
         release_id = run.release_id
+        if folder.is_relative_to(self.library.directory):
+            return FolderProposal(folder, None, IN_LIBRARY, None)
         if failed := sum(path.is_relative_to(folder) for path in run.failing):
             reason = f"{failed} of its files failed the checks"
             return FolderProposal(folder, None, reason, None)

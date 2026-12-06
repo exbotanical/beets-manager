@@ -391,7 +391,8 @@ def test_import_apply_looks_up_the_plan_of_the_folder_as_written(
     argument = _argument(folder, absolute=absolute)
     code = _exit_code(["--config", config, "import", "--apply", argument])
     notices = capfd.readouterr().err
-    assert (code, str(folder) in notices) == (ExitCode.FAILURE, True)
+    # The folder has no plan, so the notice that skips it names it.
+    assert (code, str(folder) in notices) == (ExitCode.USAGE, True)
 
 
 @WRITTEN_AS

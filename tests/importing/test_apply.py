@@ -8,6 +8,7 @@ import pytest
 from music_manager_runtime.errors import UsageError
 from music_manager_runtime.fs import sha256_file
 from music_manager_runtime.progress import ProgressState
+from music_manager_runtime.testing import Recording
 from pydantic import TypeAdapter
 
 from beets_manager.cli.codes import ExitCode
@@ -16,14 +17,17 @@ from beets_manager.cli.commands.importing import (
     MatchOptions,
     import_folders,
 )
-from beets_manager.errors import (
-    EditorError,
-    ImportVerificationError,
-    PlanError,
-    PlanMismatchError,
+from beets_manager.errors import EditorError, PlanError
+from beets_manager.importing.apply import (
+    CHANGED,
+    GONE,
+    ProgressImporter,
+    Refused,
+    Verified,
+    admit_plans,
 )
-from beets_manager.importing.apply import ProgressImporter
 from beets_manager.importing.plan import PlanStore
+from beets_manager.importing.propose import IN_LIBRARY
 from beets_manager.library.backend import ImportRequest, ItemCopied, ItemWritten
 from tests.beets_env import AlbumSpec
 from tests.cli.albums import JPEG, PNG, AlbumFolder, release
@@ -309,25 +313,177 @@ def test_images_move_by_content_and_the_rest_is_deleted(
     )
 
 
-def test_a_folder_without_a_plan_stops_every_import(world: World) -> None:
+def _summary(world: World, lines: int) -> list[str]:
+    """Return the last ``lines`` notices, with the duration as T."""
+    return [
+        re.sub(r" in \d+\.\d s$", " in T s", line)
+        for line in world.harness.notice_lines()[-lines:]
+    ]
+
+
+def _albums(world: World) -> list[str]:
+    return [row[0] for row in world.rows()]
+
+
+def test_a_path_without_a_plan_is_skipped_and_the_others_are_imported(
+    world: World,
+) -> None:
     good = world.folder("good", DRUMMING)
     unplanned = world.folder("unplanned", EIGHTEEN)
     assert world.propose([good]) == ExitCode.OK
-    with pytest.raises(PlanError):
-        _ = world.apply([good, unplanned])
-    assert (world.rows(), world.has_plan(good)) == ([], True)
+    code = world.apply([good, unplanned], CONFIRMED, [_noise(good)])
+    notice = (
+        f"beets-manager: skipped {unplanned}: neither it nor a folder directly in"
+        " it has a saved plan"
+    )
+    assert (code, _albums(world), notice in world.harness.notice_lines()) == (
+        ExitCode.OK,
+        ["Drumming"],
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [["missing"], ["empty"], []],
+    ids=["missing-path", "path-without-plans", "downloads-without-plans"],
+)
+def test_apply_that_selects_no_plan_is_a_usage_error(
+    world: World, paths: list[str]
+) -> None:
+    (world.root / "downloads/empty").mkdir(parents=True)
+    with pytest.raises(UsageError):
+        _ = world.apply([world.root / "downloads" / path for path in paths])
 
 
 # An edited file, and a file added since the proposal.
 @pytest.mark.parametrize("name", ["cover.jpg", "new.txt"])
-def test_a_changed_folder_imports_nothing(world: World, name: str) -> None:
+def test_a_changed_folder_is_skipped_and_the_others_are_imported(
+    world: World, name: str
+) -> None:
     one = world.folder("one", DRUMMING)
     two = world.folder("two", EIGHTEEN)
     assert world.propose([one, two]) == ExitCode.OK
     _ = (two / name).write_bytes(b"changed")
-    with pytest.raises(PlanMismatchError):
-        _ = world.apply([one, two], CONFIRMED, [_noise(one, two)])
-    assert world.rows() == []
+    code = world.apply([one, two], CONFIRMED, [_noise(one)])
+    assert (code, _albums(world), world.has_plan(two), _summary(world, 2)) == (
+        ExitCode.FAILURE,
+        ["Drumming"],
+        True,
+        ["beets-manager: imported 1 album; skipped 1 in T s", f"  {two}: {CHANGED}"],
+    )
+
+
+# More damaged frames than check.max_damaged_frames allows.
+DAMAGED = b"[aist#0:0/mp3 @ 0x5555] Error submitting packet to decoder: Invalid data\n"
+FAILING_DECODE = DAMAGED * 51
+
+
+def test_a_folder_that_fails_the_checks_now_is_skipped_and_the_others_are_imported(
+    world: World,
+) -> None:
+    one = world.folder("one", DRUMMING)
+    two = world.folder("two", EIGHTEEN)
+    damaged = two / "01.flac"
+    world.recordings = [
+        (("*/ffmpeg", str(damaged), "null"), Recording(stderr=FAILING_DECODE)),
+        *world.recordings,
+    ]
+    # The proposal leaves the damaged file out of the checks; the apply does not.
+    proposed = world.harness.run(
+        lambda ctx: import_folders([one, two], skip_check=(str(damaged),), ctx=ctx),
+        world.recordings,
+    )
+    code = world.apply([one, two], CONFIRMED, [_noise(one)])
+    reason = (
+        "1 of its files failed the checks since the proposal;"
+        " run beets-manager import on it again"
+    )
+    assert (
+        proposed,
+        code,
+        _albums(world),
+        world.has_plan(two),
+        _summary(world, 2),
+    ) == (
+        ExitCode.OK,
+        ExitCode.FAILURE,
+        ["Drumming"],
+        True,
+        ["beets-manager: imported 1 album; skipped 1 in T s", f"  {two}: {reason}"],
+    )
+
+
+def test_a_folder_in_the_library_or_in_another_folder_is_skipped(world: World) -> None:
+    one = world.folder("one", DRUMMING)
+    assert world.propose([one]) == ExitCode.OK
+    store = PlanStore(world.harness.dirs.plans)
+    plan = store.load(one)
+    inner = one / "Scans"
+    shelved = world.env.music / "shelved"
+    for folder in (inner, shelved):
+        folder.mkdir()
+        store.save(plan.model_copy(update={"folder": folder}))
+    code = world.apply([one, inner, shelved], CONFIRMED, [_noise(one)])
+    assert (code, _albums(world), _summary(world, 3)) == (
+        ExitCode.FAILURE,
+        ["Drumming"],
+        [
+            "beets-manager: imported 1 album; skipped 2 in T s",
+            f"  {inner}: it is inside {one}, another selected folder",
+            f"  {shelved}: it is in the library",
+        ],
+    )
+
+
+def test_a_folder_gone_before_its_checks_is_refused(world: World) -> None:
+    one = world.folder("one", DRUMMING)
+    assert world.propose([one]) == ExitCode.OK
+    plan = PlanStore(world.harness.dirs.plans).load(one)
+    gone = plan.model_copy(update={"folder": world.root / "downloads/gone"})
+    assert admit_plans([gone, plan], world.env.music) == Verified(
+        passed=(plan,), refused=(Refused(gone, GONE),)
+    )
+
+
+@pytest.mark.parametrize("in_library", [False, True], ids=["changed", "in-library"])
+def test_when_every_folder_is_skipped_nothing_is_asked(
+    world: World, *, in_library: bool
+) -> None:
+    one = world.folder("one", DRUMMING)
+    assert world.propose([one]) == ExitCode.OK
+    folder, reason = one, CHANGED
+    if in_library:
+        folder, reason = world.env.music / "shelved", IN_LIBRARY
+        folder.mkdir()
+        store = PlanStore(world.harness.dirs.plans)
+        store.save(store.load(one).model_copy(update={"folder": folder}))
+    else:
+        _ = (one / "new.txt").write_text("new\n")
+    code = world.apply([folder])
+    assert (
+        code,
+        world.harness.prompter.prompts,
+        world.harness.dirs.sheets.exists(),
+        _summary(world, 2),
+    ) == (
+        ExitCode.FAILURE,
+        [],
+        False,
+        ["beets-manager: imported 0 albums; skipped 1 in T s", f"  {folder}: {reason}"],
+    )
+
+
+def test_propose_fails_a_folder_in_the_library(world: World) -> None:
+    folder = world.env.music / "Steve Reich/Drumming"
+    world.recordings = AlbumFolder(folder, DRUMMING).write()
+    world.env.write_releases(FakeCatalog(releases=[DRUMMING]))
+    code = world.propose([folder])
+    assert (code, world.harness.output_lines(), world.has_plan(folder)) == (
+        ExitCode.FAILURE,
+        [f"FAIL {folder}", "  reason    it is in the library"],
+        False,
+    )
 
 
 def test_an_invalid_plan_imports_nothing(world: World) -> None:
@@ -382,17 +538,22 @@ def test_an_album_beets_skips_keeps_its_plan_and_folder(world: World) -> None:
     one = world.folder("one", DRUMMING)
     assert world.propose([one]) == ExitCode.OK
     world.env.write_releases(FakeCatalog())
-    with pytest.raises(ImportVerificationError):
-        _ = world.apply([one], CONFIRMED, [_noise(one)])
-    before = (world.rows(), world.has_plan(one), one.exists())
+    failed = world.apply([one], CONFIRMED, [_noise(one)])
+    before = (failed, world.rows(), world.has_plan(one), one.exists())
     world.env.write_releases(FakeCatalog(releases=world.releases))
     code = world.apply([one], CONFIRMED, [_noise(one)])
-    assert (before, code, len(world.rows())) == (([], True, True), ExitCode.OK, 1)
+    assert (before, code, len(world.rows())) == (
+        (ExitCode.FAILURE, [], True, True),
+        ExitCode.OK,
+        1,
+    )
 
 
-def test_a_failed_album_ends_the_run_after_its_summary(world: World) -> None:
-    eighteen = world.folder("eighteen", EIGHTEEN)
+def test_a_failed_album_is_rolled_back_and_the_next_album_follows(
+    world: World,
+) -> None:
     drumming = world.folder("drumming", DRUMMING)
+    eighteen = world.folder("eighteen", EIGHTEEN)
     trains = release("rel-trains", "Steve Reich", "Different Trains", ["America"])
     partial = world.root / "downloads/partial"
     world.recordings = [*AlbumFolder(partial, trains).write(), *world.recordings]
@@ -400,20 +561,22 @@ def test_a_failed_album_ends_the_run_after_its_summary(world: World) -> None:
         release("rel-trains", "Steve Reich", "Different Trains", ["America", "Europe"])
     )
     world.env.write_releases(FakeCatalog(releases=world.releases))
-    assert world.propose([eighteen, drumming]) == ExitCode.OK
+    assert world.propose([drumming, eighteen]) == ExitCode.OK
     assert world.propose([partial], release_id="rel-trains") == ExitCode.OK
     world.env.write_releases(
         FakeCatalog(releases=[r for r in world.releases if r is not DRUMMING])
     )
-    with pytest.raises(ImportVerificationError):
-        _ = world.apply(
-            [eighteen, partial, drumming], ["n", "y"], [_noise(eighteen, drumming)]
-        )
-    notices = [
-        re.sub(r" in \d+\.\d s$", " in T s", line)
-        for line in world.harness.notice_lines()[-3:]
-    ]
-    assert (notices, [row[0] for row in world.rows()], world.has_plan(drumming)) == (
+    code = world.apply(
+        [drumming, partial, eighteen], ["n", "y"], [_noise(drumming, eighteen)]
+    )
+    assert (
+        code,
+        _summary(world, 3),
+        _albums(world),
+        world.has_plan(drumming),
+        drumming.exists(),
+    ) == (
+        ExitCode.FAILURE,
         [
             "beets-manager: imported 1 album; skipped 1; failed 1 in T s",
             f"  {partial}: it is incomplete",
@@ -423,6 +586,7 @@ def test_a_failed_album_ends_the_run_after_its_summary(world: World) -> None:
             ),
         ],
         ["Music for 18 Musicians"],
+        True,
         True,
     )
 

@@ -96,9 +96,9 @@ imported, `import --apply` moves the other images of its folder, by the MIME typ
 of `import.image_types`, into the album, deletes the folder with its other files,
 and prints one line that counts the images moved and the files deleted.
 `import --apply` lists each skipped folder with its reason after its summary. When
-an album fails to import, beets-manager rolls it back and stops; the summary counts
-the album as failed, and the list ends with its folder and the reason. Colour is
-used on a terminal only, and `NO_COLOR` turns it off.
+an album fails to import, beets-manager rolls it back and imports the next album;
+the summary counts each such album as failed, and the list ends with its folder and
+the reason. Colour is used on a terminal only, and `NO_COLOR` turns it off.
 
 Every warning and error logged, including those of beets and its libraries, goes
 to the log file with its traceback. `-v` also prints one line for each of them on
@@ -121,6 +121,9 @@ beets-manager import ~/Downloads/soulseek/complete/album --id 1a2b3c4d-...
 # sets every album's category and genres, then import them; --dry-run prints every
 # change only.
 beets-manager import --apply --dry-run
+
+# Import the saved plans of the folders in the current directory.
+beets-manager import --apply .
 
 # Share an artist's albums, list the rules, and make the share match them.
 beets-manager share add --artist 'Nurse With Wound'
@@ -189,6 +192,26 @@ Without a PATH, `import --apply` applies the saved plans of the folders that
 folder only when that folder is given. It first removes each saved plan whose
 folder no longer exists and lists those folders; `--dry-run` lists them and removes
 nothing.
+
+`import --apply PATH...` applies the saved plan of each PATH that has one. A PATH
+without a plan stands for each folder directly in it that has a plan and that
+`paths.ignore` does not match, so `import --apply .` applies the plans in the
+current directory; the saved plans of folders directly in it that no longer exist
+are removed and listed as above. A PATH that selects no plan is skipped with a
+notice, and a PATH that is not a folder stops the command with exit code 2 before
+anything is imported. Plans are found by the path as given, so a path through a
+symbolic link finds no plan. When no plan is selected, the command exits with
+code 2.
+
+`import --apply` imports each folder as a whole or not at all, and skips a folder,
+with a warning that states the reason, when the folder is in the library, is inside
+another selected folder, no longer exists, has a file that fails a check, or has a
+file added, removed, or changed since its plan was saved. The other folders are
+asked about and imported as usual; when no folder remains, nothing is asked. The
+command exits with code 1 when it skipped a folder for one of these reasons or an
+album failed to import; a skipped PATH without a plan and an album declined at a
+question do not count as failures. `import` fails a folder that is in the library,
+so that no plan is saved for it.
 
 `import --apply` asks every question of every album before the first import. The
 questions of an album with missing tracks include `import it incomplete? [y/N]`.

@@ -23,9 +23,10 @@ from beets_manager.cli.library import (
     scratch_library,
 )
 from beets_manager.importing.apply import (
-    ApplyFailedError,
     ApplyReport,
     ApplyService,
+    Verified,
+    admit_plans,
     album_changes,
     values_in_use,
     verify_plans,
@@ -40,6 +41,7 @@ from beets_manager.importing.propose import (
 )
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
+from beets_manager.importing.selection import select_saved
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import album_journals
 from beets_manager.library.backend import NoMatch
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from beets_manager.checks.checks import Finding
+    from beets_manager.importing.apply import Refused
     from beets_manager.importing.plan import ImportPlan
     from beets_manager.library.backend import LibraryBackend, Matcher
 
@@ -103,6 +106,14 @@ class _Request:
     skip_check: Sequence[str]
 
 
+@dataclass(frozen=True, slots=True)
+class _Decided:
+    """The answers about the verified plans, and the plans refused before them."""
+
+    decisions: Sequence[Decision | Skipped]
+    refused: Sequence[Refused]
+
+
 DEFAULT_OPTIONS = ApplyOptions()
 DEFAULT_MATCHING = MatchOptions()
 
@@ -125,7 +136,10 @@ def import_folders(
     ----------
     paths
         Album folders; without any, each folder in paths.downloads, or with
-        --apply, each of those folders that has a saved plan.
+        --apply, each of those folders that has a saved plan. With --apply, a
+        folder without a saved plan stands for each folder directly in it that
+        has one, so --apply . applies every plan in the current directory; a
+        folder that selects no plan is skipped.
     options
         How the plans are applied.
     matching
@@ -133,8 +147,8 @@ def import_folders(
     skip_check
         Exclude the files whose absolute path matches this glob from every check,
         including the malware and content checks, and import them unchecked;
-        repeatable. --apply checks the files again and refuses every plan when a
-        file it checks fails, so give it the same globs as the import that saved
+        repeatable. --apply checks the files again and skips each folder that
+        has a file that fails, so give it the same globs as the import that saved
         the plans.
     ctx
         The services of this invocation.
@@ -231,14 +245,14 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
     if dry_run:
         with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
             library, matcher = scratch_library(ctx, Path(scratch_dir))
-            decisions = _decisions(ctx, library, request, dry_run=True)
-            report = _preview(ctx, library, matcher, decisions)
+            decided = _decisions(ctx, library, request, dry_run=True)
+            report = _preview(ctx, library, matcher, decided.decisions)
     else:
         runtime = beets_runtime(ctx, IMPORT_OVERLAY)
         library, importer = runtime.open_importer()
         # The lock comes first: recovery may settle a plan before it is read.
         with mutating(ctx, lambda: library, dry_run=False):
-            decisions = _decisions(ctx, library, request, dry_run=False)
+            decided = _decisions(ctx, library, request, dry_run=False)
             transaction = AlbumTransaction(
                 services=album_services(ctx, library),
                 journals=album_journals(ctx.dirs.journals),
@@ -247,32 +261,27 @@ def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
                 metrics=MetricsRecorder(1),
             )
             service = ApplyService(transaction, ctx.progress(), ctx.shutdown)
-            try:
-                report = service.apply(decisions)
-            except ApplyFailedError as failure:
-                _summarize(ctx, failure.report, decisions, dry_run=False)
-                raise failure.failed.error from None
-    _summarize(ctx, report, decisions, dry_run=dry_run)
+            report = service.apply(decided.decisions)
+    _summarize(ctx, report, decided, dry_run=dry_run)
     if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
-    return ExitCode.OK
+    return ExitCode.FAILURE if decided.refused or report.failed else ExitCode.OK
 
 
 def _summarize(
-    ctx: AppContext,
-    report: ApplyReport,
-    decisions: Sequence[Decision | Skipped],
-    *,
-    dry_run: bool,
+    ctx: AppContext, report: ApplyReport, decided: _Decided, *, dry_run: bool
 ) -> None:
-    summary = render.apply_summary(report, dry_run=dry_run)
-    (ctx.notify if report.failed is None else ctx.warn)(summary)
+    refused = decided.refused
+    summary = render.apply_summary(report, refused=len(refused), dry_run=dry_run)
+    (ctx.warn if refused or report.failed else ctx.notify)(summary)
+    for folder in refused:
+        ctx.notify_detail(render.skipped_folder(folder))
     if not ctx.quiet:
-        for decision in decisions:
+        for decision in decided.decisions:
             if isinstance(decision, Skipped):
                 ctx.notify_detail(render.skipped_folder(decision))
-    if report.failed is not None:
-        ctx.notify_detail(render.failed_album(report.failed))
+    for failed in report.failed:
+        ctx.notify_detail(render.failed_album(failed))
 
 
 def _preview(
@@ -309,21 +318,51 @@ def _preview(
         skipped=len(decisions) - previewed,
         duration_seconds=0,
         interrupted=False,
-        failed=None,
+        failed=(),
     )
 
 
 def _decisions(
     ctx: AppContext, library: LibraryBackend, request: _Request, *, dry_run: bool
-) -> list[Decision | Skipped]:
+) -> _Decided:
     plans = _plans(ctx, request.paths, dry_run=dry_run)
     # The checks read every file, so a missing terminal is reported before them.
     ensure_terminal(ctx.stdin)
-    engine, files = scan_folders(ctx, [plan.folder for plan in plans])
-    ctx.notify(render.apply_start(plans, files))
-    check = check_scanned(ctx, engine, files, request.skip_check)
+    verified = _verify(ctx, library, plans, request.skip_check)
+    if not verified.passed:
+        return _Decided([], verified.refused)
+    return _Decided(
+        _ask(ctx, library, verified.passed, dry_run=dry_run), verified.refused
+    )
+
+
+def _verify(
+    ctx: AppContext,
+    library: LibraryBackend,
+    plans: Sequence[ImportPlan],
+    skip_check: Sequence[str],
+) -> Verified:
+    """Check the folders of ``plans`` again, and refuse each that no longer fits."""
+    admitted = admit_plans(plans, library.directory)
+    _warn_refused(ctx, admitted.refused)
+    if not admitted.passed:
+        return admitted
+    engine, files = scan_folders(ctx, [plan.folder for plan in admitted.passed])
+    ctx.notify(render.apply_start(admitted.passed, files))
+    check = check_scanned(ctx, engine, files, skip_check)
     ctx.shutdown.stop_if_draining()
-    verify_plans(plans, files, check, library.directory)
+    verified = verify_plans(admitted.passed, files, check)
+    _warn_refused(ctx, verified.refused)
+    return Verified(verified.passed, admitted.refused + verified.refused)
+
+
+def _ask(
+    ctx: AppContext,
+    library: LibraryBackend,
+    plans: Sequence[ImportPlan],
+    *,
+    dry_run: bool,
+) -> list[Decision | Skipped]:
     prompter = ctx.prompter()
     editor = FileEditor(ctx.dirs.sheets, prompter, ctx.notify_detail, keep=dry_run)
     questions = Questions(
@@ -341,39 +380,28 @@ def _decisions(
     return decisions
 
 
+def _warn_refused(ctx: AppContext, refused: Sequence[Refused]) -> None:
+    for folder in refused:
+        ctx.warn(render.skipped(folder))
+
+
 def _plans(
     ctx: AppContext, paths: Sequence[Path], *, dry_run: bool
 ) -> list[ImportPlan]:
     store = PlanStore(ctx.dirs.plans)
-    folders = (
-        resolve_folders(paths, ctx.settings.paths)
-        if paths
-        else _planned_downloads(ctx, store, dry_run=dry_run)
-    )
-    if not folders:
+    selection = select_saved(paths, ctx.settings.paths, store.folders())
+    _remove_stale(ctx, store, selection.stale, dry_run=dry_run)
+    for path in selection.unselected:
+        ctx.notify(render.unplanned_path(path))
+    if not selection.folders:
         raise UsageError(NO_PLANS)
-    return [store.load(folder) for folder in folders]
-
-
-def _planned_downloads(
-    ctx: AppContext, store: PlanStore, *, dry_run: bool
-) -> list[Path]:
-    """Return each folder in the downloads that has a plan.
-
-    Each plan whose folder no longer exists is removed first; a dry run only lists it.
-    """
-    downloads = resolve_folders([], ctx.settings.paths)
-    saved = store.folders()
-    _remove_stale(
-        ctx, store, [folder for folder in saved if not folder.exists()], dry_run=dry_run
-    )
-    planned = set(saved)
-    return [folder for folder in downloads if folder in planned]
+    return [store.load(folder) for folder in selection.folders]
 
 
 def _remove_stale(
     ctx: AppContext, store: PlanStore, stale: Sequence[Path], *, dry_run: bool
 ) -> None:
+    """Remove the plan of each folder in ``stale``; a dry run only lists them."""
     if not dry_run:
         for folder in stale:
             store.remove(folder)

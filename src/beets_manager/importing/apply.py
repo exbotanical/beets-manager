@@ -1,13 +1,13 @@
+import logging
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from beets_manager.errors import PlanMismatchError
 from beets_manager.importing.images import image_renames
 from beets_manager.importing.leftovers import Leftovers, plan_leftovers
 from beets_manager.importing.phase import walk_files
 from beets_manager.importing.plan import folder_manifest
-from beets_manager.importing.propose import blocking_paths
+from beets_manager.importing.propose import IN_LIBRARY, blocking_paths
 from beets_manager.importing.questions import Decision, InUse, Skipped
 from beets_manager.library.backend import ItemCopied, ItemWritten
 
@@ -32,34 +32,67 @@ if TYPE_CHECKING:
         PlannedFile,
     )
 
-CHECKS_CHANGED = (
-    "files failed the checks since the proposal; run beets-manager import again"
-)
+log = logging.getLogger(__name__)
+
+CHANGED = "its files changed since the proposal; run beets-manager import on it again"
+GONE = "it no longer exists"
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """A planned folder that is not imported, and why."""
+
+    plan: ImportPlan
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Verified:
+    passed: tuple[ImportPlan, ...]
+    refused: tuple[Refused, ...]
+
+
+def admit_plans(plans: Sequence[ImportPlan], library_dir: Path) -> Verified:
+    """Refuse each plan whose folder cannot be checked against it.
+
+    Such a folder is in the library, inside another planned folder, or gone.
+    """
+    folders = [plan.folder for plan in plans]
+    passed: list[ImportPlan] = []
+    refused: list[Refused] = []
+    for plan in plans:
+        reason = _admission(plan.folder, folders, library_dir)
+        if reason is None:
+            passed.append(plan)
+        else:
+            refused.append(Refused(plan, reason))
+    return Verified(tuple(passed), tuple(refused))
 
 
 def verify_plans(
-    plans: Sequence[ImportPlan],
-    files: Sequence[ScannedFile],
-    check: CheckReport,
-    library_dir: Path,
-) -> None:
-    """Refuse the plans if a file changed or fails now, or a folder is in the library.
+    plans: Sequence[ImportPlan], files: Sequence[ScannedFile], check: CheckReport
+) -> Verified:
+    """Refuse each plan whose folder has a file that changed or fails the checks now.
 
     The manifests are compared with the digests that the checks computed.
     """
-    if blocking_paths(check):
-        raise PlanMismatchError(CHECKS_CHANGED)
+    failing = blocking_paths(check)
     hashed = {subject.path: subject for subject in check.subjects}
+    passed: list[ImportPlan] = []
+    refused: list[Refused] = []
     for plan in plans:
-        if plan.folder.is_relative_to(library_dir):
-            message = f"refusing to import {plan.folder}, which is in the library"
-            raise PlanMismatchError(message)
-        if folder_manifest(plan.folder, files, hashed) != plan.manifest:
-            message = (
-                f"the files of {plan.folder} changed since the proposal;"
+        folder = plan.folder
+        if failed := sum(path.is_relative_to(folder) for path in failing):
+            reason = (
+                f"{failed} of its files failed the checks since the proposal;"
                 " run beets-manager import on it again"
             )
-            raise PlanMismatchError(message)
+            refused.append(Refused(plan, reason))
+        elif folder_manifest(folder, files, hashed) != plan.manifest:
+            refused.append(Refused(plan, CHANGED))
+        else:
+            passed.append(plan)
+    return Verified(tuple(passed), tuple(refused))
 
 
 def values_in_use(library: LibraryBackend) -> InUse:
@@ -153,23 +186,14 @@ class ApplyReport:
     skipped: int
     duration_seconds: float
     interrupted: bool
-    failed: FailedAlbum | None
-
-
-class ApplyFailedError(Exception):
-    """An album failed and was rolled back; ``report`` counts the run up to it."""
-
-    def __init__(self, report: ApplyReport, failed: FailedAlbum) -> None:
-        super().__init__(f"importing {failed.folder} failed")
-        self.report: ApplyReport = report
-        self.failed: FailedAlbum = failed
+    failed: tuple[FailedAlbum, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class ApplyService:
-    """Imports each decided album in turn; the first failure stops the run.
+    """Imports each decided album in turn.
 
-    The failure is raised as ``ApplyFailedError``, after the album's rollback.
+    An album that fails is rolled back and reported, and the next album follows.
     """
 
     transaction: AlbumTransaction
@@ -182,6 +206,7 @@ class ApplyService:
         importer = ProgressImporter(self.transaction.importer, self.progress)
         transaction = replace(self.transaction, importer=importer)
         imported = 0
+        failed: list[FailedAlbum] = []
         for number, decision in enumerate(chosen, start=1):
             if self.shutdown.draining:
                 break
@@ -191,30 +216,37 @@ class ApplyService:
             try:
                 _ = transaction.run(plan, decision.fields(), plan.replacement)
             except Exception as error:
-                failed = FailedAlbum(plan.folder, error)
-                report = self._report(decisions, imported, started, failed)
-                raise ApplyFailedError(report, failed) from error
+                log.exception("importing %s failed", plan.folder)
+                failed.append(FailedAlbum(plan.folder, error))
+                continue
             finally:
                 self.progress.end()
             imported += 1
-        return self._report(decisions, imported, started, None)
-
-    def _report(
-        self,
-        decisions: Sequence[Decision | Skipped],
-        imported: int,
-        started: float,
-        failed: FailedAlbum | None,
-    ) -> ApplyReport:
         return ApplyReport(
             imported=imported,
             skipped=sum(isinstance(d, Skipped) for d in decisions),
             duration_seconds=time.perf_counter() - started,
             interrupted=self.shutdown.draining,
-            failed=failed,
+            failed=tuple(failed),
         )
 
 
 def _audio_bytes(plan: ImportPlan) -> int:
     sizes = {plan.folder / entry.path: entry.size for entry in plan.manifest}
     return sum(sizes.get(planned.source, 0) for planned in plan.files)
+
+
+def _admission(folder: Path, folders: Sequence[Path], library_dir: Path) -> str | None:
+    if folder.is_relative_to(library_dir):
+        return IN_LIBRARY
+    outer = next(
+        (
+            other
+            for other in folders
+            if other != folder and folder.is_relative_to(other)
+        ),
+        None,
+    )
+    if outer is not None:
+        return f"it is inside {outer}, another selected folder"
+    return None if folder.is_dir() else GONE

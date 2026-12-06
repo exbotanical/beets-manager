@@ -37,10 +37,6 @@ class ImportVerificationError(AppError):
     """An imported album differs from its plan."""
 
 
-class PlanMismatchError(AppError):
-    """A folder no longer matches its plan, or its files fail the checks now."""
-
-
 class NoAnswerError(AppError):
     """Standard input ended before a question was answered."""
 

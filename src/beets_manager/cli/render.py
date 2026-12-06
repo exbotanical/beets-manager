@@ -28,7 +28,12 @@ if TYPE_CHECKING:
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
     from beets_manager.doctor.probes import ProbeResult
-    from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
+    from beets_manager.importing.apply import (
+        AlbumChanges,
+        ApplyReport,
+        FailedAlbum,
+        Refused,
+    )
     from beets_manager.importing.leftovers import Leftovers
     from beets_manager.importing.plan import ImportPlan, Proposed
     from beets_manager.importing.propose import (
@@ -270,22 +275,27 @@ def stale_plans(*, dry_run: bool) -> str:
     return f"{removed} the saved plan of each folder that no longer exists:"
 
 
-def skipped(decision: Skipped) -> str:
+def unplanned_path(path: Path) -> str:
+    return f"skipped {path}: neither it nor a folder directly in it has a saved plan"
+
+
+def skipped(decision: Skipped | Refused) -> str:
     return f"skipped {decision.plan.folder}: {decision.reason}"
 
 
-def skipped_folder(decision: Skipped) -> str:
+def skipped_folder(decision: Skipped | Refused) -> str:
     return f"  {decision.plan.folder}: {decision.reason}"
 
 
-def apply_summary(report: ApplyReport, *, dry_run: bool) -> str:
+def apply_summary(report: ApplyReport, *, refused: int, dry_run: bool) -> str:
+    """Return the run's outcome; ``refused`` counts the plans refused before it."""
     imported = "would import" if dry_run else "imported"
     parts = [
         f"{imported} {plural(report.imported, 'album')}",
-        f"skipped {report.skipped}",
+        f"skipped {report.skipped + refused}",
     ]
-    if report.failed is not None:
-        parts.append("failed 1")
+    if report.failed:
+        parts.append(f"failed {len(report.failed)}")
     if report.interrupted:
         parts.append("interrupted")
     return f"{'; '.join(parts)} in {report.duration_seconds:.1f} s"
