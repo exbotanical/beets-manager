@@ -2,7 +2,7 @@
 # listener as Callable[[Unpack[TypedDict]], ...] (beets/plugins.py:298-427), which
 # type checkers read as one argument of unknown type.
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from beets.events import EventType
 from confuse import Subview
@@ -17,4 +17,5 @@ class BeetsPlugin:
     def register_listener(self, event: EventType, func: Listener) -> None: ...
 
 def load_plugins() -> None: ...
+def find_plugins() -> Iterable[BeetsPlugin]: ...
 def send(event: EventType, **arguments: object) -> list[object]: ...

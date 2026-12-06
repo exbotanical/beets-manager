@@ -51,19 +51,28 @@ class Candidate:
     similarity: float
 
 
-@dataclass(frozen=True, slots=True)
-class ReleaseTrack:
+class Track(FrozenModel):
+    """A track of a release, by its disc and its number on that disc."""
+
     disc: int
     number: int
     title: str
-    matched: bool
+
+
+class AssignedFile(FrozenModel):
+    """A file of a folder and the release track that beets assigned it."""
+
+    path: Path
+    track: Track
 
 
 @dataclass(frozen=True, slots=True)
 class MatchReport:
     candidates: tuple[Candidate, ...]
-    tracks: tuple[ReleaseTrack, ...]
-    unmatched_files: int
+    # The files that beets assigned to tracks of the best candidate.
+    assigned: tuple[AssignedFile, ...]
+    # The files that match no track of the best candidate.
+    unassigned: tuple[Path, ...]
     tag_genres: tuple[str, ...]
     # The best candidate's genres: its Discogs styles, or its MusicBrainz genres.
     release_genres: tuple[str, ...]
@@ -87,6 +96,19 @@ class NoMatch:
 
 
 type MatchOutcome = MatchReport | NoMatch
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFailure:
+    """A metadata source answered a lookup with an error, or with no release."""
+
+    message: str
+
+
+class ReleaseCatalog(Protocol):
+    def tracks(self, source: str, release_id: str) -> tuple[Track, ...] | SourceFailure:
+        """Return the tracks of the release that ``source``, a label, names by ID."""
+        ...
 
 
 class PlannedFile(FrozenModel):

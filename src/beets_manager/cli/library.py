@@ -7,9 +7,10 @@ from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import NO_OVERLAY, BeetsRuntime
 from beets_manager.importing.mime import mime_type_reader
 from beets_manager.importing.phase import AlbumServices, FolderRules
-from beets_manager.importing.plan import PlanStore
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
+from beets_manager.plan.component import Store
+from beets_manager.plan.store import ResultStore
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Mapping
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from beets_manager.adapter.beets.views import OverlayValue
     from beets_manager.cli.context import AppContext
     from beets_manager.library.backend import LibraryBackend, Matcher
+    from beets_manager.lookup.sources import Sources
 
 COPYING = "copying the beets library"
 RUN_STAMP = "%Y%m%dT%H%M%S"
@@ -38,20 +40,16 @@ def live_library(context: AppContext) -> LibraryBackend:
 
 
 def scratch_library(
-    context: AppContext,
-    scratch_dir: Path,
-    overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
-    disabled: Collection[str] = (),
+    context: AppContext, runtime: BeetsRuntime, scratch_dir: Path, sources: Sources
 ) -> tuple[LibraryBackend, Matcher]:
     """Copy the live library into ``scratch_dir`` and open the copy."""
-    runtime = beets_runtime(context, overlay, disabled)
     live = runtime.library_path
     size = live.stat().st_size if live.is_file() else 0
     progress = context.progress()
     progress.begin(COPYING, 1, size)
     progress.started(live)
     try:
-        library, matcher = runtime.open_scratch(scratch_dir)
+        library, matcher = runtime.open_scratch(scratch_dir, sources)
         progress.flushed(size)
         progress.finished(live)
     finally:
@@ -59,10 +57,25 @@ def scratch_library(
     return library, matcher
 
 
+def result_stores(context: AppContext) -> dict[Store, ResultStore]:
+    """Return the caches of the check results and of the lookup results."""
+    dirs = context.dirs
+    return {
+        Store.CHECKS: ResultStore(dirs.check_results),
+        Store.LOOKUPS: ResultStore(dirs.lookup_results),
+    }
+
+
 def album_services(context: AppContext, library: LibraryBackend) -> AlbumServices:
+    stores = result_stores(context).values()
+
+    def forget(folder: Path) -> None:
+        for store in stores:
+            store.remove(folder)
+
     return AlbumServices(
         library=library,
-        plans=PlanStore(context.dirs.plans),
+        forget=forget,
         folders=folder_rules(context),
         replaced=replaced_directory(context),
         measurements=context.cache,

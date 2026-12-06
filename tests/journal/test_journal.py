@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from beets_manager.importing.plan import ManifestEntry, Replacement
+from beets_manager.importing.album import ManifestEntry, Replacement
 from beets_manager.journal.events import (
     Begin,
     Committed,

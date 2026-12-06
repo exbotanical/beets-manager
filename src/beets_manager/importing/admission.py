@@ -1,0 +1,123 @@
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from beets_manager.importing.album import AlbumImport, manifest
+from beets_manager.importing.proposals import album_proposals
+from beets_manager.library.selectors import FieldEquals
+from beets_manager.plan.components.lookups import (
+    CompletenessResult,
+    LibraryResult,
+    MatchResult,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from beets_manager.importing.vocabulary import Vocabulary
+    from beets_manager.library.backend import Candidate, LibraryBackend
+    from beets_manager.lookup.sources import Sources
+    from beets_manager.plan.plan import Plan
+    from beets_manager.releases.release import Release, ReleaseScanner
+
+GONE = "it no longer exists"
+CHANGED = "its files changed since its plan"
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """An accepted release that the import skips after all, and why."""
+
+    folder: Path
+    reason: str
+
+
+def unchanged(scanner: ReleaseScanner, release: Release) -> str | None:
+    """Return why ``release`` is no longer as its plan saw it, or None."""
+    now = scanner.rescan(release)
+    if now is None:
+        return GONE
+    return CHANGED if now.fingerprint() != release.fingerprint() else None
+
+
+@dataclass(frozen=True, slots=True)
+class Admission:
+    """Refuses the accepted plans that this run cannot import.
+
+    beets imports each release through the source that matched it, so that source
+    must be enabled; of two releases that beets would see as duplicates, only the
+    first is imported; and a release must be as its plan saw it.
+    """
+
+    sources: Sources
+    scanner: ReleaseScanner
+
+    def admit(self, plans: Sequence[Plan]) -> tuple[list[Plan], list[Refused]]:
+        admitted: list[Plan] = []
+        refused: list[Refused] = []
+        first: dict[tuple[str, ...], Path] = {}
+        for plan in plans:
+            match = _match(plan)
+            reason = self._source(_best(match))
+            earlier = first.get(match.duplicate_key)
+            if reason is None and earlier is not None:
+                reason = f"beets would skip it as a duplicate of {earlier}"
+            if reason is None:
+                reason = unchanged(self.scanner, plan.release)
+            if reason is None:
+                first[match.duplicate_key] = plan.release.path
+                admitted.append(plan)
+            else:
+                refused.append(Refused(plan.release.path, reason))
+        return admitted, refused
+
+    def _source(self, best: Candidate) -> str | None:
+        source = self.sources.by_label(best.source)
+        if source is not None and source in self.sources.enabled:
+            return None
+        return f"its release is from {best.source}, which this run does not look up"
+
+
+def album_import(
+    plan: Plan, library: LibraryBackend, vocabulary: Vocabulary
+) -> AlbumImport:
+    """Return what importing ``plan``'s release does, hashing each of its files."""
+    match = _match(plan)
+    best = _best(match)
+    completeness = plan.result(CompletenessResult)
+    placed = plan.result(LibraryResult)
+    proposals = album_proposals(
+        best,
+        library.albums(FieldEquals("albumartist", best.artist)),
+        match.release_genres,
+        match.tag_genres,
+        vocabulary,
+    )
+    release = plan.release
+    return AlbumImport(
+        import_id=uuid.uuid4().hex,
+        folder=release.path,
+        release_id=best.release_id,
+        match=best,
+        manifest=manifest(release.path, release.files),
+        files=match.files,
+        category=proposals.category,
+        genres=proposals.genres,
+        missing=0 if completeness is None else completeness.missing,
+        missing_note="" if completeness is None else completeness.missing_note,
+        replacement=None if placed is None else placed.replacement,
+    )
+
+
+def _match(plan: Plan) -> MatchResult:
+    match = plan.result(MatchResult)
+    if match is None:
+        raise LookupError(MatchResult)
+    return match
+
+
+def _best(match: MatchResult) -> Candidate:
+    if match.best is None:
+        raise LookupError(MatchResult)
+    return match.best

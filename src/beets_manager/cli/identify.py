@@ -1,14 +1,13 @@
+from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from music_manager_runtime.errors import UsageError
-
+from beets_manager.adapter.beets.sources import parse_release_id
 from beets_manager.cli import render
-from beets_manager.cli.codes import ExitCode, stopped_code
-from beets_manager.cli.editor import ensure_terminal
-from beets_manager.cli.selection import select_folders
+from beets_manager.cli.planning import emit_release
 from beets_manager.errors import NoAnswerError
-from beets_manager.importing.unmatched import UnmatchedStore
+from beets_manager.plan.components.lookups import MATCH, MatchResult
+from beets_manager.plan.plan import Blocked, Skipped, judge
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -16,69 +15,115 @@ if TYPE_CHECKING:
 
     from beets_manager.cli.context import AppContext
     from beets_manager.importing.questions import Prompter
-    from beets_manager.importing.unmatched import UnmatchedFolder
+    from beets_manager.lookup.sources import Sources
+    from beets_manager.plan.plan import Plan, Verdict
+    from beets_manager.releases.release import Release
 
-UNMATCHED = "unmatched record"
-NO_UNMATCHED = (
-    "no saved unmatched records; run beets-manager import on the folders first"
-)
-IDENTIFY_PROMPT = "MusicBrainz or Discogs release ID (Enter skips, q quits): "
 QUIT = "q"
-DRAIN_NOTICE = "stopping after the folder in progress; at a prompt, press Enter"
+DRAIN_NOTICE = "stopping after the release in progress; at a prompt, press Enter"
 
-# Proposes one folder with the release that the ID names, as import FOLDER --id ID.
-type ProposeOne = Callable[[Path, str], ExitCode]
+# Plans a release again, matching it against the release that the ID names.
+type Rerun = Callable[[Release, str], Plan | Skipped]
 
 
-class _Outcome(Enum):
-    PLANNED = auto()
+class _Answer(Enum):
+    IDENTIFIED = auto()
     SKIPPED = auto()
     QUIT = auto()
 
 
-def identify_folders(
-    ctx: AppContext, paths: Sequence[Path], propose: ProposeOne
-) -> ExitCode:
-    """Ask for the release of each recorded unmatched folder that ``paths`` select."""
-    store = UnmatchedStore(ctx.dirs.unmatched)
-    folders = sorted(select_folders(ctx, paths, store, UNMATCHED, dry_run=False))
-    if not folders:
-        raise UsageError(NO_UNMATCHED)
-    ensure_terminal(ctx.stdin)
-    ctx.shutdown.drain_notice = DRAIN_NOTICE
-    prompter = ctx.prompter()
-    outcomes: list[_Outcome] = []
-    for folder in folders:
-        outcome = _identify(ctx, prompter, store.load(folder), propose)
-        if outcome is _Outcome.QUIT:
+@dataclass(frozen=True, slots=True)
+class _Asker:
+    context: AppContext
+    prompter: Prompter
+    sources: Sources
+    rerun: Rerun
+    skip_check: bool
+
+    @property
+    def prompt(self) -> str:
+        return f"{self.sources.describe()} release ID (Enter skips, q quits): "
+
+    def ask(self, verdict: Verdict) -> tuple[_Answer, Verdict]:
+        """Match the release with each ID given until its plan is accepted.
+
+        Enter skips the release; q, the end of standard input, or a signal stops.
+        Each answer comes with the release's latest plan.
+        """
+        plan = verdict.plan
+        match = plan.result(MatchResult)
+        if match is not None:
+            for line in render.identify_heading(plan.release.path, match):
+                self.context.emit(line)
+        latest = verdict
+        while not self.context.shutdown.draining:
+            try:
+                answer = self.prompter.ask(self.prompt).strip()
+            except NoAnswerError:
+                return _Answer.QUIT, latest
+            if self.context.shutdown.draining or answer.lower() == QUIT:
+                return _Answer.QUIT, latest
+            if not answer:
+                return _Answer.SKIPPED, latest
+            if not any(parse_release_id(s, answer) for s in self.sources.enabled):
+                described = self.sources.describe()
+                self.context.warn(f"{answer} is no {described} release ID")
+                continue
+            replanned = self.rerun(plan.release, answer)
+            if isinstance(replanned, Skipped):
+                reason = replanned.reason
+                self.context.warn(render.skipped_release(replanned.path, reason))
+                return _Answer.SKIPPED, latest
+            latest = judge(replanned, skip_check=self.skip_check)
+            emit_release(self.context, latest)
+            if latest.accepted:
+                return _Answer.IDENTIFIED, latest
+        return _Answer.QUIT, latest
+
+
+def identify_releases(
+    context: AppContext,
+    verdicts: Sequence[Verdict],
+    rerun: Rerun,
+    sources: Sources,
+    *,
+    skip_check: bool,
+) -> list[Verdict]:
+    """Ask for the release ID of each release whose plan fails only for its match.
+
+    Only a match that every enabled source answered without an error counts.
+    Returns ``verdicts`` with the latest plan of each release asked about.
+    """
+    unmatched = [verdict for verdict in verdicts if _unmatched(verdict)]
+    if not unmatched:
+        return list(verdicts)
+    context.shutdown.drain_notice = DRAIN_NOTICE
+    asker = _Asker(context, context.prompter(), sources, rerun, skip_check)
+    latest: dict[Path, Verdict] = {}
+    skipped = 0
+    for verdict in unmatched:
+        answer, replanned = asker.ask(verdict)
+        latest[verdict.plan.release.path] = replanned
+        if answer is _Answer.QUIT:
             break
-        outcomes.append(outcome)
-    unmatched = sum(store.path(folder).is_file() for folder in folders)
-    summary = render.identify_summary(
-        planned=outcomes.count(_Outcome.PLANNED),
-        skipped=outcomes.count(_Outcome.SKIPPED),
-        unmatched=unmatched,
+        skipped += answer is _Answer.SKIPPED
+    identified = sum(verdict.accepted for verdict in latest.values())
+    context.notify(
+        render.identify_summary(
+            identified=identified,
+            skipped=skipped,
+            unmatched=len(unmatched) - identified,
+        )
     )
-    ctx.notify(summary)
-    signal_code = stopped_code(ctx.shutdown)
-    return ExitCode.OK if signal_code is None else signal_code
+    return [latest.get(verdict.plan.release.path, verdict) for verdict in verdicts]
 
 
-def _identify(
-    ctx: AppContext, prompter: Prompter, record: UnmatchedFolder, propose: ProposeOne
-) -> _Outcome:
-    """Propose the folder with each ID given until one passes, Enter, or q."""
-    for line in render.unmatched_folder(record):
-        ctx.emit(line)
-    while not ctx.shutdown.draining:
-        try:
-            answer = prompter.ask(IDENTIFY_PROMPT).strip()
-        except NoAnswerError:
-            return _Outcome.QUIT
-        if ctx.shutdown.draining or answer.lower() == QUIT:
-            return _Outcome.QUIT
-        if not answer:
-            return _Outcome.SKIPPED
-        if propose(record.folder, answer) is ExitCode.OK:
-            return _Outcome.PLANNED
-    return _Outcome.QUIT
+def _unmatched(verdict: Verdict) -> bool:
+    plan = verdict.plan
+    match = plan.result(MatchResult)
+    if match is None or match.passed or match.failed_sources:
+        return False
+    failed = [
+        name for name in verdict.blocking if not isinstance(plan.states[name], Blocked)
+    ]
+    return failed == [MATCH]

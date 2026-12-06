@@ -191,7 +191,6 @@ class DirectoriesProbe:
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
         paths = services.settings.paths
         wanted: dict[str, Path | None] = {
-            "paths.downloads": paths.downloads,
             "paths.share": paths.share,
             "beets.config_dir": services.settings.beets.config_dir,
         }
@@ -230,7 +229,7 @@ class JournalsProbe:
             yield ProbeResult(self.name, Status.OK, "no interrupted import")
             return
         for path in pending:
-            detail = f"{path}: an interrupted import; import --apply settles it"
+            detail = f"{path}: an interrupted import; beets-manager import settles it"
             yield ProbeResult(self.name, Status.WARNING, detail)
 
 

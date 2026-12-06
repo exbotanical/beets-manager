@@ -43,7 +43,6 @@ type BandEdges = Annotated[
 
 
 class PathSettings(FrozenModel):
-    downloads: AbsolutePath | None = None
     ignore: tuple[PathPattern, ...]
     share: AbsolutePath
     replaced: AbsolutePath
@@ -56,11 +55,12 @@ class BeetsSettings(FrozenModel):
 
 
 class LookupSettings(FrozenModel):
-    musicbrainz: bool
+    # The metadata sources that no lookup uses, by beets plugin name.
+    disabled_sources: tuple[str, ...]
     musicbrainz_search_limit: Annotated[int, Field(ge=1)]
     # None keeps the discogs.search_limit of the beets configuration.
     discogs_search_limit: Annotated[int, Field(ge=1)] | None = None
-    stop_after_musicbrainz_errors: Annotated[int, Field(ge=1)]
+    stop_after_source_errors: Annotated[int, Field(ge=1)]
 
 
 class CheckSettings(FrozenModel):

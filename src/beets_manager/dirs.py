@@ -28,12 +28,12 @@ class BeetsManagerDirs(AppDirs):
         return self.state / "mutate.lock"
 
     @property
-    def plans(self) -> Path:
-        return self.state / "plans"
+    def check_results(self) -> Path:
+        return self.cache / "plans" / "checks"
 
     @property
-    def unmatched(self) -> Path:
-        return self.state / "unmatched"
+    def lookup_results(self) -> Path:
+        return self.cache / "plans" / "lookups"
 
     @property
     def sheets(self) -> Path:

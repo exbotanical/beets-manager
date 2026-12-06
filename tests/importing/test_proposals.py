@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from beets_manager.config.loader import load_settings
-from beets_manager.importing.plan import Proposed
+from beets_manager.importing.album import Proposed
 from beets_manager.importing.proposals import (
     GenreSource,
     Tally,
@@ -19,7 +19,7 @@ from beets_manager.importing.proposals import (
     replacement_target,
 )
 from beets_manager.importing.vocabulary import Vocabulary
-from beets_manager.library.backend import Candidate, MatchReport, ReleaseTrack
+from beets_manager.library.backend import Candidate, MatchReport, Track
 from beets_manager.library.records import AlbumRecord, ItemRecord
 from tests.fakes import album_record
 
@@ -37,8 +37,8 @@ BEST = Candidate(
 )
 REPORT = MatchReport(
     candidates=(BEST,),
-    tracks=(),
-    unmatched_files=0,
+    assigned=(),
+    unassigned=(),
     tag_genres=(),
     release_genres=(),
     existing=(),
@@ -48,36 +48,44 @@ REPORT = MatchReport(
 )
 
 
-def _tracks(*spec: tuple[int, int, str, bool]) -> tuple[ReleaseTrack, ...]:
+def _tracks(*spec: tuple[int, int, str, bool]) -> tuple[Track, ...]:
+    """Return the tracks of ``spec``; its last field tells that a track has a file."""
     return tuple(
-        ReleaseTrack(disc, number, title, matched)
-        for disc, number, title, matched in spec
+        Track(disc=disc, number=number, title=title) for disc, number, title, _ in spec
+    )
+
+
+def _missing(*spec: tuple[int, int, str, bool]) -> tuple[Track, ...]:
+    return tuple(
+        track
+        for track, (*_, present) in zip(_tracks(*spec), spec, strict=True)
+        if not present
     )
 
 
 @pytest.mark.parametrize(
-    ("tracks", "expected"),
+    ("spec", "expected"),
     [
-        (_tracks((1, 1, "One", True), (1, 2, "Two", True)), ""),
+        (((1, 1, "One", True), (1, 2, "Two", True)), ""),
         (
-            _tracks(
-                (1, 1, "One", True), (1, 2, "Two", True), (1, 3, "100% $5 {x}", False)
-            ),
+            ((1, 1, "One", True), (1, 2, "Two", True), (1, 3, "100% $5 {x}", False)),
             "missing 1 of 3: #3 100% $5 {x}",
         ),
         (
-            _tracks((1, 1, "A", True), (1, 2, "B", False), (2, 1, "C", True)),
+            ((1, 1, "A", True), (1, 2, "B", False), (2, 1, "C", True)),
             "missing 1 of 3: #1-2 B",
         ),
         (
-            _tracks((1, 1, "A", True), (2, 1, "B", False), (2, 2, "C", False)),
+            ((1, 1, "A", True), (2, 1, "B", False), (2, 2, "C", False)),
             "missing 2 of 3: disc 2 (2 tracks)",
         ),
-        (_tracks((1, 1, "A", False)), "missing 1 of 1: #1 A"),
+        (((1, 1, "A", False),), "missing 1 of 1: #1 A"),
     ],
 )
-def test_missing_note(tracks: tuple[ReleaseTrack, ...], expected: str) -> None:
-    assert missing_note(tracks) == expected
+def test_missing_note(
+    spec: tuple[tuple[int, int, str, bool], ...], expected: str
+) -> None:
+    assert missing_note(_tracks(*spec), _missing(*spec)) == expected
 
 
 @pytest.mark.parametrize(
@@ -352,11 +360,6 @@ def test_replacement_target(
             "best match 50.0% is below 75%",
         ),
         (replace(REPORT, candidates=(replace(BEST, similarity=0.5),)), True, None),
-        (
-            replace(REPORT, unmatched_files=2),
-            True,
-            "2 files match no track of the release",
-        ),
     ],
 )
 def test_match_failure(

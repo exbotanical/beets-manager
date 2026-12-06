@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from beets_manager.importing.plan import Proposed
+from beets_manager.importing.album import Proposed
 from beets_manager.importing.vocabulary import genre_key
 from beets_manager.text import plural
 
@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from beets_manager.importing.vocabulary import Vocabulary
-    from beets_manager.library.backend import Candidate, MatchReport, ReleaseTrack
+    from beets_manager.library.backend import Candidate, MatchReport, Track
     from beets_manager.library.records import AlbumRecord, ItemRecord
 
 PERCENT = 100
@@ -42,17 +42,16 @@ def describe_candidate(match: Candidate) -> str:
     )
 
 
-def missing_note(tracks: Sequence[ReleaseTrack]) -> str:
-    """Describe the unmatched tracks as the ``missing_note`` field of the library does.
+def missing_note(tracks: Sequence[Track], missing: Sequence[Track]) -> str:
+    """Describe the ``missing`` tracks of ``tracks`` as the library's field does.
 
     The result reads ``missing N of M: #<disc>-<track> <title>; ...``, and a disc of
     which no track is present reads ``disc N (K tracks)``.
     """
-    missing = [track for track in tracks if not track.matched]
     if not missing:
         return ""
     sizes = Counter(track.disc for track in tracks)
-    by_disc: defaultdict[int, list[ReleaseTrack]] = defaultdict(list)
+    by_disc: defaultdict[int, list[Track]] = defaultdict(list)
     for track in missing:
         by_disc[track.disc].append(track)
     several = len(sizes) > 1
@@ -171,8 +170,6 @@ def match_failure(report: MatchReport, *, forced: bool) -> str | None:
             f"best match {best.similarity * PERCENT:.1f}% is below"
             f" {report.minimum_similarity * PERCENT:.0f}%"
         )
-    if report.unmatched_files:
-        return f"{report.unmatched_files} files match no track of the release"
     return None
 
 
@@ -220,3 +217,40 @@ def _blocked_by(report: MatchReport, album: AlbumRecord) -> str:
     if album in report.existing:
         return f"the release is already in the library at {album.path}"
     return f"beets would skip it as a duplicate of {album.path}"
+
+
+@dataclass(frozen=True, slots=True)
+class AlbumProposals:
+    category: Proposed
+    genres: tuple[Proposed, ...]
+
+
+def album_proposals(
+    best: Candidate,
+    by_artist: Sequence[AlbumRecord],
+    release_genres: Sequence[str],
+    tag_genres: Sequence[str],
+    vocabulary: Vocabulary,
+) -> AlbumProposals:
+    """Propose the category and the genres of a release.
+
+    They come from its metadata source, from ``by_artist``, the library albums by
+    its artist, and from the genres in its files' tags.
+    """
+    artist_albums = f"albums by {best.artist}"
+    genres = proposed_genres(
+        [
+            GenreSource(f"{best.source} release", release_genres),
+            GenreSource(artist_albums, artist_genres(by_artist)),
+            GenreSource("the files' tags", tag_genres),
+        ],
+        vocabulary,
+    )
+    hints = [
+        GenreSource(f"the {best.source} release's", release_genres),
+        GenreSource("the files'", tag_genres),
+    ]
+    tally = most_common(album.category for album in by_artist)
+    artist = Proposed(value=tally.value, source=artist_albums)
+    category = proposed_category(artist, hints, genres, vocabulary)
+    return AlbumProposals(category, genres)

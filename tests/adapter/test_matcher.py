@@ -5,15 +5,18 @@ import pytest
 
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
+    AssignedFile,
     Candidate,
     MatchReport,
     NoMatch,
     PlannedFile,
-    ReleaseTrack,
+    Track,
 )
+from beets_manager.lookup.sources import SOURCES, Sources
 from tests.audio import write_flac
 from tests.beets_env import AlbumSpec
 from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack
+from tests.sources import TEST_SOURCES
 
 if TYPE_CHECKING:
     from beets_manager.adapter.beets.matcher import BeetsMatcher
@@ -61,10 +64,12 @@ def _folder(env: BeetsEnv, genres: str = "Minimalism") -> list[Path]:
     return files
 
 
-def _scratch(env: BeetsEnv, tmp_path: Path) -> tuple[LibraryBackend, BeetsMatcher]:
+def _scratch(
+    env: BeetsEnv, tmp_path: Path, sources: Sources | None = None
+) -> tuple[LibraryBackend, BeetsMatcher]:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    return env.runtime.open_scratch(scratch)
+    return env.runtime.open_scratch(scratch, sources or Sources.of(TEST_SOURCES, ()))
 
 
 def test_match_by_id_reports_the_release_and_previews_paths(
@@ -77,8 +82,8 @@ def test_match_by_id_reports_the_release_and_previews_paths(
     assert isinstance(report, MatchReport)
     assert (
         report.candidates,
-        report.tracks,
-        report.unmatched_files,
+        report.assigned,
+        report.unassigned,
         report.tag_genres,
         report.release_genres,
         report.existing,
@@ -98,11 +103,10 @@ def test_match_by_id_reports_the_release_and_previews_paths(
             ),
         ),
         (
-            ReleaseTrack(disc=1, number=1, title="Part I", matched=True),
-            ReleaseTrack(disc=1, number=2, title="Part II", matched=True),
-            ReleaseTrack(disc=1, number=3, title="Part III", matched=False),
+            AssignedFile(path=files[0], track=Track(disc=1, number=1, title="Part I")),
+            AssignedFile(path=files[1], track=Track(disc=1, number=2, title="Part II")),
         ),
-        0,
+        (),
         ("Minimalism",),
         ("Minimal", "Contemporary"),
         (),
@@ -163,6 +167,14 @@ def test_no_match(
     beets_env.write_releases(catalog)
     _, matcher = _scratch(beets_env, tmp_path)
     assert matcher.match(_folder(beets_env), release_id) == expected
+
+
+def test_candidates_of_a_source_that_is_not_registered_do_not_count(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[DRUMMING]))
+    _, matcher = _scratch(beets_env, tmp_path, Sources.of(SOURCES, ()))
+    assert matcher.match(_folder(beets_env), "rel-drumming") == NoMatch("no candidates")
 
 
 def test_unreadable_file_is_an_error(beets_env: BeetsEnv, tmp_path: Path) -> None:

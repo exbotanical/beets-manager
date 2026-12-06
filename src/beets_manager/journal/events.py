@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from music_manager_runtime.config import FrozenModel
 from pydantic import Field
 
-from beets_manager.importing.plan import ManifestEntry, Replacement
+from beets_manager.importing.album import ManifestEntry, Replacement
 from beets_manager.library.backend import (
     AlbumAdded,
     AlbumImported,

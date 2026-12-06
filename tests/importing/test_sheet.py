@@ -5,14 +5,14 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from beets_manager.importing.plan import ImportPlan, Proposed
+from beets_manager.importing.album import AlbumImport, Proposed
 from beets_manager.importing.sheet import (
     EditedAlbum,
     SheetErrors,
     parse_sheet,
     render_sheet,
 )
-from beets_manager.library.backend import Candidate
+from beets_manager.library.backend import Candidate, PlannedFile
 
 FOLDER = Path("/downloads/one")
 MATCH = Candidate(
@@ -54,21 +54,21 @@ genres = []
 """.removeprefix("\n")
 
 
-def _plan(
+def _album(
     folder: Path = FOLDER,
     category: Proposed | None = None,
     genres: tuple[Proposed, ...] = (),
     match: Candidate = MATCH,
-) -> ImportPlan:
-    return ImportPlan(
-        plan_id="p",
+) -> AlbumImport:
+    return AlbumImport(
+        import_id="p",
         folder=folder,
         release_id=match.release_id,
         match=match,
         manifest=(),
-        tracks=2,
-        destination=Path("A/one"),
-        files=(),
+        files=(
+            PlannedFile(source=folder / "01.flac", destination=Path("A/one/01.flac")),
+        ),
         category=category or Proposed(value="other", source="albums by Steve Reich"),
         genres=genres,
         missing=0,
@@ -77,14 +77,14 @@ def _plan(
 
 
 def test_the_sheet_lists_each_album_with_its_proposals_and_their_sources() -> None:
-    plans = [
-        _plan(
+    albums = [
+        _album(
             genres=(
                 Proposed(value="Minimalism", source="Discogs release"),
                 Proposed(value="Classical", source="albums by Steve Reich"),
             )
         ),
-        _plan(
+        _album(
             Path("/downloads/two"),
             Proposed(value="", source="albums by Steve\x01 Reich"),
             match=replace(MATCH, artist="Steve\x01 Reich"),
@@ -99,7 +99,7 @@ def test_the_sheet_lists_each_album_with_its_proposals_and_their_sources() -> No
         "Post-Minimalism",
         "Steve Reich's Drone",
     }
-    assert render_sheet(plans, set(), genres) == EXPECTED
+    assert render_sheet(albums, set(), genres) == EXPECTED
 
 
 @given(
@@ -110,11 +110,11 @@ def test_the_sheet_lists_each_album_with_its_proposals_and_their_sources() -> No
 def test_an_unchanged_sheet_reads_back_each_value_literally(
     category: str, genres: list[str], source: str
 ) -> None:
-    plan = _plan(
+    album = _album(
         category=Proposed(value=category, source=source),
         genres=tuple(Proposed(value=genre, source=source) for genre in genres),
     )
-    parsed = parse_sheet(render_sheet([plan], {category}, set(genres)), [plan])
+    parsed = parse_sheet(render_sheet([album], {category}, set(genres)), [album])
     trimmed = (genre.strip() for genre in genres)
     assert parsed == {
         FOLDER: EditedAlbum(
@@ -152,7 +152,7 @@ def test_an_unchanged_sheet_reads_back_each_value_literally(
     ],
 )
 def test_a_sheet_of_the_wrong_shape_is_reported(text: str) -> None:
-    assert isinstance(parse_sheet(text, [_plan()]), SheetErrors)
+    assert isinstance(parse_sheet(text, [_album()]), SheetErrors)
 
 
 ONE_VALID = '[[album]]\nfolder = "/downloads/one"\ncategory = "x"\ngenres = []\n'
@@ -186,5 +186,5 @@ TOO_SHORT = "string should have at least 1 character"
 def test_an_invalid_album_is_named_by_its_folder(
     text: str, expected: tuple[str, ...]
 ) -> None:
-    plans = [_plan(), _plan(Path("/downloads/two"))]
-    assert parse_sheet(text, plans) == SheetErrors(expected)
+    albums = [_album(), _album(Path("/downloads/two"))]
+    assert parse_sheet(text, albums) == SheetErrors(expected)

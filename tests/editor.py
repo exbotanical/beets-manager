@@ -7,7 +7,7 @@ import tomlkit
 from beets_manager.errors import NoAnswerError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 SHEET_PROMPT = "edit "
 
@@ -36,6 +36,8 @@ class EditingPrompter:
 
     answers: list[str]
     edits: list[str | None]
+    # Runs at each of the sheet's prompts, as a person may change files meanwhile.
+    meanwhile: Callable[[], None] = lambda: None
     prompts: list[str] = field(default_factory=list[str])
     seen: list[str] = field(default_factory=list[str])
 
@@ -48,6 +50,7 @@ class EditingPrompter:
         return self.answers.pop(0)
 
     def _edit(self, path: Path) -> str:
+        self.meanwhile()
         self.seen.append(path.read_text())
         if not self.edits:
             return "q"

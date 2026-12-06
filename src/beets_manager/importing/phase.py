@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
     from beets_manager.cache.store import MeasurementCache
-    from beets_manager.importing.plan import ImportPlan, PlanStore, Replacement
+    from beets_manager.importing.album import AlbumImport, Replacement
     from beets_manager.journal.events import Begin
     from beets_manager.journal.journal import AlbumJournal
     from beets_manager.library.backend import (
@@ -39,7 +39,8 @@ class AlbumServices:
     """What every phase uses, both to import an album and to recover one."""
 
     library: LibraryBackend
-    plans: PlanStore
+    # Removes the cached plan of the release in a folder, once it is imported.
+    forget: Callable[[Path], None]
     folders: FolderRules
     # This run's folder in paths.replaced, where each replaced album's folder goes.
     replaced: Path
@@ -80,16 +81,16 @@ class AlbumState:
 @dataclass(slots=True)
 class AlbumRun:
     state: AlbumState
-    plan: ImportPlan
+    planned: AlbumImport
     importer: AlbumImporter
     fields: Mapping[str, FieldValue]
     replacement: Replacement | None
     album: AlbumRecord | None = None
 
 
-def not_as_planned(plan: ImportPlan, detail: str) -> ImportVerificationError:
+def not_as_planned(album: AlbumImport, detail: str) -> ImportVerificationError:
     return ImportVerificationError(
-        f"beets did not import {plan.folder} as proposed: {detail}"
+        f"beets did not import {album.folder} as planned: {detail}"
     )
 
 

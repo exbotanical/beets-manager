@@ -1,0 +1,93 @@
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from beets_manager.plan.component import Result
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+    from beets_manager.plan.component import Spec
+    from beets_manager.releases.release import Release
+
+
+@dataclass(frozen=True, slots=True)
+class NotRun:
+    """No result fits the release as it is now."""
+
+
+@dataclass(frozen=True, slots=True)
+class Blocked:
+    """A dependency, ``by``, did not pass, so the component was not run."""
+
+    by: str
+
+
+type State = Result | NotRun | Blocked
+
+
+def passed(state: State) -> bool:
+    return isinstance(state, Result) and state.passed
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    """Every component's state for one release, in the order they run.
+
+    ``stale`` tells that results recorded for an earlier state of the release's
+    files have not been computed again.
+    """
+
+    release: Release
+    specs: tuple[Spec, ...]
+    states: Mapping[str, State]
+    stale: bool
+
+    def result[R: Result](self, model: type[R]) -> R | None:
+        """Return the one result of type ``model``, if it was computed."""
+        found = [state for state in self.states.values() if isinstance(state, model)]
+        return found[0] if len(found) == 1 else None
+
+
+@dataclass(frozen=True, slots=True)
+class Skipped:
+    """A release that has no plan in this run, and why."""
+
+    path: Path
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """Whether a plan may be imported.
+
+    ``blocking`` names each component that stops it; ``overridden`` each failure
+    that --skip-check accepts.
+    """
+
+    plan: Plan
+    blocking: tuple[str, ...]
+    overridden: tuple[str, ...]
+
+    @property
+    def accepted(self) -> bool:
+        return not self.blocking
+
+
+def judge(plan: Plan, *, skip_check: bool) -> Verdict:
+    """Accept a plan whose components all pass, or whose failures ``skip_check`` takes.
+
+    --skip-check accepts only the failures of skippable components; a component
+    that did not run, or that a failed dependency blocked, always stops the import.
+    """
+    blocking: list[str] = []
+    overridden: list[str] = []
+    for spec in plan.specs:
+        state = plan.states[spec.name]
+        if passed(state):
+            continue
+        if skip_check and spec.skippable and isinstance(state, Result):
+            overridden.append(spec.name)
+        else:
+            blocking.append(spec.name)
+    return Verdict(plan, tuple(blocking), tuple(overridden))

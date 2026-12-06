@@ -54,31 +54,16 @@ def _write(folder: Path, **files: str) -> None:
 
 
 class Run(Harness):
-    def __call__(self, recordings: Recordings, paths: list[Path]) -> ExitCode:
-        return self.run(lambda context: check(paths, ctx=context), recordings)
+    def __call__(
+        self, recordings: Recordings, paths: list[Path], *, skip_check: bool = False
+    ) -> ExitCode:
+        return self.run(
+            lambda context: check(paths, skip_check=skip_check, ctx=context),
+            recordings,
+        )
 
 
-@pytest.mark.parametrize(
-    ("verbose", "not_media"),
-    [
-        (False, []),
-        (
-            True,
-            [
-                "{album}/README: type: neither audio nor artwork",
-                "{album}/setup.exe: type: neither audio nor artwork",
-            ],
-        ),
-    ],
-    ids=["default", "verbose"],
-)
-def test_sorted_output_and_exit(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    *,
-    verbose: bool,
-    not_media: list[str],
-) -> None:
+def _album(tmp_path: Path) -> tuple[Path, Recordings]:
     album = tmp_path / "downloads/album"
     _write(
         album,
@@ -108,29 +93,79 @@ def test_sorted_output_and_exit(
         *_file(album / "cover.JPG", b"JPEG image data, JFIF standard 1.01\n"),
         *_clamd(f"{album}/06.mp3: Eicar-Test-Signature FOUND\n"),
     ]
+    return album, recordings
+
+
+SKIPS = " (--skip-check skips it)"
+
+
+def test_each_check_of_a_release_prints_its_first_failure(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    album, recordings = _album(tmp_path)
     ignore = f'paths.ignore = ["{tmp_path / "downloads/incomplete"}"]'
-    run = Run(tmp_path, ignore, verbose=verbose)
+    run = Run(tmp_path, ignore)
     with caplog.at_level(logging.INFO):
         code = run(recordings, [tmp_path / "downloads"])
     assert (
         code,
-        run.output.getvalue().splitlines(),
-        [message for message in caplog.messages if ": type: " in message],
+        run.output_lines(),
+        [message.strip() for message in caplog.messages if "neither" in message],
     ) == (
         ExitCode.FAILURE,
         [
-            f"{album}/02.flac: decode: ffmpeg cannot decode the file",
-            f"{album}/02.flac: flac: flac -t reports an error",
-            f"{album}/05.mp3: content: ASCII text",
-            f"{album}/06.mp3: malware: Eicar-Test-Signature",
-            f"{album}/07.mp3: decode: 1 damaged frame (warning)",
-            f"{album}/08.mp3: decode: 51 damaged frames",
-            *(line.format(album=album) for line in not_media),
+            f"FAIL {album}",
+            "  malware       fail: 06.mp3: Eicar-Test-Signature",
+            "  content       fail: 05.mp3: ASCII text",
+            (
+                "  decode        fail: 02.flac: ffmpeg cannot decode the file, and 1"
+                f" other file{SKIPS}"
+            ),
+            f"  flac          fail: 02.flac: flac -t reports an error{SKIPS}",
+            (
+                "  extras        2 files neither audio nor artwork (.exe, no"
+                " extension), deleted after import unless import.image_types keeps"
+                " them"
+            ),
+            "  warnings      1 file (decode: 1 damaged frame)",
         ],
         [
-            f"{album}/README: type: neither audio nor artwork",
-            f"{album}/setup.exe: type: neither audio nor artwork",
+            "README: neither audio nor artwork",
+            "setup.exe: neither audio nor artwork",
+            (
+                "extras        2 files neither audio nor artwork (.exe, no extension),"
+                " deleted after import unless import.image_types keeps them"
+            ),
         ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("damaged", "infected", "expected"),
+    [
+        (51, False, ExitCode.OK),
+        (51, True, ExitCode.FAILURE),
+    ],
+    ids=["skippable", "malware"],
+)
+def test_skip_check_passes_a_release_whose_failures_it_skips(
+    tmp_path: Path, damaged: int, *, infected: bool, expected: ExitCode
+) -> None:
+    album = tmp_path / "album"
+    _write(album, **{"01_mp3": "ok"})
+    decode = Recording(stderr=DAMAGED * damaged)
+    found = f"{album}/01.mp3: Eicar-Test-Signature FOUND\n" if infected else ""
+    run = Run(tmp_path)
+    code = run(
+        [*_file(album / "01.mp3", decode=decode), *_clamd(found)],
+        [album],
+        skip_check=True,
+    )
+    assert (code, run.output_lines()[1]) == (
+        expected,
+        "  malware       fail: 01.mp3: Eicar-Test-Signature"
+        if infected
+        else "  decode        overridden: 01.mp3: 51 damaged frames",
     )
 
 
@@ -167,10 +202,13 @@ def test_files_of_no_media_are_counted_and_pass(
         _ = (album / name).write_text("extra")
     run = Run(tmp_path)
     code = run([*_file(album / "01.mp3"), *_clamd()], [album])
-    assert (code, run.output.getvalue(), run.notice_lines()[-1]) == (
+    assert (code, run.output_lines()[0], run.notice_lines()[-2:]) == (
         ExitCode.OK,
-        "",
-        f"beets-manager: {summary}; cache 0 hits, 5 misses",
+        f"PASS {album}",
+        [
+            f"beets-manager: {summary}; cache 0 hits, 5 misses",
+            "beets-manager: 1 release: 1 passed, 0 failed, 0 skipped",
+        ],
     )
 
 
@@ -206,7 +244,7 @@ def test_a_program_whose_version_cannot_be_read_still_runs(
     unreadable = (version_command, Recording(stdout=b"a development build\n"))
     run = Run(tmp_path)
     code = run([unreadable, *_file(album / "01.mp3"), *_clamd()], [album])
-    assert (code, run.output_lines()) == (ExitCode.OK, [])
+    assert (code, run.output_lines()) == (ExitCode.OK, [f"PASS {album}"])
 
 
 def test_start_and_summary_lines(tmp_path: Path) -> None:
@@ -227,22 +265,36 @@ def test_start_and_summary_lines(tmp_path: Path) -> None:
     assert run.notice_lines() == [
         "beets-manager: checking 2 files (14 bytes) with 2 workers",
         f"beets-manager: {'; '.join(summary)}",
+        "beets-manager: 1 release: 1 passed, 0 failed, 0 skipped",
     ]
 
 
-def test_summary_counts_cache_hits_on_a_second_run(tmp_path: Path) -> None:
+def test_a_second_run_judges_again_only_when_the_check_settings_change(
+    tmp_path: Path,
+) -> None:
     album = tmp_path / "album"
     _write(album, **{"01_mp3": "ok\n"})
-    recordings = [*_file(album / "01.mp3"), *_clamd()]
+    recordings = [*_file(album / "01.mp3", decode=Recording(stderr=DAMAGED)), *_clamd()]
     run = Run(tmp_path, "output.heartbeat_seconds = 60")
     _ = run(recordings, [album])
+    first = len(run.notice_lines())
     _ = run(recordings, [album])
+    cached = run.notice_lines()[first:]
+    # A verdict follows its settings; the measurements stay in the cache.
+    strict = Run(
+        tmp_path, "output.heartbeat_seconds = 60", "check.max_damaged_frames = 0"
+    )
+    code = strict(recordings, [album])
     summary = [
         "checked 1 file in T s",
-        "0 failures, 0 warnings",
+        "1 failure, 0 warnings",
         "cache 4 hits, 0 misses",
     ]
-    assert run.notice_lines()[-1] == f"beets-manager: {'; '.join(summary)}"
+    assert (cached, code, strict.notice_lines()[-2]) == (
+        ["beets-manager: 1 release: 1 passed, 0 failed, 0 skipped"],
+        ExitCode.FAILURE,
+        f"beets-manager: {'; '.join(summary)}",
+    )
 
 
 def test_heartbeat_off_a_terminal(tmp_path: Path) -> None:
@@ -272,6 +324,7 @@ QUIET_CASES = [
             "beets-manager: checking 1 file (3 bytes) with 2 workers",
             FALLBACK,
             f"beets-manager: {'; '.join(SUMMARY)}",
+            "beets-manager: 1 release: 1 passed, 0 failed, 0 skipped",
         ],
     ),
     # Quiet keeps the warnings and drops the informational notices.

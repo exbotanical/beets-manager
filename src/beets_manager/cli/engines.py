@@ -15,14 +15,11 @@ from beets_manager.checks.facts import (
 )
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
-from beets_manager.importing.propose import blocks_import
 from beets_manager.tools import programs
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
     from pathlib import Path
-
-    from music_manager_runtime.scan import ScannedFile
 
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
@@ -60,14 +57,11 @@ def run_checks(
     paths: Sequence[Path],
     skip_check: PathPatterns,
     checks: Collection[str] | None = None,
-    *,
-    deleted_on_import: bool = False,
 ) -> CheckReport:
     """Check every file under ``paths`` and print the findings between notices.
 
     ``checks`` names the checks to run; None runs every check. The files of no
-    media are only counted, unless ``verbose``; ``deleted_on_import`` tells that an
-    import deletes them.
+    media are only counted, unless ``verbose``.
     """
     suite = CheckSuite.from_settings(context.settings.check)
     engine = check_engine(context, suite if checks is None else suite.select(checks))
@@ -79,39 +73,7 @@ def run_checks(
         render.check_findings(f for f in findings if f.check != TypeCheck.name),
         render.check_findings(findings),
     )
-    summary = render.check_summary(report, deleted_on_import=deleted_on_import)
-    context.notify(summary)
-    return report
-
-
-def scan_folders(
-    context: AppContext, folders: Sequence[Path]
-) -> tuple[CheckEngine, list[ScannedFile]]:
-    """Scan every file of ``folders``, which a plan's manifest covers in full."""
-    engine = check_engine(context, CheckSuite.from_settings(context.settings.check))
-    return engine, engine.scan(folders, PathPatterns(()))
-
-
-def check_scanned(
-    context: AppContext,
-    engine: CheckEngine,
-    files: Sequence[ScannedFile],
-    skip_check: Sequence[str],
-) -> CheckReport:
-    """Check the files that no ``skip_check`` glob matches, for an import.
-
-    Only the findings that stop an import are printed, unless ``verbose``.
-    """
-    patterns = PathPatterns(skip_check)
-    checked = [scanned for scanned in files if not patterns.matches(scanned.path)]
-    context.notify(render.check_start(checked, engine.workers))
-    report = engine.check(checked)
-    findings = report.findings
-    context.emit_condensed(
-        render.check_findings(f for f in findings if blocks_import(f)),
-        render.check_findings(findings),
-    )
-    context.notify(render.check_summary(report, deleted_on_import=True))
+    context.notify(render.check_summary(report))
     return report
 
 

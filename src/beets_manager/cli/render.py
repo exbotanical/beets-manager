@@ -1,22 +1,27 @@
 from collections import Counter, defaultdict
-from itertools import groupby
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.errors import AppError
 from rich.filesize import decimal
 from rich.text import Text
 
-from beets_manager.checks.checks import NOT_MEDIA, Severity, TypeCheck
+from beets_manager.checks.checks import NOT_MEDIA, WARNING_SUFFIX, Severity, TypeCheck
 from beets_manager.doctor.probes import Status
 from beets_manager.files import file_extension
-from beets_manager.importing.proposals import describe_candidate, missing_note
+from beets_manager.importing.proposals import describe_candidate
+from beets_manager.plan.component import Result
+from beets_manager.plan.components.checks import CheckResult
+from beets_manager.plan.components.lookups import MatchResult
+from beets_manager.plan.plan import Blocked, NotRun, judge, passed
 from beets_manager.text import plural
 
-PERCENT = 100
-# The number of runner-up candidates printed after the best match.
-ALTERNATIVES = 2
 PASSED = Text("PASS", style="bold green")
 FAILED = Text("FAIL", style="bold red")
+# The width of the label that starts each line of a release, after its indent.
+LABEL_WIDTH = 13
+FINDING_INDENT = " " * (LABEL_WIDTH + 4)
+SKIP_HINT = " (--skip-check skips it)"
+NO_RELEASE = "no release selected"
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -28,22 +33,12 @@ if TYPE_CHECKING:
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
     from beets_manager.doctor.probes import ProbeResult
-    from beets_manager.importing.apply import (
-        AlbumChanges,
-        ApplyReport,
-        FailedAlbum,
-        Refused,
-    )
+    from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
     from beets_manager.importing.leftovers import Leftovers
-    from beets_manager.importing.plan import ImportPlan, Proposed
-    from beets_manager.importing.propose import (
-        FolderProposal,
-        Matched,
-        MusicBrainzStopped,
-    )
-    from beets_manager.importing.questions import Skipped
-    from beets_manager.importing.unmatched import UnmatchedFolder
     from beets_manager.library.backend import FieldValue
+    from beets_manager.plan.component import Spec
+    from beets_manager.plan.components.checks import FileFinding
+    from beets_manager.plan.plan import Plan, State, Verdict
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.service import Selection, SyncPlan, SyncReport
 
@@ -129,187 +124,109 @@ def share_summary(report: SyncReport) -> str:
     )
 
 
-def propose_start(folders: Sequence[Path], files: Sequence[ScannedFile]) -> str:
-    total = decimal(sum(scanned.stamp.size for scanned in files))
-    counted = plural(len(files), "file")
-    return f"proposing {plural(len(folders), 'folder')} ({counted}, {total})"
-
-
 def outcome(*, passed: bool, subject: str) -> Text:
     return Text.assemble(PASSED if passed else FAILED, " ", subject)
 
 
-def proposal(
-    proposed: FolderProposal, notes: Sequence[Finding], *, files: bool
-) -> list[str | Text]:
-    """Return the folder's outcome line, the reason it failed, then its match.
+def skipped_release(path: Path, reason: str) -> str:
+    return f"skipped {path}: {reason}"
 
-    ``notes`` are the findings of the folder's files that do not fail it; a passing
-    folder ends with one line per kind of them. ``files`` adds the file of each
-    track.
+
+def skipped_line(path: Path, reason: str) -> str:
+    return f"  {path}: {reason}"
+
+
+def release_lines(verdict: Verdict, *, verbose: bool) -> list[str | Text]:
+    """Return a release's outcome line, then each component that did not pass.
+
+    ``verbose`` adds every component, each finding of its checks, and the file of
+    each track. The release's match, and the notes of its checks, end the lines.
     """
-    folder = str(proposed.folder)
-    passed = proposed.plan is not None
-    lines: list[str | Text] = [outcome(passed=passed, subject=folder)]
-    if proposed.reason is not None:
-        lines.append(f"  reason    {proposed.reason}")
-    if (matched := proposed.matched) is not None:
-        lines.extend(_matched_lines(matched, files=files))
-    if passed:
-        lines.extend(_note_lines(notes))
-    return lines
-
-
-def failed_folder(proposed: FolderProposal) -> str:
-    return f"  {proposed.folder}: {proposed.reason}"
-
-
-def musicbrainz_stopped(stopped: MusicBrainzStopped) -> str:
-    return (
-        f"MusicBrainz failed on {plural(stopped.errors, 'folder')} in a row, so the"
-        f" run stopped before {plural(len(stopped.remaining), 'folder')}; match each"
-        " folder below with beets-manager import --no-musicbrainz:"
-    )
-
-
-def propose_summary(
-    folders: int, proposed: int, failed: Sequence[FolderProposal], *, stopped: bool
-) -> str:
-    """Return the run's outcome; ``stopped`` tells that MusicBrainz errors ended it."""
-    if failed:
-        return (
-            f"{len(failed)} of {plural(folders, 'folder')} failed; fix or remove them,"
-            " then run beets-manager import again:"
-        )
-    if proposed < folders:
-        cause = "stopped after MusicBrainz errors" if stopped else "interrupted"
-        return f"proposed {proposed} of {plural(folders, 'folder')}; {cause}"
-    return (
-        f"every folder of {folders} passed;"
-        " import them with beets-manager import --apply"
-    )
-
-
-def _matched_lines(matched: Matched, *, files: bool) -> list[str]:
-    report = matched.report
-    destination = matched.files[0].destination.parent if matched.files else "?"
-    lines = [
-        f"  match     {describe_candidate(report.best)}",
-        f"  folder    {destination}",
-        *(
-            f"  file      {planned.source.name} -> {planned.destination.name}"
-            for planned in (matched.files if files else ())
-        ),
-        f"  missing   {missing_note(report.tracks) or 'none'}",
-        f"  category  {_category(matched)}",
-        f"  genres    {_sourced(matched.genres) or '?'}",
-        *(
-            f"  other     {describe_candidate(other)}"
-            for other in report.candidates[1 : 1 + ALTERNATIVES]
-        ),
+    plan = verdict.plan
+    lines: list[str | Text] = [
+        outcome(passed=verdict.accepted, subject=str(plan.release.path))
     ]
-    if (replaced := matched.replacement) is not None:
-        lines.append(f"  replace   {replaced.path} (--apply asks first)")
+    for spec in plan.specs:
+        state = plan.states[spec.name]
+        if verbose or not passed(state):
+            text = _state_text(spec, state, overridden=spec.name in verdict.overridden)
+            lines.append(_labelled(spec.name, text))
+        if isinstance(state, CheckResult):
+            lines.extend(_finding_lines(state, verbose=verbose))
+    if (match := plan.result(MatchResult)) is not None:
+        lines.extend(_match_lines(match, verbose=verbose))
+    lines.extend(_note_lines(plan))
     return lines
 
 
-def _category(matched: Matched) -> str:
-    category = matched.category
-    if category.source != matched.artist_albums:
-        return f"{category.value} (from {category.source})"
-    counted = plural(matched.artist_categories.count, "album")
-    return f"{category.value or '?'} (from {counted} by {matched.report.best.artist})"
-
-
-def _note_lines(notes: Sequence[Finding]) -> list[str]:
-    not_media = [note.path for note in notes if note.check == TypeCheck.name]
-    warned = [note for note in notes if note.severity is Severity.WARNING]
-    lines: list[str] = []
-    if not_media:
-        kept = "it" if len(not_media) == 1 else "them"
-        extras = f"  extras    {_not_media(not_media)}, deleted after import"
-        lines.append(f"{extras} unless import.image_types keeps {kept}")
-    if warned:
-        counted = plural(len({note.path for note in warned}), "file")
-        lines.append(f"  warnings  {counted} ({_warning_details(warned)})")
-    return lines
-
-
-def _warning_details(warned: Sequence[Finding]) -> str:
-    """Return each check's name followed by the details of its warnings."""
-    details: defaultdict[str, list[str]] = defaultdict(list)
-    for note in warned:
-        details[note.check].append(note.detail)
-    return "; ".join(
-        f"{check}: {', '.join(details[check])}" for check in sorted(details)
-    )
-
-
-def _not_media(paths: Sequence[Path]) -> str:
-    """Return the count and the extensions of files that are neither audio nor art."""
-    extensions = sorted(
-        {
-            f".{extension}" if (extension := file_extension(path)) else "no extension"
-            for path in paths
-        }
-    )
-    return f"{plural(len(paths), 'file')} {NOT_MEDIA} ({', '.join(extensions)})"
-
-
-def _sourced(proposals: Sequence[Proposed]) -> str:
-    """Return the values, each run of values from one source followed by it."""
-    runs = [
-        f"{', '.join(proposed.value for proposed in run)} (from {source})"
-        for source, run in groupby(proposals, key=lambda proposed: proposed.source)
+def status_table(plans: Sequence[Plan], specs: Sequence[Spec]) -> list[str]:
+    """Return one row per plan: its state, each component's state, and its release."""
+    header = ["plan", *(spec.name for spec in specs), "release"]
+    rows = [
+        [
+            plan_state(plan),
+            *(_cell(plan.states[s.name]) for s in specs),
+            str(plan.release.path),
+        ]
+        for plan in plans
     ]
-    return "; ".join(runs)
+    table = [header, *rows]
+    widths = [max(len(row[column]) for row in table) for column in range(len(header))]
+    return [
+        "  ".join(
+            cell.ljust(width) for cell, width in zip(row, widths, strict=True)
+        ).rstrip()
+        for row in table
+    ]
 
 
-def apply_start(plans: Sequence[ImportPlan], files: Sequence[ScannedFile]) -> str:
-    total = decimal(sum(scanned.stamp.size for scanned in files))
-    counted = plural(len(files), "file")
-    return f"applying {plural(len(plans), 'plan')} ({counted}, {total})"
+def plan_state(plan: Plan) -> str:
+    """Name a plan's state: stale, accepted, failed, or pending a component's run."""
+    if plan.stale:
+        return "stale"
+    if judge(plan, skip_check=False).accepted:
+        return "accepted"
+    if any(
+        isinstance(state, Result) for state in plan.states.values() if not passed(state)
+    ):
+        return "failed"
+    return "pending"
 
 
-def stale_saved(noun: str, *, dry_run: bool) -> str:
-    """Return the notice that lists the stale saved files; ``noun`` names them."""
-    removed = "would remove" if dry_run else "removed"
-    return f"{removed} the saved {noun} of each folder that no longer exists:"
+def checks_summary(verdicts: Sequence[Verdict], skipped: int) -> str:
+    passing = sum(verdict.accepted for verdict in verdicts)
+    failing = len(verdicts) - passing
+    counted = plural(len(verdicts) + skipped, "release")
+    return f"{counted}: {passing} passed, {failing} failed, {skipped} skipped"
 
 
-def unselected_path(path: Path, noun: str) -> str:
-    return f"skipped {path}: neither it nor a folder directly in it has a saved {noun}"
+def source_stopped(label: str, name: str, errors: int, remaining: int) -> str:
+    return (
+        f"{label} failed on {plural(errors, 'release')} in a row, so the lookups"
+        f" stopped before {plural(remaining, 'release')}; look each release below up"
+        f" with beets-manager import --no-source {name}:"
+    )
 
 
-def unmatched_folder(record: UnmatchedFolder) -> list[str]:
-    lines = [str(record.folder), f"  reason    {record.reason}"]
-    if record.best is not None:
-        lines.append(f"  match     {describe_candidate(record.best)}")
+def identify_heading(path: Path, match: MatchResult) -> list[str]:
+    lines = [str(path), _labelled("reason", match.reason)]
+    if match.best is not None:
+        lines.append(_labelled("best", describe_candidate(match.best)))
     return lines
 
 
-def identify_summary(*, planned: int, skipped: int, unmatched: int) -> str:
+def identify_summary(*, identified: int, skipped: int, unmatched: int) -> str:
     return (
-        f"planned {plural(planned, 'folder')}; skipped {skipped};"
+        f"identified {plural(identified, 'release')}; skipped {skipped};"
         f" {unmatched} still unmatched"
     )
 
 
-def skipped(decision: Skipped | Refused) -> str:
-    return f"skipped {decision.plan.folder}: {decision.reason}"
-
-
-def skipped_folder(decision: Skipped | Refused) -> str:
-    return f"  {decision.plan.folder}: {decision.reason}"
-
-
 def apply_summary(report: ApplyReport, *, refused: int, dry_run: bool) -> str:
-    """Return the run's outcome; ``refused`` counts the plans refused before it."""
+    """Return the run's outcome; ``refused`` counts the releases skipped before it."""
     imported = "would import" if dry_run else "imported"
-    parts = [
-        f"{imported} {plural(report.imported, 'album')}",
-        f"skipped {report.skipped + refused}",
-    ]
+    skipped = report.declined + refused + len(report.vanished)
+    parts = [f"{imported} {plural(report.imported, 'album')}", f"skipped {skipped}"]
     if report.failed:
         parts.append(f"failed {len(report.failed)}")
     if report.interrupted:
@@ -329,9 +246,9 @@ def failed_album(failed: FailedAlbum) -> str:
 
 def album_changes(changes: AlbumChanges) -> list[str]:
     decision = changes.decision
-    plan = decision.plan
-    folder = plan.folder
-    lines = [str(folder), f"  -> {plan.destination}"]
+    album = decision.album
+    folder = album.folder
+    lines = [str(folder), f"  -> {album.destination}"]
     lines.extend(
         f"  rename {r.source.relative_to(folder)} -> {r.destination.name}"
         for r in changes.renames
@@ -343,8 +260,8 @@ def album_changes(changes: AlbumChanges) -> list[str]:
     lines.extend(
         f"  set {name} = {_field(value)}" for name, value in decision.fields().items()
     )
-    if plan.replacement is not None:
-        old = plan.replacement
+    if album.replacement is not None:
+        old = album.replacement
         target = changes.replaced_target or old.folder
         lines += [
             f"  remove album {old.album_id} from the library, keeping its files",
@@ -353,8 +270,109 @@ def album_changes(changes: AlbumChanges) -> list[str]:
     return [*lines, *_leftover_lines(changes.leftovers, folder)]
 
 
-def album_unmatched(plan: ImportPlan, reason: str) -> str:
-    return f"{plan.folder}: beets would skip it: {reason}"
+def _labelled(label: str, text: str) -> str:
+    return f"  {label:<{LABEL_WIDTH}} {text}"
+
+
+def _state_text(spec: Spec, state: State, *, overridden: bool) -> str:
+    match state:
+        case Blocked(by=by):
+            return f"blocked by {by}"
+        case NotRun():
+            return "not run"
+        case Result() if state.passed:
+            return "pass"
+        case Result() if overridden:
+            return f"overridden: {state.reason}"
+        case Result():
+            hint = SKIP_HINT if spec.skippable else ""
+            return f"fail: {state.reason}{hint}"
+
+
+def _cell(state: State) -> str:
+    match state:
+        case Blocked():
+            return "blocked"
+        case NotRun():
+            return "-"
+        case Result():
+            return state.status.value
+
+
+def _finding_lines(result: CheckResult, *, verbose: bool) -> list[str]:
+    if not verbose:
+        return []
+    return [
+        f"{FINDING_INDENT}{finding.path}: {finding.detail}"
+        + (WARNING_SUFFIX if finding.severity is Severity.WARNING else "")
+        for finding in result.findings
+    ]
+
+
+def _match_lines(match: MatchResult, *, verbose: bool) -> list[str]:
+    best = match.best
+    if best is None:
+        return []
+    if not match.passed:
+        return [_labelled("best", describe_candidate(best))]
+    destination = match.files[0].destination.parent if match.files else "?"
+    lines = [
+        _labelled("release", describe_candidate(best)),
+        _labelled("folder", str(destination)),
+        *(
+            _labelled("file", f"{planned.source.name} -> {planned.destination.name}")
+            for planned in (match.files if verbose else ())
+        ),
+        *(_labelled("other", describe_candidate(other)) for other in match.others),
+    ]
+    if match.replacement is not None:
+        lines.append(_labelled("replace", f"{match.replacement.folder} (asks first)"))
+    return lines
+
+
+def _note_lines(plan: Plan) -> list[str]:
+    """Return a line for the files of no media, and one for the files with warnings."""
+    notes = [
+        (name, finding)
+        for name, state in plan.states.items()
+        if isinstance(state, CheckResult)
+        for finding in state.findings
+        if finding.severity is not Severity.FAILURE
+    ]
+    not_media = [finding.path for name, finding in notes if name == TypeCheck.name]
+    warned = [(name, f) for name, f in notes if f.severity is Severity.WARNING]
+    lines: list[str] = []
+    if not_media:
+        kept = "it" if len(not_media) == 1 else "them"
+        extras = f"{_not_media(not_media)}, deleted after import"
+        lines.append(
+            _labelled("extras", f"{extras} unless import.image_types keeps {kept}")
+        )
+    if warned:
+        counted = plural(len({finding.path for _, finding in warned}), "file")
+        lines.append(_labelled("warnings", f"{counted} ({_warning_details(warned)})"))
+    return lines
+
+
+def _warning_details(warned: Sequence[tuple[str, FileFinding]]) -> str:
+    """Return each check's name followed by the details of its warnings."""
+    details: defaultdict[str, list[str]] = defaultdict(list)
+    for name, finding in warned:
+        details[name].append(finding.detail)
+    return "; ".join(
+        f"{check}: {', '.join(details[check])}" for check in sorted(details)
+    )
+
+
+def _not_media(paths: Sequence[Path]) -> str:
+    """Return the count and the extensions of files that are neither audio nor art."""
+    extensions = sorted(
+        {
+            f".{extension}" if (extension := file_extension(path)) else "no extension"
+            for path in paths
+        }
+    )
+    return f"{plural(len(paths), 'file')} {NOT_MEDIA} ({', '.join(extensions)})"
 
 
 def _field(value: FieldValue) -> str:

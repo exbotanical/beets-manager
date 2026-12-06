@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 
 from beets_manager.errors import EditorError, NoAnswerError
-from beets_manager.importing.plan import ImportPlan, Proposed, Replacement
+from beets_manager.importing.album import AlbumImport, Proposed, Replacement
 from beets_manager.importing.questions import Decision, InUse, Questions, Skipped
 from beets_manager.importing.sheet import ERROR_PREFIX
-from beets_manager.library.backend import Candidate
+from beets_manager.library.backend import Candidate, PlannedFile
 from tests.editor import sheet
 from tests.fakes import FakeLibrary, ScriptedEditor, ScriptedPrompter, album_record
 
@@ -33,23 +33,23 @@ MATCH = Candidate(
 )
 
 
-def _plan(
+def _album(
     *,
     folder: Path = ONE,
     missing: int = 0,
     category: str = "other",
     genres: tuple[str, ...] = PROPOSED,
     replacement: Replacement | None = None,
-) -> ImportPlan:
-    return ImportPlan(
-        plan_id="p",
+) -> AlbumImport:
+    return AlbumImport(
+        import_id="p",
         folder=folder,
         release_id="rel-one",
         match=MATCH,
         manifest=(),
-        tracks=2,
-        destination=Path("A/one"),
-        files=(),
+        files=(
+            PlannedFile(source=folder / "01.flac", destination=Path("A/one/01.flac")),
+        ),
         category=Proposed(value=category, source="albums by Steve Reich"),
         genres=(
             Proposed(value=genres[0], source="Discogs release"),
@@ -64,7 +64,7 @@ def _plan(
 
 
 def _decide(
-    plans: list[ImportPlan], answers: list[str], edits: list[str | None]
+    albums: list[AlbumImport], answers: list[str], edits: list[str | None]
 ) -> list[object]:
     questions = Questions(
         ScriptedPrompter(answers),
@@ -75,12 +75,12 @@ def _decide(
         list[str]().append,
     )
     outcomes: list[object] = []
-    for decision in questions.decide(plans):
+    for decision in questions.decide(albums):
         match decision:
             case Skipped(reason=reason):
                 outcomes.append(reason)
-            case Decision(plan=plan, category=category, genres=genres):
-                outcomes.append((category, genres, plan.replacement is not None))
+            case Decision(album=album, category=category, genres=genres):
+                outcomes.append((category, genres, album.replacement is not None))
     return outcomes
 
 
@@ -92,45 +92,45 @@ NOISE = sheet((ONE, "noise", ["Drone"]))
 
 
 @pytest.mark.parametrize(
-    ("plans", "answers", "edits", "expected"),
+    ("albums", "answers", "edits", "expected"),
     [
         # A file saved unchanged accepts every proposal.
-        ([_plan()], [], [None], [("other", PROPOSED, False)]),
-        ([_plan()], [], [NOISE], [("noise", ("Drone",), False)]),
-        ([_plan()], [], [sheet((ONE, "noise", "-"))], [("noise", (), False)]),
-        ([_plan()], [], [sheet((ONE, "noise", []))], [("noise", (), False)]),
+        ([_album()], [], [None], [("other", PROPOSED, False)]),
+        ([_album()], [], [NOISE], [("noise", ("Drone",), False)]),
+        ([_album()], [], [sheet((ONE, "noise", "-"))], [("noise", (), False)]),
+        ([_album()], [], [sheet((ONE, "noise", []))], [("noise", (), False)]),
         (
-            [_plan()],
+            [_album()],
             [],
             [sheet((ONE, "noise", [" Drone ", "", "Drone", "Classical"]))],
             [("noise", ("Drone", "Classical"), False)],
         ),
         # New values are confirmed once for the whole file; case counts.
         (
-            [_plan(), _plan(folder=TWO)],
+            [_album(), _album(folder=TWO)],
             ["y"],
             [sheet((ONE, "Noise", ["Kosmische"]), (TWO, "Noise", ["Kosmische"]))],
             [("Noise", ("Kosmische",), False), ("Noise", ("Kosmische",), False)],
         ),
         # A refusal opens the editor again.
         (
-            [_plan()],
+            [_album()],
             ["n"],
             [sheet((ONE, "Noise", [])), NOISE],
             [("noise", ("Drone",), False)],
         ),
         # Values stay literal.
         (
-            [_plan()],
+            [_album()],
             ["y"],
             [sheet((ONE, "50% $x {y}", ["100% $5 }"]))],
             [("50% $x {y}", ("100% $5 }",), False)],
         ),
         # Errors open the editor again.
-        ([_plan()], [], ["album = [", NOISE], [("noise", ("Drone",), False)]),
-        ([_plan(category="")], [], [None, NOISE], [("noise", ("Drone",), False)]),
+        ([_album()], [], ["album = [", NOISE], [("noise", ("Drone",), False)]),
+        ([_album(category="")], [], [None, NOISE], [("noise", ("Drone",), False)]),
         (
-            [_plan()],
+            [_album()],
             [],
             [
                 _with(NOISE, 'colour = "red"'),
@@ -141,25 +141,25 @@ NOISE = sheet((ONE, "noise", ["Drone"]))
         ),
         # The y/N questions come first; a skipped album is not in the file.
         (
-            [_plan(missing=1), _plan(folder=TWO)],
+            [_album(missing=1), _album(folder=TWO)],
             ["n"],
             [sheet((TWO, "noise", []))],
             ["it is incomplete", ("noise", (), False)],
         ),
-        ([_plan(missing=1, genres=())], ["y"], [None], [("other", (), False)]),
-        ([_plan(replacement=OLD)], [""], [], [f"not replacing {OLD_FOLDER}"]),
-        ([_plan(replacement=OLD)], ["n"], [], [f"not replacing {OLD_FOLDER}"]),
-        ([_plan(replacement=OLD)], ["yes"], [None], [("other", PROPOSED, True)]),
-        ([_plan(missing=1, replacement=OLD)], ["n"], [], ["it is incomplete"]),
+        ([_album(missing=1, genres=())], ["y"], [None], [("other", (), False)]),
+        ([_album(replacement=OLD)], [""], [], [f"not replacing {OLD_FOLDER}"]),
+        ([_album(replacement=OLD)], ["n"], [], [f"not replacing {OLD_FOLDER}"]),
+        ([_album(replacement=OLD)], ["yes"], [None], [("other", PROPOSED, True)]),
+        ([_album(missing=1, replacement=OLD)], ["n"], [], ["it is incomplete"]),
     ],
 )
 def test_answers_and_the_file_decide_the_import(
-    plans: list[ImportPlan],
+    albums: list[AlbumImport],
     answers: list[str],
     edits: list[str | None],
     expected: list[object],
 ) -> None:
-    assert _decide(plans, answers, edits) == expected
+    assert _decide(albums, answers, edits) == expected
 
 
 @pytest.mark.parametrize(
@@ -192,7 +192,7 @@ def test_an_invalid_file_opens_again_with_its_errors_on_top(edited: str) -> None
         LIBRARY,
         list[str]().append,
     )
-    decisions = questions.decide([_plan()])
+    decisions = questions.decide([_album()])
     errors = [
         [line for line in text.splitlines() if line.startswith(ERROR_PREFIX)]
         for text in editor.seen
@@ -205,7 +205,7 @@ def test_an_invalid_file_opens_again_with_its_errors_on_top(edited: str) -> None
         editor.seen[1].startswith(ERROR_PREFIX),
         editor.finished,
     ) == (
-        [Decision(_plan(), "noise", ("Drone",))],
+        [Decision(_album(), "noise", ("Drone",))],
         [],
         True,
         True,
@@ -224,7 +224,7 @@ def test_only_an_album_with_a_question_is_named_before_the_new_values() -> None:
     questions = Questions(
         prompter, ScriptedEditor([edited]), said.append, IN_USE, LIBRARY, asides.append
     )
-    _ = questions.decide([_plan(missing=1), _plan(folder=TWO)])
+    _ = questions.decide([_album(missing=1), _album(folder=TWO)])
     assert (prompter.prompts, said, asides) == (
         [
             "  missing 1 of 3: #3 100% $5 {x}; import it incomplete? [y/N]: ",
@@ -251,9 +251,9 @@ def test_no_editor_opens_when_every_album_is_skipped() -> None:
         LIBRARY,
         list[str]().append,
     )
-    decisions = questions.decide([_plan(missing=1)])
+    decisions = questions.decide([_album(missing=1)])
     assert (decisions, editor.seen, editor.finished) == (
-        [Skipped(_plan(missing=1), "it is incomplete")],
+        [Skipped(_album(missing=1), "it is incomplete")],
         [],
         False,
     )
@@ -268,11 +268,11 @@ def test_a_missing_answer_or_a_failed_editor_decides_nothing(
     answers: list[str], edits: list[str | None], error: type[Exception]
 ) -> None:
     with pytest.raises(error):
-        _ = _decide([_plan()], answers, edits)
+        _ = _decide([_album()], answers, edits)
 
 
 def test_fields_are_literal() -> None:
-    decision = Decision(_plan(missing=1), "50% off", ())
+    decision = Decision(_album(missing=1), "50% off", ())
     assert decision.fields() == {
         "category": "50% off",
         "missing": 1,
@@ -332,7 +332,7 @@ def test_the_replacement_question_names_the_library_album(
     questions = Questions(
         prompter, ScriptedEditor([]), said.append, IN_USE, library, said.append
     )
-    _ = questions.decide([_plan(replacement=OLD)])
+    _ = questions.decide([_album(replacement=OLD)])
     assert (prompter.prompts, said[1:]) == (
         ["  replace it? [y/N]: "],
         [f"  WARNING: this replaces {notice}"],

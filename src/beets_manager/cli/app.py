@@ -11,12 +11,17 @@ COMMANDS: tuple[CommandEntry, ...] = (
     (
         "check",
         "beets_manager.cli.commands.check:app",
-        "Check files for malware, damage, and lossy transcodes.",
+        "Check releases for malware, damage, and lossy transcodes.",
     ),
     (
         "import",
         "beets_manager.cli.commands.importing:app",
-        "Check and match album folders and save plans; --apply imports them.",
+        "Plan releases, then import each release whose plan is accepted.",
+    ),
+    (
+        "status",
+        "beets_manager.cli.commands.status:app",
+        "Print the cached plan of each release, running nothing.",
     ),
     (
         "share",

@@ -14,16 +14,20 @@ from beets_manager.cli import render
 from beets_manager.cli.context import AppContext
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.importing.apply import FailedAlbum
-from beets_manager.importing.propose import FolderProposal, MusicBrainzStopped
+from beets_manager.plan.component import Result, Spec, Status, Store
+from beets_manager.plan.plan import Plan, judge
+from beets_manager.releases.release import Release
 from tests.settings import isolated_settings
 from tests.terminal import Screen
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from rich.text import Text
+
 FILE = Path("/music/a.flac")
 RED_BOLD = "\x1b[1;31m"
-IMPORT = "beets-manager import"
+SPEC = Spec("match", "1", Store.LOOKUPS, Result)
 
 
 def _context(tmp_path: Path, output: Console, notices: Console) -> AppContext:
@@ -39,8 +43,12 @@ def _context(tmp_path: Path, output: Console, notices: Console) -> AppContext:
     )
 
 
-def _failed() -> FolderProposal:
-    return FolderProposal(Path("/downloads/x"), None, "no candidates", None)
+def _failed() -> list[str | Text]:
+    failed = Result(status=Status.FAILED, reason="no candidates")
+    plan = Plan(
+        Release(Path("/downloads/x"), ()), (SPEC,), {"match": failed}, stale=False
+    )
+    return render.release_lines(judge(plan, skip_check=False), verbose=False)
 
 
 def _wait(condition: Callable[[], bool], seconds: float = 2) -> None:
@@ -62,7 +70,7 @@ def test_results_printed_during_a_phase_stay_above_the_live_region(
     progress.begin("looking up releases", 1, 10, unit="folders")
     progress.started(FILE)
     _wait(lambda: "a.flac" in screen.getvalue())
-    for line in render.proposal(_failed(), (), files=False):
+    for line in _failed():
         context.emit(line)
     drawn = len(screen.getvalue())
     # The display redraws itself at least once more before the phase ends.
@@ -72,7 +80,7 @@ def test_results_printed_during_a_phase_stay_above_the_live_region(
     progress.end()
     assert Screen(screen.getvalue()).lines() == [
         "FAIL /downloads/x",
-        "  reason    no candidates",
+        "  match         fail: no candidates",
     ]
 
 
@@ -109,7 +117,7 @@ def test_outcome_markers_are_coloured_only_on_a_colour_terminal(
     stream = StringIO()
     output = Console(file=stream, force_terminal=terminal, no_color=no_color)
     context = _context(tmp_path, output, Console(file=StringIO()))
-    context.emit(render.proposal(_failed(), (), files=False)[0])
+    context.emit(_failed()[0])
     text = stream.getvalue()
     assert (RED_BOLD in text, Screen(text).lines()) == (
         coloured,
@@ -131,32 +139,3 @@ def test_failed_album_names_only_the_type_of_an_unexpected_error(
 ) -> None:
     line = render.failed_album(FailedAlbum(Path("/downloads/x"), error))
     assert line == f"  /downloads/x: failed: {reason}"
-
-
-@pytest.mark.parametrize(
-    ("proposed", "failed", "stopped", "expected"),
-    [
-        (3, [], False, f"every folder of 3 passed; import them with {IMPORT} --apply"),
-        (2, [], False, "proposed 2 of 3 folders; interrupted"),
-        (2, [], True, "proposed 2 of 3 folders; stopped after MusicBrainz errors"),
-        (
-            2,
-            [_failed()],
-            True,
-            f"1 of 3 folders failed; fix or remove them, then run {IMPORT} again:",
-        ),
-    ],
-    ids=["passed", "interrupted", "stopped", "failed-and-stopped"],
-)
-def test_propose_summary(
-    proposed: int, failed: list[FolderProposal], *, stopped: bool, expected: str
-) -> None:
-    assert render.propose_summary(3, proposed, failed, stopped=stopped) == expected
-
-
-def test_a_musicbrainz_stop_names_the_flag_that_matches_the_remaining_folders() -> None:
-    stopped = MusicBrainzStopped(errors=2, remaining=(Path("/downloads/c"),))
-    assert render.musicbrainz_stopped(stopped) == (
-        "MusicBrainz failed on 2 folders in a row, so the run stopped before 1 folder;"
-        " match each folder below with beets-manager import --no-musicbrainz:"
-    )

@@ -30,8 +30,8 @@ if TYPE_CHECKING:
     from music_manager_runtime.journal import JournalStore
     from music_manager_runtime.metrics import MetricsRecorder
 
+    from beets_manager.importing.album import AlbumImport, Replacement
     from beets_manager.importing.phase import AlbumServices
-    from beets_manager.importing.plan import ImportPlan, Replacement
     from beets_manager.journal.events import JournalEvent
     from beets_manager.journal.journal import AlbumJournal
     from beets_manager.library.backend import (
@@ -50,13 +50,13 @@ class BeginPhase(Phase[AlbumRun, AlbumState]):
 
     @override
     def run(self, unit: AlbumRun) -> None:
-        plan = unit.plan
+        album = unit.planned
         unit.state.journal.append(
             Begin(
-                plan_id=plan.plan_id,
-                release_id=plan.release_id,
-                folder=plan.folder,
-                manifest=plan.manifest,
+                plan_id=album.import_id,
+                release_id=album.release_id,
+                folder=album.folder,
+                manifest=album.manifest,
                 replacement=unit.replacement,
             )
         )
@@ -77,7 +77,7 @@ class SnapshotPhase(Phase[AlbumRun, AlbumState]):
 
     @override
     def run(self, unit: AlbumRun) -> None:
-        files = tuple(walk_files(unit.plan.folder))
+        files = tuple(walk_files(unit.planned.folder))
         unit.state.journal.append(Snapshot(files=files))
 
     @override
@@ -106,15 +106,15 @@ class ImportPhase(Phase[AlbumRun, AlbumState]):
         journal = unit.state.journal
         replacement = unit.replacement
         request = ImportRequest(
-            folder=unit.plan.folder,
-            release_id=unit.plan.release_id,
+            folder=unit.planned.folder,
+            release_id=unit.planned.release_id,
             fields=unit.fields,
             replacing=None if replacement is None else replacement.album_id,
         )
         unit.importer.import_album(request, lambda event: _record(journal, event))
         imported = journal.of_kind(AlbumImported)
         if not imported:
-            raise not_as_planned(unit.plan, "not imported")
+            raise not_as_planned(unit.planned, "not imported")
         unit.album = unit.state.services.library.album(imported[-1].album_id)
 
     @override
@@ -162,9 +162,9 @@ class CommitPhase(Phase[AlbumRun, AlbumState]):
     def run(self, unit: AlbumRun) -> None:
         record = unit.album
         if record is None:
-            raise not_as_planned(unit.plan, "not imported")
+            raise not_as_planned(unit.planned, "not imported")
         if problem := self._difference(unit, record):
-            raise not_as_planned(unit.plan, problem)
+            raise not_as_planned(unit.planned, problem)
         unit.state.journal.append(Committed(album_id=record.id))
 
     @override
@@ -172,13 +172,13 @@ class CommitPhase(Phase[AlbumRun, AlbumState]):
         pass
 
     @staticmethod
-    def _difference(album: AlbumRun, record: AlbumRecord) -> str | None:
-        library = album.state.services.library
+    def _difference(unit: AlbumRun, record: AlbumRecord) -> str | None:
+        library = unit.state.services.library
         items = library.album_items(record.id)
-        written = {event.item_id for event in album.state.journal.of_kind(ItemWritten)}
+        written = {event.item_id for event in unit.state.journal.of_kind(ItemWritten)}
         checks: Sequence[tuple[bool, str]] = (
             (
-                record.mb_albumid == album.plan.release_id,
+                record.mb_albumid == unit.planned.release_id,
                 f"release {record.mb_albumid}",
             ),
             (
@@ -187,8 +187,8 @@ class CommitPhase(Phase[AlbumRun, AlbumState]):
                 f"{record.path}",
             ),
             (
-                len(items) == album.plan.tracks,
-                f"{len(items)} of {album.plan.tracks} tracks",
+                len(items) == unit.planned.tracks,
+                f"{len(items)} of {unit.planned.tracks} tracks",
             ),
             (all(item.id in written for item in items), "tags not written"),
         )
@@ -205,7 +205,7 @@ class DonePhase(Phase[AlbumRun, AlbumState]):
 
     @override
     def recover(self, state: AlbumState) -> None:
-        state.services.plans.remove(state.folder)
+        state.services.forget(state.folder)
 
 
 PHASES = Phases[AlbumRun, AlbumState](
@@ -246,7 +246,7 @@ class AlbumTransaction:
 
     def run(
         self,
-        plan: ImportPlan,
+        album: AlbumImport,
         fields: Mapping[str, FieldValue],
         replacement: Replacement | None = None,
     ) -> AlbumRecord:
@@ -262,12 +262,12 @@ class AlbumTransaction:
 
         def start(journal: AlbumJournal) -> AlbumRun:
             state = AlbumState(self.services, journal)
-            return AlbumRun(state, plan, self.importer, fields, replacement)
+            return AlbumRun(state, album, self.importer, fields, replacement)
 
-        album = transaction.run(plan.plan_id, str(plan.folder), start)
-        if album.album is None:
-            raise not_as_planned(plan, "not imported")
-        return album.album
+        run = transaction.run(album.import_id, str(album.folder), start)
+        if run.album is None:
+            raise not_as_planned(album, "not imported")
+        return run.album
 
 
 def _record(journal: AlbumJournal, event: ImportEvent) -> None:

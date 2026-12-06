@@ -29,14 +29,6 @@ class ShareError(AppError):
     pass
 
 
-class PlanError(AppError):
-    """A saved import plan is absent or fails validation."""
-
-
-class UnmatchedRecordError(AppError):
-    """A saved record of an unmatched folder fails validation."""
-
-
 class ImportVerificationError(AppError):
     """An imported album differs from its plan."""
 

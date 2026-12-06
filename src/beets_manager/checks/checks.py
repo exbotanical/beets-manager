@@ -63,9 +63,15 @@ def file_kind(extension: str, settings: CheckSettings) -> FileKind:
 
 
 class Check(ABC):
-    """Judges measurements against the current settings; it measures nothing itself."""
+    """Judges measurements against the current settings; it measures nothing itself.
+
+    ``revision`` changes whenever the check would judge the same measurements
+    differently; ``skippable`` tells whether --skip-check accepts its failures.
+    """
 
     name: ClassVar[str]
+    revision: ClassVar[int] = 1
+    skippable: ClassVar[bool] = True
     requires: ClassVar[frozenset[str]] = frozenset()
     measurements: ClassVar[tuple[type[Measurement], ...]] = ()
     kinds: ClassVar[frozenset[FileKind]] = frozenset({FileKind.AUDIO})
@@ -103,6 +109,7 @@ class TypeCheck(Check):
 
 class ContentCheck(Check):
     name: ClassVar[str] = "content"
+    skippable: ClassVar[bool] = False
     measurements: ClassVar[tuple[type[Measurement], ...]] = (ContentMeasurement,)
     kinds: ClassVar[frozenset[FileKind]] = frozenset({FileKind.AUDIO, FileKind.IMAGE})
 
@@ -196,6 +203,7 @@ class TranscodeCheck(Check):
 
 class MalwareCheck(Check):
     name: ClassVar[str] = "malware"
+    skippable: ClassVar[bool] = False
     measurements: ClassVar[tuple[type[Measurement], ...]] = (MalwareMeasurement,)
     kinds: ClassVar[frozenset[FileKind]] = frozenset(FileKind)
 
@@ -208,11 +216,13 @@ class MalwareCheck(Check):
             yield self._finding(subject, signature)
 
 
+# Every check, each a component of a release's plan; a check runs after those it
+# requires.
 CHECK_TYPES: tuple[type[Check], ...] = (
-    TypeCheck,
+    MalwareCheck,
     ContentCheck,
     DecodeCheck,
     FlacCheck,
     TranscodeCheck,
-    MalwareCheck,
+    TypeCheck,
 )

@@ -7,8 +7,9 @@ from music_manager_runtime.logs import RedactingFilter
 from pydantic import TypeAdapter
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
-from beets_manager.adapter.beets.runtime import BeetsRuntime, lookup_overlay
+from beets_manager.adapter.beets.runtime import BeetsRuntime
 from beets_manager.config.model import BeetsSettings, LookupSettings
+from beets_manager.lookup.sources import SOURCES, Sources
 from tests.beets_env import BUNDLED_ONLY
 
 if TYPE_CHECKING:
@@ -29,13 +30,6 @@ def _restart(
     _ = BeetsRuntime.start(settings, RedactingFilter(), BUNDLED_ONLY, overlay)
 
 
-def test_the_musicbrainz_source_gives_each_release_its_genres(
-    beets_env: BeetsEnv,
-) -> None:
-    del beets_env
-    assert config["musicbrainz"]["genres"].get(bool) is True
-
-
 def test_an_import_runs_no_lastgenre_stage_that_the_beets_config_enables(
     beets_env: BeetsEnv,
 ) -> None:
@@ -44,18 +38,19 @@ def test_an_import_runs_no_lastgenre_stage_that_the_beets_config_enables(
 
 
 @pytest.mark.parametrize(("discogs", "expected"), [(None, 7), (2, 2)])
-def test_the_lookup_overlay_sets_each_source_s_search_limit(
+def test_the_options_of_the_sources_set_each_search_limit_and_genres(
     beets_env: BeetsEnv, discogs: int | None, expected: int
 ) -> None:
     lookup = LookupSettings(
-        musicbrainz=True,
+        disabled_sources=(),
         musicbrainz_search_limit=3,
         discogs_search_limit=discogs,
-        stop_after_musicbrainz_errors=2,
+        stop_after_source_errors=2,
     )
     options = {"musicbrainz": {"search_limit": 9}, "discogs": {"search_limit": 7}}
-    _restart(beets_env, options, lookup_overlay(lookup))
+    _restart(beets_env, options, Sources.of(SOURCES, ()).options(lookup))
     assert (
         config["musicbrainz"]["search_limit"].get(int),
         config["discogs"]["search_limit"].get(int),
-    ) == (3, expected)
+        config["musicbrainz"]["genres"].get(bool),
+    ) == (3, expected, True)

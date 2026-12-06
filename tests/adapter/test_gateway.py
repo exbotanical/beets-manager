@@ -15,8 +15,11 @@ from beets_manager.library.selectors import (
     QueryWords,
     Selector,
 )
+from beets_manager.lookup.sources import Sources
 from tests.audio import write_flac
 from tests.beets_env import BUNDLED_ONLY, AlbumSpec
+
+NO_SOURCES = Sources((), ())
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -177,7 +180,7 @@ def test_scratch_copy_leaves_the_live_library_unchanged(
     album_id = beets_env.add_album(AlbumSpec("A", "B", beets_env.music / "A/B"))
     scratch_dir = tmp_path / "scratch"
     scratch_dir.mkdir()
-    scratch, _ = beets_env.runtime.open_scratch(scratch_dir)
+    scratch, _ = beets_env.runtime.open_scratch(scratch_dir, NO_SOURCES)
     scratch.remove_album(album_id)
     assert (scratch.album(album_id), beets_env.open().album(album_id) is not None) == (
         None,
@@ -190,7 +193,7 @@ def test_missing_library_is_a_config_error(beets_env: BeetsEnv, tmp_path: Path) 
     with pytest.raises(ConfigError):
         _ = beets_env.open()
     with pytest.raises(ConfigError):
-        _ = beets_env.runtime.open_scratch(tmp_path)
+        _ = beets_env.runtime.open_scratch(tmp_path, NO_SOURCES)
 
 
 def test_an_album_without_items_has_no_path(beets_env: BeetsEnv) -> None:

@@ -23,6 +23,7 @@ from beets_manager.cache.legacy import LegacyTsvImporter
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.cli.prompts import ConsolePrompter
 from beets_manager.dirs import APP_NAME
+from beets_manager.lookup.sources import SOURCES
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
     from beets_manager.importing.questions import Prompter
+    from beets_manager.lookup.sources import MetadataSource
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,8 @@ class AppContext:
     verbose: bool = False
     quiet: bool = False
     search_path: str | None = None
+    # The metadata sources that a lookup may use, if beets loads their plugins.
+    sources: tuple[MetadataSource, ...] = SOURCES
     # The answers to questions; the console's standard input when None.
     answers: Prompter | None = None
     # Whether standard input is a terminal, which the import sheet's prompt needs.

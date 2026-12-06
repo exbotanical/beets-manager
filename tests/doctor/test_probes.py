@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from beets_manager.sharing.service import ShareService
 
 ALL_TOOLS = frozenset(Tool)
-INTERRUPTED = "an interrupted import; import --apply settles it"
+INTERRUPTED = "an interrupted import; beets-manager import settles it"
 NOW = time.mktime(time.strptime("Sun Nov 29 12:00:00 2026", "%a %b %d %H:%M:%S %Y"))
 TESTED = (
     PassingRun(

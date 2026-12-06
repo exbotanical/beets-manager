@@ -144,7 +144,7 @@ def test_select_and_partition(settings: Settings) -> None:
     suite = CheckSuite.from_settings(settings.check).select({"decode", "malware"})
     now, later = suite.partition(lambda model: model is MalwareMeasurement)
     assert (suite.names, now.names, later.names) == (
-        ("decode", "malware"),
+        ("malware", "decode"),
         ("decode",),
         ("malware",),
     )

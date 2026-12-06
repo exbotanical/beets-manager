@@ -1,0 +1,154 @@
+import os
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from music_manager_runtime.errors import UsageError
+from music_manager_runtime.scan import GLOB_CHARACTERS
+
+from beets_manager.releases.release import Release, Shape, shape
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Sequence
+
+    from music_manager_runtime.scan import ScannedFile
+
+    from beets_manager.releases.release import ReleaseScanner
+
+TOO_DEEP = "it has audio files more than one folder below it"
+NO_AUDIO = "it has no audio files"
+HOLDS_RELEASES = (
+    "its audio files are in folders not named as discs; give it as a PATH to"
+    " select each folder in it"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Rejected:
+    """A candidate folder that is not a release, and why."""
+
+    path: Path
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Selection:
+    releases: tuple[Release, ...]
+    rejected: tuple[Rejected, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseSelector:
+    """Finds the releases that the PATH arguments of a command name.
+
+    A PATH that is a release is that release; any other PATH stands for each folder
+    directly in it. A PATH that does not exist is taken as a glob. ``excludes``
+    globs leave out candidate folders: a glob without a ``/`` matches the folder's
+    name, any other glob its absolute path, in which ``*`` also matches ``/``.
+    """
+
+    scanner: ReleaseScanner
+
+    def select(self, paths: Sequence[Path], excludes: Sequence[str]) -> Selection:
+        releases: dict[Path, Release] = {}
+        rejected: dict[Path, Rejected] = {}
+        for root in _roots(paths or [Path()]):
+            if self.scanner.ignore.matches(root):
+                continue
+            for candidate in self._candidates(root):
+                if _excluded(candidate.path, excludes):
+                    continue
+                if isinstance(candidate, Release):
+                    _ = releases.setdefault(candidate.path, candidate)
+                else:
+                    _ = rejected.setdefault(candidate.path, candidate)
+        kept, nested = _without_nested(releases.values())
+        return Selection(tuple(kept), (*rejected.values(), *nested))
+
+    def _candidates(self, root: Path) -> Iterator[Release | Rejected]:
+        files = self.scanner.files(root)
+        audio = self.scanner.audio_extensions
+        match shape(root, files, audio):
+            case Shape.RELEASE:
+                yield Release(root, tuple(files))
+            case Shape.TOO_DEEP:
+                yield Rejected(root, TOO_DEEP)
+            case Shape.CONTAINER | Shape.EMPTY:
+                yield from self._children(root, files)
+
+    def _children(
+        self, root: Path, files: Sequence[ScannedFile]
+    ) -> Iterator[Release | Rejected]:
+        for child in sorted(root.iterdir(), key=lambda path: os.fsencode(path.name)):
+            if not child.is_dir() or self.scanner.ignore.matches(child):
+                continue
+            inside = [
+                scanned for scanned in files if scanned.path.is_relative_to(child)
+            ]
+            match shape(child, inside, self.scanner.audio_extensions):
+                case Shape.RELEASE:
+                    yield Release(child, tuple(inside))
+                case Shape.TOO_DEEP:
+                    yield Rejected(child, TOO_DEEP)
+                case Shape.CONTAINER:
+                    yield Rejected(child, HOLDS_RELEASES)
+                case Shape.EMPTY:
+                    yield Rejected(child, NO_AUDIO)
+
+
+def _roots(paths: Iterable[Path]) -> list[Path]:
+    roots: dict[Path, None] = {}
+    for path in paths:
+        for root in _expand(path):
+            roots[Path(os.path.normpath(root.absolute()))] = None
+    return list(roots)
+
+
+def _expand(path: Path) -> list[Path]:
+    expanded = path.expanduser()
+    if expanded.exists() or not GLOB_CHARACTERS & set(str(expanded)):
+        if not expanded.is_dir():
+            message = f"not a folder: {path}"
+            raise UsageError(message)
+        return [expanded]
+    base = Path(expanded.anchor) if expanded.is_absolute() else Path()
+    matches = sorted(base.glob(str(expanded.relative_to(base))))
+    folders = [match for match in matches if match.is_dir()]
+    if not folders:
+        message = f"no folder matches {path}"
+        raise UsageError(message)
+    return folders
+
+
+def _excluded(path: Path, excludes: Sequence[str]) -> bool:
+    # In a glob that matches the absolute path, * also matches /.
+    return any(
+        fnmatchcase(str(path), str(Path(exclude).expanduser()))
+        if "/" in exclude
+        else fnmatchcase(path.name, exclude)
+        for exclude in excludes
+    )
+
+
+def _without_nested(
+    releases: Iterable[Release],
+) -> tuple[list[Release], list[Rejected]]:
+    listed = list(releases)
+    kept: list[Release] = []
+    nested: list[Rejected] = []
+    for release in listed:
+        outer = next(
+            (
+                other.path
+                for other in listed
+                if other.path != release.path
+                and release.path.is_relative_to(other.path)
+            ),
+            None,
+        )
+        if outer is None:
+            kept.append(release)
+        else:
+            nested.append(Rejected(release.path, f"it is inside the release {outer}"))
+    return kept, nested

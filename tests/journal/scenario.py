@@ -5,13 +5,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from beets.library import Item, Library
-from music_manager_runtime.fs import FileStamp, sha256_file
+from music_manager_runtime.fs import FileStamp
 from music_manager_runtime.metrics import MetricsRecorder
+from music_manager_runtime.scan import ScannedFile
 
 from beets_manager.cache.store import MeasurementCache
-from beets_manager.checks.analyzers import FileSubject
+from beets_manager.importing.album import AlbumImport, Proposed, manifest
 from beets_manager.importing.phase import AlbumServices, FolderRules
-from beets_manager.importing.plan import ImportPlan, PlanStore, Proposed, manifest
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
@@ -25,6 +25,7 @@ from beets_manager.library.backend import (
     PlannedFile,
 )
 from beets_manager.library.records import AlbumRecord, ItemRecord
+from beets_manager.plan.store import ResultStore
 from tests.fakes import FakeLibrary, content_mime_type
 
 if TYPE_CHECKING:
@@ -271,16 +272,16 @@ class Scenario:
         return self.root / "downloads/album"
 
     @property
-    def plans(self) -> PlanStore:
-        return PlanStore(self.root / "state/plans")
+    def plans(self) -> ResultStore:
+        return ResultStore(self.root / "cache/plans/lookups")
 
     @property
     def journals(self) -> JournalStore[JournalEvent]:
         return album_journals(self.root / "state/journal")
 
-    def plan(self) -> ImportPlan:
-        subjects = [
-            FileSubject(path, sha256_file(path), FileStamp.of(path))
+    def plan(self) -> AlbumImport:
+        scanned = [
+            ScannedFile(path, FileStamp.of(path))
             for path in sorted(self.folder.iterdir())
         ]
         files = tuple(
@@ -290,8 +291,8 @@ class Scenario:
             )
             for n, t in enumerate(TITLES, 1)
         )
-        plan = ImportPlan(
-            plan_id="plan-1",
+        album = AlbumImport(
+            import_id="plan-1",
             folder=self.folder,
             release_id="rel-1",
             match=Candidate(
@@ -303,22 +304,20 @@ class Scenario:
                 tracks=len(TITLES),
                 similarity=1,
             ),
-            manifest=manifest(self.folder, subjects),
-            tracks=len(TITLES),
-            destination=ALBUM_FOLDER,
+            manifest=manifest(self.folder, scanned),
             files=files,
             category=Proposed(value="noise", source="albums by A"),
             genres=(),
             missing=0,
             missing_note="",
         )
-        self.plans.save(plan)
-        return plan
+        self.plans.save(self.folder, {})
+        return album
 
     def services(self, notices: list[str]) -> AlbumServices:
         return AlbumServices(
             library=self.library,
-            plans=self.plans,
+            forget=self.plans.remove,
             folders=FolderRules(content_mime_type, IMAGE_TYPES, AUDIO_EXTENSIONS),
             replaced=self.root / "replaced",
             measurements=self.cache,

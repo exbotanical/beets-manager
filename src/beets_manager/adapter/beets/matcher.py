@@ -18,22 +18,24 @@ from beets_manager.adapter.beets.records import album_record, release_id_text
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
     NO_CANDIDATES,
+    AssignedFile,
     Candidate,
     MatchReport,
     NoMatch,
     PlannedFile,
-    ReleaseTrack,
+    Track,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence
     from contextlib import AbstractContextManager
 
-    from beets.autotag.hooks import AlbumInfo
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
     from beets.library import Library
 
     from beets_manager.library.backend import MatchOutcome
     from beets_manager.library.records import AlbumRecord
+    from beets_manager.lookup.sources import MetadataSource, Sources
 
 # beets logs a metadata source's exception with one of these prefixes and drops it:
 # "Error in 'MusicBrainz.candidates': ..." (beets/metadata_plugins.py:74), and
@@ -59,14 +61,19 @@ class _SourceErrors(logging.Handler):
 class BeetsMatcher:
     """Matches folders with beets' autotagger and previews their library paths.
 
-    The library is a scratch copy: a preview adds the album to it and removes it again.
+    Only the candidates of registered ``sources`` count. The library is a scratch
+    copy: a preview adds the album to it and removes it again.
     """
 
     def __init__(
-        self, library: Library, fork: Callable[[], AbstractContextManager[Library]]
+        self,
+        library: Library,
+        fork: Callable[[], AbstractContextManager[Library]],
+        sources: Sources,
     ) -> None:
         self._library: Library = library
         self._fork: Callable[[], AbstractContextManager[Library]] = fork
+        self._sources: Sources = sources
         self._last: AlbumMatch | None = None
 
     def match(self, files: Sequence[Path], release_id: str | None) -> MatchOutcome:
@@ -76,39 +83,53 @@ class BeetsMatcher:
         except ReadError as error:
             return NoMatch(f"error: {error}")
         tag_genres = _most_frequent(genre for item in items for genre in item.genres)
-        with _source_errors() as errors:
+        with source_errors() as errors:
             proposal = tag_album(
                 Source.from_items(items),
                 search_ids=[release_id] if release_id else [],
             )
-        best = next(
-            (match for match in proposal.candidates if isinstance(match, AlbumMatch)),
-            None,
-        )
+        matches = [
+            (match, source)
+            for match in proposal.candidates
+            if isinstance(match, AlbumMatch)
+            and (source := self._sources.by_label(match.info.data_source or ""))
+        ]
         failed = tuple(errors.sources)
-        if best is None:
+        if not matches:
             if errors.messages:
                 reason = f"metadata source error: {errors.messages[0]}"
                 return NoMatch(reason, failed)
             return NoMatch(NO_CANDIDATES)
+        best, source = matches[0]
         self._last = best
+        return self._report(
+            best, source, [match for match, _ in matches], tag_genres, failed
+        )
+
+    def _report(
+        self,
+        best: AlbumMatch,
+        source: MetadataSource,
+        matches: Sequence[AlbumMatch],
+        tag_genres: tuple[str, ...],
+        failed: tuple[str, ...],
+    ) -> MatchReport:
         info = best.info
         threshold = config["match"]["medium_rec_thresh"].as_number()
         release_album = self._release_album(info)
         keys = config["import"]["duplicate_keys"]["album"].as_str_seq()
+        release_id = release_id_text(info.album_id)
+        stored_id = int(release_id) if source.integer_ids else release_id
         return MatchReport(
-            candidates=tuple(
-                _candidate(match)
-                for match in proposal.candidates
-                if isinstance(match, AlbumMatch)
+            candidates=tuple(_candidate(match) for match in matches),
+            assigned=tuple(
+                AssignedFile(path=_path(item), track=track_of(track))
+                for item, track in best.mapping.items()
             ),
-            tracks=_tracks(best),
-            unmatched_files=len(best.extra_items),
+            unassigned=tuple(_path(item) for item in best.extra_items),
             tag_genres=tag_genres,
             release_genres=tuple(info.genres or ()),
-            existing=self._albums(
-                MatchQuery("mb_albumid", release_id_text(info.album_id))
-            ),
+            existing=self._albums(MatchQuery(source.id_field, stored_id)),
             duplicates=self._albums(release_album.duplicates_query(keys)),
             duplicate_key=tuple(str(release_album.get(key)) for key in keys),
             minimum_similarity=1 - float(threshold),
@@ -163,7 +184,7 @@ def _destinations(library: Library, match: AlbumMatch) -> tuple[PlannedFile, ...
 
 
 @contextmanager
-def _source_errors() -> Generator[_SourceErrors]:
+def source_errors() -> Generator[_SourceErrors]:
     handler = _SourceErrors()
     logger = beets_logging.getLogger("beets")
     logger.addHandler(handler)
@@ -195,17 +216,16 @@ def _candidate(match: AlbumMatch) -> Candidate:
     )
 
 
-def _tracks(match: AlbumMatch) -> tuple[ReleaseTrack, ...]:
-    missing = {id(track) for track in match.extra_tracks}
-    return tuple(
-        ReleaseTrack(
-            disc=track.medium or 1,
-            number=track.medium_index or track.index or 0,
-            title=track.title or "",
-            matched=id(track) not in missing,
-        )
-        for track in match.info.tracks
+def track_of(track: TrackInfo) -> Track:
+    return Track(
+        disc=track.medium or 1,
+        number=track.medium_index or track.index or 0,
+        title=track.title or "",
     )
+
+
+def _path(item: Item) -> Path:
+    return Path(os.fsdecode(item.path))
 
 
 def _most_frequent(values: Iterable[str]) -> tuple[str, ...]:

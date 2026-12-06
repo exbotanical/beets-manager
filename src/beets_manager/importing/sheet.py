@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     from tomlkit.items import Table
 
-    from beets_manager.importing.plan import ImportPlan
+    from beets_manager.importing.album import AlbumImport
 
 SHEET_NAME = "import.toml"
 ALBUMS_KEY = "album"
@@ -77,7 +77,7 @@ class NewValues:
 
 
 def render_sheet(
-    plans: Sequence[ImportPlan], categories: Collection[str], genres: Collection[str]
+    albums: Sequence[AlbumImport], categories: Collection[str], genres: Collection[str]
 ) -> str:
     """Return the TOML file that lists each album's proposed category and genres.
 
@@ -94,17 +94,17 @@ def render_sheet(
         _ = document.add(tomlkit.comment(title))
         for line in _listing(values):
             _ = document.add(tomlkit.comment(f"  {line}"))
-    albums = tomlkit.aot()
-    for plan in plans:
-        albums.insert(len(albums), _album_table(plan))
-    _ = document.add(ALBUMS_KEY, albums)
+    tables = tomlkit.aot()
+    for album in albums:
+        tables.insert(len(tables), _album_table(album))
+    _ = document.add(ALBUMS_KEY, tables)
     return tomlkit.dumps(document)
 
 
 def parse_sheet(
-    text: str, plans: Sequence[ImportPlan]
+    text: str, albums: Sequence[AlbumImport]
 ) -> dict[Path, EditedAlbum] | SheetErrors:
-    """Return each album of ``plans`` as the sheet sets it, or the sheet's errors."""
+    """Return each of ``albums`` as the sheet sets it, or the sheet's errors."""
     try:
         document = tomlkit.parse(text)
     except TOMLKitError as error:
@@ -116,7 +116,7 @@ def parse_sheet(
     edited = _edited_albums(tables)
     if isinstance(edited, SheetErrors):
         return edited
-    if errors := _folder_errors([album.folder for album in edited], plans):
+    if errors := _folder_errors([album.folder for album in edited], albums):
         return SheetErrors(errors)
     return {album.folder: album for album in edited}
 
@@ -140,22 +140,22 @@ def with_errors(text: str, errors: Sequence[str]) -> str:
     return "".join([*(f"{ERROR_PREFIX}{_printable(line)}\n" for line in added), *kept])
 
 
-def _album_table(plan: ImportPlan) -> Table:
+def _album_table(album: AlbumImport) -> Table:
     table = tomlkit.table()
     _ = table.add(
-        tomlkit.comment(_printable(f"match: {describe_candidate(plan.match)}"))
+        tomlkit.comment(_printable(f"match: {describe_candidate(album.match)}"))
     )
-    _ = table.add("folder", str(plan.folder))
-    category = tomlkit.string(plan.category.value)
-    if plan.category.value:
-        _ = category.comment(_printable(f"from {plan.category.source}"))
+    _ = table.add("folder", str(album.folder))
+    category = tomlkit.string(album.category.value)
+    if album.category.value:
+        _ = category.comment(_printable(f"from {album.category.source}"))
     else:
-        _ = category.comment(_printable(f"no category from {plan.category.source}"))
+        _ = category.comment(_printable(f"no category from {album.category.source}"))
     _ = table.add("category", category)
     genres = tomlkit.array()
-    for genre in plan.genres:
+    for genre in album.genres:
         genres.add_line(genre.value, comment=_printable(f"from {genre.source}"))
-    if plan.genres:
+    if album.genres:
         genres.add_line(indent="")
     _ = table.add("genres", genres)
     return table
@@ -208,9 +208,9 @@ def _album_name(table: Mapping[str, object], number: int) -> str:
 
 
 def _folder_errors(
-    edited: Sequence[Path], plans: Sequence[ImportPlan]
+    edited: Sequence[Path], albums: Sequence[AlbumImport]
 ) -> tuple[str, ...]:
-    planned = [plan.folder for plan in plans]
+    planned = [album.folder for album in albums]
     counts = Counter(edited)
     errors = [
         f"{SHEET_NAME}: {folder}: is listed twice"

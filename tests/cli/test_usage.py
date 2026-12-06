@@ -86,11 +86,11 @@ def _exit_code(arguments: list[str]) -> object:
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["check"],
         ["check", "-x", "."],
-        ["check", "--skip-check"],
+        ["check", "--skip-check", "absent"],
         ["--bogus", "check", "."],
         ["check", "absent"],
+        ["status", "absent"],
     ],
 )
 def test_usage_errors_exit_2(environment: Path, arguments: list[str]) -> None:
@@ -108,6 +108,7 @@ def test_missing_tool_exits_2(environment: Path) -> None:
     (environment / "bin/flac").unlink()
     album = environment / "album"
     album.mkdir()
+    _ = (album / "01.mp3").write_text("ok\n")
     config = str(_config(environment))
     assert _exit_code(["--config", config, "check", str(album)]) == ExitCode.USAGE
 
@@ -253,15 +254,13 @@ def test_beets_secrets_never_reach_the_log(environment: Path) -> None:
         ["import", "--id", "x", "one", "two"],
         ["import", "-x", "one"],
         ["import", "--id"],
-        ["import"],
         ["import", "absent"],
         ["import", "one/01.mp3"],
-        ["import", "--apply", "--id", "x", "one"],
-        ["import", "--replace", "one"],
-        ["import", "--dry-run", "one"],
-        ["import", "--apply", "--bogus"],
-        ["import", "--apply", "--no-musicbrainz"],
-        ["import", "--apply"],
+        ["import", "--identify", "--id", "x", "one"],
+        ["import", "--identify", "--dry-run", "one"],
+        ["import", "--no-source", "spotify", "one"],
+        ["import", "--apply", "one"],
+        ["import", "--no-musicbrainz", "one"],
     ],
 )
 def test_import_usage_errors_exit_2(
@@ -269,7 +268,7 @@ def test_import_usage_errors_exit_2(
 ) -> None:
     for name in ("one", "two"):
         (environment / name).mkdir()
-    _ = (environment / "one/01.mp3").write_text("ok\n")
+        _ = (environment / name / "01.mp3").write_text("ok\n")
     config = str(_config(environment))
     monkeypatch.chdir(environment)
     assert _exit_code(["--config", config, *arguments]) == ExitCode.USAGE
@@ -357,7 +356,7 @@ def test_config_is_read_from_the_folder_as_written(
 
 @WRITTEN_AS
 @pytest.mark.parametrize("name", FOLDER_NAMES)
-def test_import_proposes_the_folder_as_written(
+def test_status_takes_the_folder_as_written(
     working_directory: Path,
     beets_env: BeetsEnv,
     capfd: pytest.CaptureFixture[str],
@@ -365,34 +364,13 @@ def test_import_proposes_the_folder_as_written(
     *,
     absolute: bool,
 ) -> None:
-    # The fake ffprobe passes the check; beets cannot read the tags of "ok".
     folder = _album(working_directory, name)
     beets = f'beets.config_dir = "{beets_env.root}"'
     config = str(_config(working_directory, beets))
     argument = _argument(folder, absolute=absolute)
-    code = _exit_code(["--config", config, "import", argument])
+    code = _exit_code(["--config", config, "status", argument])
     lines = capfd.readouterr().out.splitlines()
-    assert (code, f"FAIL {folder}" in lines) == (ExitCode.FAILURE, True)
-
-
-@WRITTEN_AS
-@pytest.mark.parametrize("name", FOLDER_NAMES)
-def test_import_apply_looks_up_the_plan_of_the_folder_as_written(
-    working_directory: Path,
-    beets_env: BeetsEnv,
-    capfd: pytest.CaptureFixture[str],
-    name: str,
-    *,
-    absolute: bool,
-) -> None:
-    folder = _album(working_directory, name)
-    beets = f'beets.config_dir = "{beets_env.root}"'
-    config = str(_config(working_directory, beets))
-    argument = _argument(folder, absolute=absolute)
-    code = _exit_code(["--config", config, "import", "--apply", argument])
-    notices = capfd.readouterr().err
-    # The folder has no plan, so the notice that skips it names it.
-    assert (code, str(folder) in notices) == (ExitCode.USAGE, True)
+    assert (code, lines[-1].endswith(f"  {folder}")) == (ExitCode.OK, True)
 
 
 @WRITTEN_AS

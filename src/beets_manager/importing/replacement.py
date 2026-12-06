@@ -10,7 +10,7 @@ from beets_manager.importing.phase import AlbumRun, AlbumState
 from beets_manager.journal.events import ReplaceStep
 
 if TYPE_CHECKING:
-    from beets_manager.importing.plan import Replacement
+    from beets_manager.importing.album import Replacement
     from beets_manager.journal.events import ReplaceStepName
 
 

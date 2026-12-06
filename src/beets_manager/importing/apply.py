@@ -6,8 +6,6 @@ from typing import TYPE_CHECKING
 from beets_manager.importing.images import image_renames
 from beets_manager.importing.leftovers import Leftovers, plan_leftovers
 from beets_manager.importing.phase import walk_files
-from beets_manager.importing.plan import folder_manifest
-from beets_manager.importing.propose import IN_LIBRARY, blocking_paths
 from beets_manager.importing.questions import Decision, InUse, Skipped
 from beets_manager.library.backend import ItemCopied, ItemWritten
 
@@ -16,12 +14,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from music_manager_runtime.progress import ProgressSink
-    from music_manager_runtime.scan import ScannedFile
     from music_manager_runtime.signals import ShutdownController
 
-    from beets_manager.checks.engine import CheckReport
+    from beets_manager.importing.album import AlbumImport
     from beets_manager.importing.phase import FolderRules
-    from beets_manager.importing.plan import ImportPlan
     from beets_manager.importing.transaction import AlbumTransaction
     from beets_manager.journal.events import ImageRenamed
     from beets_manager.library.backend import (
@@ -33,66 +29,6 @@ if TYPE_CHECKING:
     )
 
 log = logging.getLogger(__name__)
-
-CHANGED = "its files changed since the proposal; run beets-manager import on it again"
-GONE = "it no longer exists"
-
-
-@dataclass(frozen=True, slots=True)
-class Refused:
-    """A planned folder that is not imported, and why."""
-
-    plan: ImportPlan
-    reason: str
-
-
-@dataclass(frozen=True, slots=True)
-class Verified:
-    passed: tuple[ImportPlan, ...]
-    refused: tuple[Refused, ...]
-
-
-def admit_plans(plans: Sequence[ImportPlan], library_dir: Path) -> Verified:
-    """Refuse each plan whose folder cannot be checked against it.
-
-    Such a folder is in the library, inside another planned folder, or gone.
-    """
-    folders = [plan.folder for plan in plans]
-    passed: list[ImportPlan] = []
-    refused: list[Refused] = []
-    for plan in plans:
-        reason = _admission(plan.folder, folders, library_dir)
-        if reason is None:
-            passed.append(plan)
-        else:
-            refused.append(Refused(plan, reason))
-    return Verified(tuple(passed), tuple(refused))
-
-
-def verify_plans(
-    plans: Sequence[ImportPlan], files: Sequence[ScannedFile], check: CheckReport
-) -> Verified:
-    """Refuse each plan whose folder has a file that changed or fails the checks now.
-
-    The manifests are compared with the digests that the checks computed.
-    """
-    failing = blocking_paths(check)
-    hashed = {subject.path: subject for subject in check.subjects}
-    passed: list[ImportPlan] = []
-    refused: list[Refused] = []
-    for plan in plans:
-        folder = plan.folder
-        if failed := sum(path.is_relative_to(folder) for path in failing):
-            reason = (
-                f"{failed} of its files failed the checks since the proposal;"
-                " run beets-manager import on it again"
-            )
-            refused.append(Refused(plan, reason))
-        elif folder_manifest(folder, files, hashed) != plan.manifest:
-            refused.append(Refused(plan, CHANGED))
-        else:
-            passed.append(plan)
-    return Verified(tuple(passed), tuple(refused))
 
 
 def values_in_use(library: LibraryBackend) -> InUse:
@@ -121,7 +57,7 @@ def album_changes(
     rules: FolderRules,
 ) -> AlbumChanges:
     """Compute the changes from the folder as it is, without changing it."""
-    folder = decision.plan.folder
+    folder = decision.album.folder
     listing = list(walk_files(folder))
     renames = tuple(image_renames(listing, rules))
     renamed = {rename.source: rename.destination for rename in renames}
@@ -181,12 +117,22 @@ class FailedAlbum:
 
 
 @dataclass(frozen=True, slots=True)
+class Vanished:
+    """An album whose folder vanished or changed after its questions."""
+
+    folder: Path
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class ApplyReport:
     imported: int
-    skipped: int
+    # The albums that an answer kept out of the import.
+    declined: int
     duration_seconds: float
     interrupted: bool
     failed: tuple[FailedAlbum, ...]
+    vanished: tuple[Vanished, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,11 +140,14 @@ class ApplyService:
     """Imports each decided album in turn.
 
     An album that fails is rolled back and reported, and the next album follows.
+    ``verify`` returns why an album may no longer be imported, such as its folder
+    having vanished since the questions, or None.
     """
 
     transaction: AlbumTransaction
     progress: ProgressSink
     shutdown: ShutdownController
+    verify: Callable[[AlbumImport], str | None]
 
     def apply(self, decisions: Sequence[Decision | Skipped]) -> ApplyReport:
         started = time.perf_counter()
@@ -207,46 +156,35 @@ class ApplyService:
         transaction = replace(self.transaction, importer=importer)
         imported = 0
         failed: list[FailedAlbum] = []
+        vanished: list[Vanished] = []
         for number, decision in enumerate(chosen, start=1):
             if self.shutdown.draining:
                 break
-            plan = decision.plan
+            album = decision.album
+            if (reason := self.verify(album)) is not None:
+                vanished.append(Vanished(album.folder, reason))
+                continue
             phase = f"album {number}/{len(chosen)}: copying and tagging"
-            self.progress.begin(phase, plan.tracks, _audio_bytes(plan), unit="files")
+            self.progress.begin(phase, album.tracks, _audio_bytes(album), unit="files")
             try:
-                _ = transaction.run(plan, decision.fields(), plan.replacement)
+                _ = transaction.run(album, decision.fields(), album.replacement)
             except Exception as error:
-                log.exception("importing %s failed", plan.folder)
-                failed.append(FailedAlbum(plan.folder, error))
+                log.exception("importing %s failed", album.folder)
+                failed.append(FailedAlbum(album.folder, error))
                 continue
             finally:
                 self.progress.end()
             imported += 1
         return ApplyReport(
             imported=imported,
-            skipped=sum(isinstance(d, Skipped) for d in decisions),
+            declined=sum(isinstance(d, Skipped) for d in decisions),
             duration_seconds=time.perf_counter() - started,
             interrupted=self.shutdown.draining,
             failed=tuple(failed),
+            vanished=tuple(vanished),
         )
 
 
-def _audio_bytes(plan: ImportPlan) -> int:
-    sizes = {plan.folder / entry.path: entry.size for entry in plan.manifest}
-    return sum(sizes.get(planned.source, 0) for planned in plan.files)
-
-
-def _admission(folder: Path, folders: Sequence[Path], library_dir: Path) -> str | None:
-    if folder.is_relative_to(library_dir):
-        return IN_LIBRARY
-    outer = next(
-        (
-            other
-            for other in folders
-            if other != folder and folder.is_relative_to(other)
-        ),
-        None,
-    )
-    if outer is not None:
-        return f"it is inside {outer}, another selected folder"
-    return None if folder.is_dir() else GONE
+def _audio_bytes(album: AlbumImport) -> int:
+    sizes = {album.folder / entry.path: entry.size for entry in album.manifest}
+    return sum(sizes.get(planned.source, 0) for planned in album.files)

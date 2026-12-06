@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from beets_manager.importing.plan import ImportPlan, Replacement
+    from beets_manager.importing.album import AlbumImport, Replacement
     from beets_manager.importing.sheet import EditedAlbum, NewValues
     from beets_manager.library.backend import FieldValue, LibraryBackend
 
@@ -46,7 +46,7 @@ class InUse:
 
 @dataclass(frozen=True, slots=True)
 class Decision:
-    plan: ImportPlan
+    album: AlbumImport
     category: str
     genres: tuple[str, ...]
 
@@ -54,17 +54,19 @@ class Decision:
         """Return the fields that the album and its items get, as literal values."""
         fields: dict[str, FieldValue] = {
             "category": self.category,
-            "missing": self.plan.missing,
+            "missing": self.album.missing,
             "genres": self.genres,
         }
-        if self.plan.missing_note:
-            fields["missing_note"] = self.plan.missing_note
+        if self.album.missing_note:
+            fields["missing_note"] = self.album.missing_note
         return fields
 
 
 @dataclass(frozen=True, slots=True)
 class Skipped:
-    plan: ImportPlan
+    """An album that an answer kept out of the import, and why."""
+
+    album: AlbumImport
     reason: str
 
 
@@ -84,41 +86,42 @@ class Questions:
     # Receives the heading of each album that gets no question.
     aside: Callable[[str], None]
 
-    def decide(self, plans: Sequence[ImportPlan]) -> list[Decision | Skipped]:
+    def decide(self, albums: Sequence[AlbumImport]) -> list[Decision | Skipped]:
         skipped = {
-            plan.folder: Skipped(plan, reason)
-            for plan in plans
-            if (reason := self._screen(plan)) is not None
+            album.folder: Skipped(album, reason)
+            for album in albums
+            if (reason := self._screen(album)) is not None
         }
-        kept = [plan for plan in plans if plan.folder not in skipped]
+        kept = [album for album in albums if album.folder not in skipped]
         edited = self._edit(kept) if kept else {}
         return [
-            skipped[plan.folder]
-            if plan.folder in skipped
-            else _decision(plan, edited[plan.folder])
-            for plan in plans
+            skipped[album.folder]
+            if album.folder in skipped
+            else _decision(album, edited[album.folder])
+            for album in albums
         ]
 
-    def _screen(self, plan: ImportPlan) -> str | None:
+    def _screen(self, album: AlbumImport) -> str | None:
         """Return why the album is skipped, or None to import it."""
-        asks = bool(plan.missing) or plan.replacement is not None
-        (self.say if asks else self.aside)(f"\n{plan.folder}\n  -> {plan.destination}")
-        if plan.missing and not self._yes(
-            f"  {plan.missing_note}; import it incomplete?"
+        asks = bool(album.missing) or album.replacement is not None
+        heading = f"\n{album.folder}\n  -> {album.destination}"
+        (self.say if asks else self.aside)(heading)
+        if album.missing and not self._yes(
+            f"  {album.missing_note}; import it incomplete?"
         ):
             return "it is incomplete"
-        if plan.replacement is not None:
-            self.say(f"  WARNING: this replaces {self._replaced(plan.replacement)}")
+        if album.replacement is not None:
+            self.say(f"  WARNING: this replaces {self._replaced(album.replacement)}")
             if not self._yes("  replace it?"):
-                return f"not replacing {plan.replacement.folder}"
+                return f"not replacing {album.replacement.folder}"
         return None
 
-    def _edit(self, plans: Sequence[ImportPlan]) -> dict[Path, EditedAlbum]:
+    def _edit(self, albums: Sequence[AlbumImport]) -> dict[Path, EditedAlbum]:
         in_use = self.in_use
-        text = render_sheet(plans, in_use.categories, in_use.genres)
+        text = render_sheet(albums, in_use.categories, in_use.genres)
         while True:
             text = self.editor.edit(text)
-            edited = parse_sheet(text, plans)
+            edited = parse_sheet(text, albums)
             if isinstance(edited, SheetErrors):
                 text = with_errors(text, edited.lines)
                 continue
@@ -152,5 +155,5 @@ class Questions:
         return self.prompter.ask(f"{question} [y/N]: ").lower() in YES
 
 
-def _decision(plan: ImportPlan, album: EditedAlbum) -> Decision:
-    return Decision(plan, album.category, album.genres)
+def _decision(album: AlbumImport, edited: EditedAlbum) -> Decision:
+    return Decision(album, edited.category, edited.genres)

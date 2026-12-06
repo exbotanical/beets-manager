@@ -1,6 +1,7 @@
 import errno
 import os
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -9,7 +10,7 @@ from music_manager_runtime.errors import AbortedError, JournalError
 from music_manager_runtime.transaction import Outcome
 
 from beets_manager.errors import ImportVerificationError
-from beets_manager.importing.plan import Replacement
+from beets_manager.importing.album import Replacement
 from beets_manager.library.backend import ImportRequest
 from tests.journal.scenario import (
     FIELDS,
@@ -326,8 +327,7 @@ def test_recovery_of_a_replacement_at_each_checkpoint(
     if filesystem == "other":
         _replaced_elsewhere(monkeypatch, scenario)
     old = _old_album(scenario)
-    plan = scenario.plan().model_copy(update={"replacement": old})
-    scenario.plans.save(plan)
+    plan = replace(scenario.plan(), replacement=old)
     with pytest.raises(SimulatedCrash):
         _ = scenario.transaction([], FaultAt(checkpoint)).run(plan, FIELDS, old)
     _ = scenario.recovery([]).recover_all()
@@ -343,8 +343,7 @@ def test_a_failed_copy_keeps_the_old_folder_until_recovery_moves_it(
     scenario = Scenario.fake(tmp_path, resources)
     _replaced_elsewhere(monkeypatch, scenario)
     old = _old_album(scenario)
-    plan = scenario.plan().model_copy(update={"replacement": old})
-    scenario.plans.save(plan)
+    plan = replace(scenario.plan(), replacement=old)
     with monkeypatch.context() as full:
         _full_filesystem(full)
         with pytest.raises(FilesystemFullError):

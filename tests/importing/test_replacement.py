@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from beets_manager.cli.codes import ExitCode
-from beets_manager.cli.commands.importing import ApplyOptions
+from beets_manager.cli.commands.importing import ImportOptions
 from tests.beets_env import AlbumSpec
 from tests.cli.albums import release
 from tests.editor import sheet
@@ -17,8 +17,8 @@ if TYPE_CHECKING:
     from tests.beets_env import BeetsEnv
 
 REPLACING = release("rel-replacing", "Old Artist", "replacing", ["One", "Two"])
-APPLY = ApplyOptions(apply=True)
-DRY_RUN = ApplyOptions(apply=True, dry_run=True)
+APPLY = ImportOptions()
+DRY_RUN = ImportOptions(dry_run=True)
 # The run's folder in paths.replaced is named by the time the command started.
 RUN = re.compile(r"/\d{8}T\d{6}/")
 
@@ -71,7 +71,7 @@ REPLACED = replace(
 )
 # "y" replaces the album, then confirms the category noise that the file sets.
 CONFIRMED = ["y", "y"]
-CASES: list[tuple[ApplyOptions, list[str], Outcome]] = [
+CASES: list[tuple[ImportOptions, list[str], Outcome]] = [
     (APPLY, CONFIRMED, REPLACED),
     # An empty answer is no, as is any answer other than y or yes.
     *(
@@ -95,14 +95,13 @@ CASES: list[tuple[ApplyOptions, list[str], Outcome]] = [
 @pytest.mark.parametrize(("options", "answers", "expected"), CASES)
 def test_a_replacement_happens_only_when_confirmed(
     world: World,
-    options: ApplyOptions,
+    options: ImportOptions,
     answers: list[str],
     expected: Outcome,
 ) -> None:
     old = _old_album(world)
     folder = world.folder("replacing", REPLACING)
-    assert world.propose([folder]) == ExitCode.OK
-    code = world.apply([folder], answers, [_noise(folder)], options)
+    code = world.run([folder], answers, [_noise(folder)], options)
     replaced = world.root / "replaced"
     (row,) = world.rows()
     reason = f"  {folder}: "
@@ -147,7 +146,6 @@ def _run_named(text: str) -> str:
 def test_the_new_album_loses_the_disambiguation(world: World) -> None:
     _ = _old_album(world)
     folder = world.folder("replacing", REPLACING)
-    assert world.propose([folder]) == ExitCode.OK
-    _ = world.apply([folder], CONFIRMED, [_noise(folder)])
+    _ = world.run([folder], CONFIRMED, [_noise(folder)])
     (row,) = world.rows()
     assert row[-1] == "music/Old Artist/replacing"

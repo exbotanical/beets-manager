@@ -25,7 +25,8 @@ if TYPE_CHECKING:
     from music_manager_runtime.logs import RedactingFilter
 
     from beets_manager.adapter.beets.compatibility import BeetsGuard
-    from beets_manager.config.model import BeetsSettings, LookupSettings
+    from beets_manager.config.model import BeetsSettings
+    from beets_manager.lookup.sources import Sources
 
 log = logging.getLogger(__name__)
 
@@ -33,21 +34,6 @@ BEETS_DIR_VARIABLE = "BEETSDIR"
 SCRATCH_DATABASE = "scratch.db"
 FORK_DATABASE = "fork.db"
 NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
-# beets' MusicBrainz source gives a release its genres only with this option.
-SOURCE_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType(
-    {"musicbrainz.genres": True}
-)
-MUSICBRAINZ_PLUGIN = "musicbrainz"
-
-
-def lookup_overlay(settings: LookupSettings) -> dict[str, OverlayValue]:
-    """Return the options that set how many candidates each source fetches."""
-    overlay: dict[str, OverlayValue] = {
-        "musicbrainz.search_limit": settings.musicbrainz_search_limit
-    }
-    if settings.discogs_search_limit is not None:
-        overlay["discogs.search_limit"] = settings.discogs_search_limit
-    return overlay
 
 
 class BeetsRuntime:
@@ -74,7 +60,7 @@ class BeetsRuntime:
         config.read()
         plugins_off = [*settings.disabled_plugins, *disabled]
         config_view(("disabled_plugins",)).set(plugins_off)
-        for key, value in {**SOURCE_OVERLAY, **overlay}.items():
+        for key, value in overlay.items():
             config_view(tuple(key.split("."))).set(
                 list(value) if isinstance(value, tuple) else value
             )
@@ -102,7 +88,12 @@ class BeetsRuntime:
         library = self._open_live()
         return BeetsLibrary(library), BeetsAlbumImporter(library)
 
-    def open_scratch(self, scratch_dir: Path) -> tuple[BeetsLibrary, BeetsMatcher]:
+    def loaded_plugins(self) -> frozenset[str]:
+        return frozenset(plugin.name for plugin in plugins.find_plugins())
+
+    def open_scratch(
+        self, scratch_dir: Path, sources: Sources
+    ) -> tuple[BeetsLibrary, BeetsMatcher]:
         """Open a copy of the live library; previews change only the copy."""
         live = self.library_path
         if not live.is_file():
@@ -118,7 +109,7 @@ class BeetsRuntime:
             raise LibraryError(message) from None
         library = self._open(scratch)
         return BeetsLibrary(library), BeetsMatcher(
-            library, partial(self._fork, scratch)
+            library, partial(self._fork, scratch), sources
         )
 
     @contextmanager

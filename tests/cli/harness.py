@@ -15,6 +15,7 @@ from beets_manager.tools import Tool
 from tests.editor import EditingPrompter, Pipe, Tty
 from tests.fakes import version_recordings
 from tests.settings import isolated_settings
+from tests.sources import TEST_SOURCES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -54,6 +55,7 @@ class Harness:
         )
         self._search_path: str = fake_tools(tmp_path / "bin", tools)
         self.prompter: EditingPrompter = EditingPrompter([], [])
+        self.meanwhile: Callable[[], None] = lambda: None
 
     def run(
         self,
@@ -64,8 +66,11 @@ class Harness:
         *,
         terminal: bool = True,
     ) -> ExitCode:
-        """Run ``command``; the sheet gets ``edits`` in turn, then q."""
-        self.prompter = EditingPrompter(list(answers), list(edits))
+        """Run ``command``; the sheet gets ``edits`` in turn, then q.
+
+        ``meanwhile`` runs at each of the sheet's prompts.
+        """
+        self.prompter = EditingPrompter(list(answers), list(edits), self.meanwhile)
         notices = Console(file=self.notices, soft_wrap=True)
         context = AppContext(
             settings=self.settings,
@@ -74,6 +79,7 @@ class Harness:
             children=ChildRegistry(),
             shutdown=ShutdownController(partial(write_notice, notices, APP_NAME)),
             search_path=self._search_path,
+            sources=TEST_SOURCES,
             output=Console(file=self.output, soft_wrap=True),
             notices=notices,
             quiet=self.quiet,

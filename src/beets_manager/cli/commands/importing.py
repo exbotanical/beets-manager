@@ -1,5 +1,6 @@
 import tempfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -8,13 +9,12 @@ from music_manager_runtime.errors import UsageError
 from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
-from beets_manager.adapter.beets.runtime import MUSICBRAINZ_PLUGIN, lookup_overlay
+from beets_manager.adapter.beets.sources import BeetsCatalog
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.editor import FileEditor, ensure_terminal
-from beets_manager.cli.engines import check_scanned, scan_folders
-from beets_manager.cli.identify import UNMATCHED, identify_folders
+from beets_manager.cli.identify import identify_releases
 from beets_manager.cli.library import (
     album_services,
     beets_runtime,
@@ -23,417 +23,455 @@ from beets_manager.cli.library import (
     replaced_directory,
     scratch_library,
 )
-from beets_manager.cli.selection import remove_stale, select_folders
+from beets_manager.cli.options import Excludes, Flag, SkipCheck
+from beets_manager.cli.planning import (
+    check_components,
+    component_runner,
+    emit_release,
+    lookup_components,
+    release_scanner,
+    select_releases,
+    source_errors,
+)
+from beets_manager.importing.admission import (
+    Admission,
+    Refused,
+    album_import,
+    unchanged,
+)
 from beets_manager.importing.apply import (
     ApplyReport,
     ApplyService,
-    Verified,
-    admit_plans,
     album_changes,
     values_in_use,
-    verify_plans,
-)
-from beets_manager.importing.plan import PlanStore
-from beets_manager.importing.propose import (
-    FolderProposal,
-    MusicBrainzStopped,
-    ProposeService,
-    blocks_import,
-    resolve_folders,
 )
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
 from beets_manager.importing.transaction import AlbumTransaction
-from beets_manager.importing.unmatched import UnmatchedStore
+from beets_manager.importing.vocabulary import Vocabulary
 from beets_manager.journal.journal import album_journals
-from beets_manager.library.backend import NoMatch
+from beets_manager.lookup.sources import Sources
+from beets_manager.plan.components.lookups import MATCH, Lookup
+from beets_manager.plan.plan import Blocked, NotRun, Plan, judge
+from beets_manager.plan.plan import Skipped as Unplanned
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
-    from beets_manager.checks.checks import Finding
-    from beets_manager.importing.apply import Refused
-    from beets_manager.importing.plan import ImportPlan
-    from beets_manager.library.backend import LibraryBackend, Matcher
+    from beets_manager.importing.album import AlbumImport
+    from beets_manager.library.backend import AlbumImporter, LibraryBackend
+    from beets_manager.plan.plan import Verdict
+    from beets_manager.releases.release import Release
 
 app = App(name="import")
 
-type Flag = Annotated[bool, Parameter(negative=())]
-NO_PLANS = "no saved plans; run beets-manager import on the folders first"
+DRAIN_NOTICE = "finishing the album in progress; press Ctrl+C again to abort"
 
 
 @Parameter(name="*")
 @dataclass(frozen=True, kw_only=True)
-class ApplyOptions:
-    """How the plans are applied.
-
-    Parameters
-    ----------
-    apply
-        Import each folder as its plan says, after asking about each album and
-        waiting while the category and the genres of every album are edited in one
-        file.
-    dry_run
-        With --apply, ask the questions, wait for the edited file, and print every
-        change without making it.
-
-    """
-
-    apply: Flag = False
-    dry_run: Flag = False
-
-
-@Parameter(name="*")
-@dataclass(frozen=True, kw_only=True)
-class MatchOptions:
-    """How the folders are matched.
+class LookupOptions:
+    """How the releases are matched.
 
     Parameters
     ----------
     release_id
-        Match the one folder only against this MusicBrainz or Discogs release, at
-        any similarity: a MusicBrainz release ID, or any text that contains one,
-        such as its musicbrainz.org URL; or a Discogs release ID as 123, r123,
-        [r123], or a discogs.com release URL.
-    no_musicbrainz
-        Match without MusicBrainz, as lookup.musicbrainz = false does.
+        Match the one release only against this release, at any similarity: a
+        MusicBrainz release ID, or any text that contains one, such as its
+        musicbrainz.org URL; or a Discogs release ID as 123, r123, [r123], or a
+        discogs.com release URL.
     identify
-        Ask for the release ID of each folder that import found no fitting
-        release for, and propose the folder with each ID given, as --id does,
-        until one passes or Enter skips the folder; q stops. Takes the PATH
-        rules of --apply, and imports nothing.
+        Ask for the release ID of each release that no release fits, and match
+        it with each ID given, as --id does, until its plan is accepted or Enter
+        skips it; q stops asking. Needs a terminal.
+    no_source
+        Match without this metadata source, such as musicbrainz or discogs, as
+        lookup.disabled_sources does; repeatable.
 
     """
 
     release_id: Annotated[str | None, Parameter(name=["--id", "-i"])] = None
-    no_musicbrainz: Flag = False
     identify: Flag = False
+    no_source: Annotated[
+        tuple[str, ...], Parameter(name="--no-source", negative=())
+    ] = ()
+
+
+@Parameter(name="*")
+@dataclass(frozen=True, kw_only=True)
+class ImportOptions:
+    """Which plans are imported, and how.
+
+    Parameters
+    ----------
+    dry_run
+        Ask the questions, wait for the edited file, and print every change
+        without making it.
+    skip_check
+        Accept a plan despite the failures of every check but malware and
+        content, and of its completeness; nothing accepts a failed match.
+
+    """
+
+    dry_run: Flag = False
+    skip_check: SkipCheck = False
+
+
+DEFAULT_LOOKUP = LookupOptions()
+DEFAULT_OPTIONS = ImportOptions()
+
+
+@dataclass(slots=True)
+class _Session:
+    """The sources of one import, the live library, and the lookups."""
+
+    sources: Sources
+    # None in a dry run, which changes only a scratch copy of the library.
+    live: tuple[LibraryBackend, AlbumImporter] | None
+    lookup: Callable[[], Lookup]
+
+
+@dataclass(slots=True)
+class _Outcome:
+    """What one import did: each release skipped for a failure, and the imports."""
+
+    refused: list[Refused] = field(default_factory=list[Refused])
+    report: ApplyReport | None = None
+    declined: list[Skipped] = field(default_factory=list[Skipped])
 
 
 @dataclass(frozen=True, slots=True)
-class _Request:
-    paths: Sequence[Path]
-    skip_check: Sequence[str]
-
-
-@dataclass(frozen=True, slots=True)
-class _Decided:
-    """The answers about the verified plans, and the plans refused before them."""
-
-    decisions: Sequence[Decision | Skipped]
-    refused: Sequence[Refused]
-
-
-DEFAULT_OPTIONS = ApplyOptions()
-DEFAULT_MATCHING = MatchOptions()
+class _Planning:
+    release_id: str | None
+    skip_check: bool
 
 
 @app.default
-def import_folders(
+def import_releases(
     paths: list[Path] | None = None,
     /,
     *,
-    options: ApplyOptions = DEFAULT_OPTIONS,
-    matching: MatchOptions = DEFAULT_MATCHING,
-    skip_check: Annotated[
-        tuple[str, ...], Parameter(name=["--skip-check", "-s"], negative=())
-    ] = (),
+    exclude: Excludes = (),
+    options: ImportOptions = DEFAULT_OPTIONS,
+    lookup: LookupOptions = DEFAULT_LOOKUP,
     ctx: Annotated[AppContext, Parameter(parse=False)],
 ) -> ExitCode:
-    """Check and match each folder and save a plan; with --apply, import the plans.
+    """Plan each release, then import every release whose plan is accepted.
+
+    A plan is accepted when every component passes: each check, the match, the
+    completeness, and the library. The components without a fresh cached result
+    run first; then one edited file sets the category and the genres of every
+    album that the questions keep.
 
     Parameters
     ----------
     paths
-        Album folders; without any, each folder in paths.downloads, or with
-        --apply, each of those folders that has a saved plan. With --apply, a
-        folder without a saved plan stands for each folder directly in it that
-        has one, so --apply . applies every plan in the current directory; a
-        folder that selects no plan is skipped.
+        Releases, folders of releases, or globs of either; without any, the
+        current directory. paths.ignore leaves folders out.
+    exclude
+        Leave out the release folders that this glob matches: a glob without a /
+        matches a folder's name, any other glob its absolute path, in which *
+        also matches /; repeatable.
     options
-        How the plans are applied.
-    matching
-        How the folders are matched.
-    skip_check
-        Exclude the files whose absolute path matches this glob from every check,
-        including the malware and content checks, and import them unchecked;
-        repeatable. --apply checks the files again and skips each folder that
-        has a file that fails, so give it the same globs as the import that saved
-        the plans.
+        Which plans are imported, and how.
+    lookup
+        How the releases are matched.
     ctx
         The services of this invocation.
 
     """
-    request = _Request(paths or [], skip_check)
-    if matching.identify:
-        _reject_with_identify(options, matching)
-        return identify_folders(
-            ctx,
-            request.paths,
-            lambda folder, release_id: _propose(
-                ctx,
-                _Request([folder], skip_check),
-                replace(matching, release_id=release_id),
-            ),
-        )
-    if options.apply:
-        if matching.release_id is not None or matching.no_musicbrainz:
-            given = "--id" if matching.release_id is not None else "--no-musicbrainz"
-            message = f"{given} cannot be given with --apply"
-            raise UsageError(message)
-        return _apply(ctx, request, dry_run=options.dry_run)
-    if options.dry_run:
-        message = "--dry-run needs --apply"
+    dry_run, skip_check = options.dry_run, options.skip_check
+    _reject(lookup, dry_run=dry_run)
+    ensure_terminal(ctx.stdin)
+    disabled = {*ctx.settings.lookup.disabled_sources, *lookup.no_source}
+    sources = Sources.of(ctx.sources, disabled)
+    selection = select_releases(ctx, paths or [], exclude)
+    if lookup.release_id is not None and len(selection.releases) != 1:
+        message = "--id takes exactly one release"
         raise UsageError(message)
-    _remove_stale_records(ctx)
-    return _propose(ctx, request, matching)
+    session = _start(ctx, sources, dry_run=dry_run)
+    outcome = _Outcome([Refused(r.path, r.reason) for r in selection.rejected])
+    planning = _Planning(lookup.release_id, skip_check=skip_check)
+    verdicts = _plan(ctx, session, selection.releases, planning, outcome)
+    if lookup.identify:
+        verdicts = _identify(ctx, session, verdicts, skip_check=skip_check)
+    if not ctx.shutdown.draining:
+        _apply(ctx, session, verdicts, outcome)
+    return _summarize(ctx, outcome, dry_run=dry_run)
 
 
-def _reject_with_identify(options: ApplyOptions, matching: MatchOptions) -> None:
-    given = [
-        name
-        for name, set_ in (
-            ("--apply", options.apply),
-            ("--dry-run", options.dry_run),
-            ("--id", matching.release_id is not None),
+def _reject(lookup: LookupOptions, *, dry_run: bool) -> None:
+    if lookup.identify and (dry_run or lookup.release_id is not None):
+        given = "--dry-run" if dry_run else "--id"
+        message = f"{given} cannot be given with --identify"
+        raise UsageError(message)
+
+
+def _start(context: AppContext, sources: Sources, *, dry_run: bool) -> _Session:
+    overlay = {**IMPORT_OVERLAY, **sources.options(context.settings.lookup)}
+    runtime = beets_runtime(context, overlay, sources.disabled)
+    loaded = sources.loaded(runtime.loaded_plugins())
+    # The live library opens first: the scratch copy turns off the backup that
+    # beets makes before it migrates a library.
+    live = None if dry_run else runtime.open_importer()
+
+    @cache
+    def lookup() -> Lookup:
+        scratch = context.resources.enter_context(
+            tempfile.TemporaryDirectory(prefix="beets-manager-")
         )
-        if set_
+        library, matcher = scratch_library(context, runtime, Path(scratch), loaded)
+        return Lookup(library, matcher, BeetsCatalog())
+
+    return _Session(loaded, live, lookup)
+
+
+def _plan(
+    context: AppContext,
+    session: _Session,
+    releases: Sequence[Release],
+    planning: _Planning,
+    outcome: _Outcome,
+) -> list[Verdict]:
+    """Run the components of every release, and print each release's plan."""
+    errors = source_errors(context)
+    components = [
+        *check_components(context),
+        *lookup_components(context, session.lookup, errors, planning.release_id),
     ]
-    if given:
-        message = f"{given[0]} cannot be given with --identify"
-        raise UsageError(message)
+    runner = component_runner(context, components)
+    verdicts: list[Verdict] = []
+    rerun = (MATCH,) if planning.release_id is not None else ()
+    for planned in runner.run(releases, rerun):
+        if isinstance(planned, Unplanned):
+            context.warn(render.skipped_release(planned.path, planned.reason))
+            outcome.refused.append(Refused(planned.path, planned.reason))
+            continue
+        verdict = judge(planned, skip_check=planning.skip_check)
+        emit_release(context, verdict)
+        verdicts.append(verdict)
+    if (stopped := errors.stopped) is not None:
+        count = errors.counts[stopped]
+        _warn_stopped(context, session.sources, stopped, count, verdicts)
+    return verdicts
 
 
-def _remove_stale_records(ctx: AppContext) -> None:
-    store = UnmatchedStore(ctx.dirs.unmatched)
-    stale = [folder for folder in store.folders() if not folder.exists()]
-    remove_stale(ctx, store, stale, UNMATCHED, dry_run=False)
-
-
-def _propose(ctx: AppContext, request: _Request, matching: MatchOptions) -> ExitCode:
-    folders = resolve_folders(request.paths, ctx.settings.paths)
-    release_id = matching.release_id
-    if release_id is not None and len(folders) != 1:
-        message = "--id takes exactly one folder"
-        raise UsageError(message)
-    lookup = ctx.settings.lookup
-    musicbrainz = lookup.musicbrainz and not matching.no_musicbrainz
-    engine, files = scan_folders(ctx, folders)
-    ctx.notify(render.propose_start(folders, files))
-    proposals: list[FolderProposal] = []
-    stopped: MusicBrainzStopped | None = None
-    with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
-        disabled = () if musicbrainz else (MUSICBRAINZ_PLUGIN,)
-        library, matcher = scratch_library(
-            ctx, Path(scratch_dir), lookup_overlay(lookup), disabled
-        )
-        service = ProposeService(
-            library=library,
-            matcher=matcher,
-            plans=PlanStore(ctx.dirs.plans),
-            unmatched=UnmatchedStore(ctx.dirs.unmatched),
-            progress=ctx.progress(),
-            shutdown=ctx.shutdown,
-            audio_extensions=ctx.settings.check.audio_extensions,
-            stop_after_musicbrainz_errors=lookup.stop_after_musicbrainz_errors,
-            category_names=ctx.settings.vocabulary.category_names,
-        )
-        check = check_scanned(ctx, engine, files, request.skip_check)
-        notes = [finding for finding in check.findings if not blocks_import(finding)]
-        for outcome in service.propose(folders, files, check, release_id):
-            if isinstance(outcome, MusicBrainzStopped):
-                stopped = outcome
-                continue
-            proposals.append(outcome)
-            _emit_proposal(ctx, outcome, notes)
-    return _summarize_proposals(ctx, len(folders), proposals, stopped)
-
-
-def _emit_proposal(
-    ctx: AppContext, proposed: FolderProposal, notes: Sequence[Finding]
+def _warn_stopped(
+    context: AppContext,
+    sources: Sources,
+    label: str,
+    count: int,
+    verdicts: Sequence[Verdict],
 ) -> None:
-    folder = proposed.folder
-    own = [note for note in notes if note.path.is_relative_to(folder)]
-    ctx.emit_condensed(
-        render.proposal(proposed, own, files=False),
-        render.proposal(proposed, own, files=True),
+    source = sources.by_label(label)
+    name = label if source is None else source.name
+    remaining = [
+        verdict.plan.release.path
+        for verdict in verdicts
+        if isinstance(verdict.plan.states[MATCH], NotRun)
+    ]
+    context.warn(render.source_stopped(label, name, count, len(remaining)))
+    for path in remaining:
+        context.notify_detail(f"  {path}")
+
+
+def _identify(
+    context: AppContext,
+    session: _Session,
+    verdicts: list[Verdict],
+    *,
+    skip_check: bool,
+) -> list[Verdict]:
+    def rerun(release: Release, release_id: str) -> Plan | Unplanned:
+        components = [
+            *check_components(context),
+            *lookup_components(
+                context, session.lookup, source_errors(context), release_id
+            ),
+        ]
+        runner = component_runner(context, components)
+        return next(iter(runner.run([release], (MATCH,))))
+
+    return identify_releases(
+        context, verdicts, rerun, session.sources, skip_check=skip_check
     )
 
 
-def _summarize_proposals(
-    ctx: AppContext,
-    folders: int,
-    proposals: Sequence[FolderProposal],
-    stopped: MusicBrainzStopped | None,
-) -> ExitCode:
-    failed = [proposal for proposal in proposals if proposal.plan is None]
-    summary = render.propose_summary(
-        folders, len(proposals), failed, stopped=stopped is not None
-    )
-    (ctx.warn if failed or stopped is not None else ctx.notify)(summary)
-    for proposal in failed:
-        ctx.notify_detail(render.failed_folder(proposal))
-    if stopped is not None:
-        ctx.warn(render.musicbrainz_stopped(stopped))
-        for folder in stopped.remaining:
-            ctx.notify_detail(f"  {folder}")
-    if (signal_code := stopped_code(ctx.shutdown)) is not None:
-        return signal_code
-    return ExitCode.FAILURE if failed or stopped is not None else ExitCode.OK
-
-
-def _apply(ctx: AppContext, request: _Request, *, dry_run: bool) -> ExitCode:
-    ctx.shutdown.drain_notice = (
-        "finishing the album in progress; press Ctrl+C again to abort"
-    )
-    if dry_run:
-        with tempfile.TemporaryDirectory(prefix="beets-manager-") as scratch_dir:
-            library, matcher = scratch_library(ctx, Path(scratch_dir))
-            decided = _decisions(ctx, library, request, dry_run=True)
-            report = _preview(ctx, library, matcher, decided.decisions)
-    else:
-        runtime = beets_runtime(ctx, IMPORT_OVERLAY)
-        library, importer = runtime.open_importer()
-        # The lock comes first: recovery may settle a plan before it is read.
-        with mutating(ctx, lambda: library, dry_run=False):
-            decided = _decisions(ctx, library, request, dry_run=False)
-            transaction = AlbumTransaction(
-                services=album_services(ctx, library),
-                journals=album_journals(ctx.dirs.journals),
-                importer=importer,
-                abort_checkpoint=ctx.shutdown.checkpoint,
-                metrics=MetricsRecorder(1),
-            )
-            service = ApplyService(transaction, ctx.progress(), ctx.shutdown)
-            report = service.apply(decided.decisions)
-    _summarize(ctx, report, decided, dry_run=dry_run)
-    if (signal_code := stopped_code(ctx.shutdown)) is not None:
-        return signal_code
-    return ExitCode.FAILURE if decided.refused or report.failed else ExitCode.OK
-
-
-def _summarize(
-    ctx: AppContext, report: ApplyReport, decided: _Decided, *, dry_run: bool
+def _apply(
+    context: AppContext,
+    session: _Session,
+    verdicts: Sequence[Verdict],
+    outcome: _Outcome,
 ) -> None:
-    refused = decided.refused
-    summary = render.apply_summary(report, refused=len(refused), dry_run=dry_run)
-    (ctx.warn if refused or report.failed else ctx.notify)(summary)
-    for folder in refused:
-        ctx.notify_detail(render.skipped_folder(folder))
-    if not ctx.quiet:
-        for decision in decided.decisions:
-            if isinstance(decision, Skipped):
-                ctx.notify_detail(render.skipped_folder(decision))
-    for failed in report.failed:
-        ctx.notify_detail(render.failed_album(failed))
+    """Import every accepted plan; a dry run previews them, holding no lock."""
+    for verdict in verdicts:
+        if not verdict.accepted:
+            outcome.refused.append(Refused(verdict.plan.release.path, _why(verdict)))
+    accepted = [verdict.plan for verdict in verdicts if verdict.accepted]
+    context.shutdown.drain_notice = DRAIN_NOTICE
+    if session.live is None:
+        if accepted:
+            _preview(context, session, accepted, outcome)
+        return
+    live = session.live
+    # The lock comes first: recovery may import a release before it is admitted.
+    with mutating(context, lambda: live[0], dry_run=False):
+        if accepted:
+            _import(context, session, live, accepted, outcome)
+
+
+def _import(
+    context: AppContext,
+    session: _Session,
+    live: tuple[LibraryBackend, AlbumImporter],
+    accepted: Sequence[Plan],
+    outcome: _Outcome,
+) -> None:
+    library, importer = live
+    albums = _albums(context, session, library, accepted, outcome)
+    decisions = _ask(context, library, albums, outcome, dry_run=False)
+    transaction = AlbumTransaction(
+        services=album_services(context, library),
+        journals=album_journals(context.dirs.journals),
+        importer=importer,
+        abort_checkpoint=context.shutdown.checkpoint,
+        metrics=MetricsRecorder(1),
+    )
+    scanner = release_scanner(context)
+    releases = {plan.release.path: plan.release for plan in accepted}
+
+    def verify(album: AlbumImport) -> str | None:
+        return unchanged(scanner, releases[album.folder])
+
+    service = ApplyService(transaction, context.progress(), context.shutdown, verify)
+    outcome.report = service.apply(decisions)
+
+
+def _albums(
+    context: AppContext,
+    session: _Session,
+    library: LibraryBackend,
+    accepted: Sequence[Plan],
+    outcome: _Outcome,
+) -> list[AlbumImport]:
+    """Return the imports of the admitted plans, hashing each release's files."""
+    scanner = release_scanner(context)
+    admitted, refused = Admission(session.sources, scanner).admit(accepted)
+    outcome.refused.extend(refused)
+    for refusal in refused:
+        context.warn(render.skipped_release(refusal.folder, refusal.reason))
+    vocabulary = Vocabulary.of(
+        library.albums(), context.settings.vocabulary.category_names
+    )
+    albums: list[AlbumImport] = []
+    for plan in admitted:
+        try:
+            albums.append(album_import(plan, library, vocabulary))
+        except OSError:
+            reason = unchanged(scanner, plan.release) or "its files cannot be read"
+            context.warn(render.skipped_release(plan.release.path, reason))
+            outcome.refused.append(Refused(plan.release.path, reason))
+    return albums
+
+
+def _ask(
+    context: AppContext,
+    library: LibraryBackend,
+    albums: Sequence[AlbumImport],
+    outcome: _Outcome,
+    *,
+    dry_run: bool,
+) -> list[Decision | Skipped]:
+    if not albums:
+        return []
+    prompter = context.prompter()
+    editor = FileEditor(
+        context.dirs.sheets, prompter, context.notify_detail, keep=dry_run
+    )
+    questions = Questions(
+        prompter=prompter,
+        editor=editor,
+        say=context.notify_detail,
+        aside=context.notify_detail_verbose,
+        in_use=values_in_use(library),
+        library=library,
+    )
+    decisions = questions.decide(albums)
+    for decision in decisions:
+        if isinstance(decision, Skipped):
+            context.warn(render.skipped_release(decision.album.folder, decision.reason))
+            outcome.declined.append(decision)
+    return decisions
 
 
 def _preview(
-    ctx: AppContext,
-    library: LibraryBackend,
-    matcher: Matcher,
-    decisions: Sequence[Decision | Skipped],
-) -> ApplyReport:
-    rules = folder_rules(ctx)
+    context: AppContext,
+    session: _Session,
+    accepted: Sequence[Plan],
+    outcome: _Outcome,
+) -> None:
+    library = session.lookup().library
+    albums = _albums(context, session, library, accepted, outcome)
+    decisions = _ask(context, library, albums, outcome, dry_run=True)
+    rules = folder_rules(context)
     previewed = 0
     for decision in decisions:
         if not isinstance(decision, Decision):
             continue
-        plan = decision.plan
-        sources = [planned.source for planned in plan.files]
-        outcome = matcher.match(sources, plan.release_id)
-        if isinstance(outcome, NoMatch):
-            ctx.emit(render.album_unmatched(plan, outcome.reason))
-            continue
-        replacement = plan.replacement
-        files = matcher.preview(None if replacement is None else replacement.album_id)
+        album = decision.album
+        replacement = album.replacement
         target = (
             None
             if replacement is None
             else replaced_target(
-                replacement.folder, library.directory, replaced_directory(ctx)
+                replacement.folder, library.directory, replaced_directory(context)
             )
         )
-        for line in render.album_changes(album_changes(decision, files, target, rules)):
-            ctx.emit(line)
+        changes = album_changes(decision, album.files, target, rules)
+        for line in render.album_changes(changes):
+            context.emit(line)
         previewed += 1
-    return ApplyReport(
+    outcome.report = ApplyReport(
         imported=previewed,
-        skipped=len(decisions) - previewed,
+        declined=len(decisions) - previewed,
         duration_seconds=0,
         interrupted=False,
         failed=(),
     )
 
 
-def _decisions(
-    ctx: AppContext, library: LibraryBackend, request: _Request, *, dry_run: bool
-) -> _Decided:
-    plans = _plans(ctx, request.paths, dry_run=dry_run)
-    # The checks read every file, so a missing terminal is reported before them.
-    ensure_terminal(ctx.stdin)
-    verified = _verify(ctx, library, plans, request.skip_check)
-    if not verified.passed:
-        return _Decided([], verified.refused)
-    return _Decided(
-        _ask(ctx, library, verified.passed, dry_run=dry_run), verified.refused
+def _summarize(context: AppContext, outcome: _Outcome, *, dry_run: bool) -> ExitCode:
+    report = outcome.report or ApplyReport(
+        imported=0, declined=0, duration_seconds=0, interrupted=False, failed=()
     )
+    refused = outcome.refused
+    failed = bool(refused or report.failed or report.vanished)
+    summary = render.apply_summary(report, refused=len(refused), dry_run=dry_run)
+    (context.warn if failed else context.notify)(summary)
+    for refusal in refused:
+        context.notify_detail(render.skipped_line(refusal.folder, refusal.reason))
+    for vanished in report.vanished:
+        context.notify_detail(render.skipped_line(vanished.folder, vanished.reason))
+    if not context.quiet:
+        for declined in outcome.declined:
+            context.notify_detail(
+                render.skipped_line(declined.album.folder, declined.reason)
+            )
+    for album in report.failed:
+        context.notify_detail(render.failed_album(album))
+    if (signal_code := stopped_code(context.shutdown)) is not None:
+        return signal_code
+    return ExitCode.FAILURE if failed else ExitCode.OK
 
 
-def _verify(
-    ctx: AppContext,
-    library: LibraryBackend,
-    plans: Sequence[ImportPlan],
-    skip_check: Sequence[str],
-) -> Verified:
-    """Check the folders of ``plans`` again, and refuse each that no longer fits."""
-    admitted = admit_plans(plans, library.directory)
-    _warn_refused(ctx, admitted.refused)
-    if not admitted.passed:
-        return admitted
-    engine, files = scan_folders(ctx, [plan.folder for plan in admitted.passed])
-    ctx.notify(render.apply_start(admitted.passed, files))
-    check = check_scanned(ctx, engine, files, skip_check)
-    ctx.shutdown.stop_if_draining()
-    verified = verify_plans(admitted.passed, files, check)
-    _warn_refused(ctx, verified.refused)
-    return Verified(verified.passed, admitted.refused + verified.refused)
-
-
-def _ask(
-    ctx: AppContext,
-    library: LibraryBackend,
-    plans: Sequence[ImportPlan],
-    *,
-    dry_run: bool,
-) -> list[Decision | Skipped]:
-    prompter = ctx.prompter()
-    editor = FileEditor(ctx.dirs.sheets, prompter, ctx.notify_detail, keep=dry_run)
-    questions = Questions(
-        prompter=prompter,
-        editor=editor,
-        say=ctx.notify_detail,
-        aside=ctx.notify_detail_verbose,
-        in_use=values_in_use(library),
-        library=library,
-    )
-    decisions = questions.decide(plans)
-    for decision in decisions:
-        if isinstance(decision, Skipped):
-            ctx.warn(render.skipped(decision))
-    return decisions
-
-
-def _warn_refused(ctx: AppContext, refused: Sequence[Refused]) -> None:
-    for folder in refused:
-        ctx.warn(render.skipped(folder))
-
-
-def _plans(
-    ctx: AppContext, paths: Sequence[Path], *, dry_run: bool
-) -> list[ImportPlan]:
-    store = PlanStore(ctx.dirs.plans)
-    folders = select_folders(ctx, paths, store, "plan", dry_run=dry_run)
-    if not folders:
-        raise UsageError(NO_PLANS)
-    return [store.load(folder) for folder in folders]
+def _why(verdict: Verdict) -> str:
+    """Name each component that stops the import, except those that it blocks."""
+    plan = verdict.plan
+    reasons: list[str] = []
+    for name in verdict.blocking:
+        state = plan.states[name]
+        if isinstance(state, NotRun):
+            reasons.append(f"{name} did not run")
+        elif not isinstance(state, Blocked):
+            reasons.append(f"{name} failed")
+    return "; ".join(reasons)

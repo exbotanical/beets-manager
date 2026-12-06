@@ -5,15 +5,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 from beets import config
+from music_manager_runtime.errors import UsageError
 from music_manager_runtime.testing import Recording
 
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.importing import (
-    ApplyOptions,
-    MatchOptions,
-    import_folders,
+    DEFAULT_LOOKUP,
+    ImportOptions,
+    LookupOptions,
+    import_releases,
 )
-from beets_manager.importing.plan import PlanStore
 from tests.audio import write_flac
 from tests.cli.harness import Harness
 from tests.editor import sheet
@@ -39,6 +40,9 @@ RELEASE = FakeRelease(
 )
 
 # The files of no media that Soulseek downloads carry.
+IMPORT = ImportOptions()
+DRY_RUN = ImportOptions(dry_run=True)
+
 EXTRAS = (
     ".DS_Store",
     "Thumbs.db",
@@ -77,46 +81,54 @@ def _album(folder: Path) -> list[tuple[tuple[str, ...], Recording]]:
     return recordings
 
 
-def test_propose_prints_the_plan_and_saves_it(
-    beets_env: BeetsEnv, tmp_path: Path
-) -> None:
+def _run(
+    harness: Harness,
+    paths: list[Path],
+    recordings: list[tuple[tuple[str, ...], Recording]],
+    lookup: LookupOptions = DEFAULT_LOOKUP,
+    options: ImportOptions = DRY_RUN,
+) -> ExitCode:
+    """Import ``paths``, each a release of the category noise; a dry run by default."""
+    return harness.run(
+        lambda ctx: import_releases(paths, options=options, lookup=lookup, ctx=ctx),
+        recordings,
+        ["y"],
+        [sheet(*((path, "noise", "-") for path in paths))],
+    )
+
+
+def _notices(harness: Harness) -> list[str]:
+    return [
+        re.sub(r"\d+ bytes", "B bytes", line)
+        for line in harness.notice_lines()
+        if not line.startswith(("the sheet stays at", "no library album has"))
+    ]
+
+
+def test_import_prints_each_release_s_plan(beets_env: BeetsEnv, tmp_path: Path) -> None:
     beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
     folder = tmp_path / "downloads/drumming"
     recordings = _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
-    notices = [re.sub(r"\d+ bytes", "B bytes", line) for line in harness.notice_lines()]
-    assert (
-        code,
-        harness.output_lines(),
-        notices,
-        PlanStore(harness.dirs.plans).load(folder).release_id,
-    ) == (
+    code = _run(harness, [folder], recordings)
+    assert (code, harness.output_lines()[:3], _notices(harness)) == (
         ExitCode.OK,
         [
             f"PASS {folder}",
             (
-                "  match     100.0%  Steve Reich - Drumming (1974), 2 tracks,"
+                "  release       100.0%  Steve Reich - Drumming (1974), 2 tracks,"
                 " FakeSource rel-drumming"
             ),
-            "  folder    Steve Reich/Drumming",
-            "  missing   none",
-            "  category  ? (from 0 albums by Steve Reich)",
-            "  genres    Minimalism, Percussion (from FakeSource release)",
+            "  folder        Steve Reich/Drumming",
         ],
         [
-            "beets-manager: proposing 1 folder (3 files, B bytes)",
             "beets-manager: checking 3 files (B bytes) with 2 workers",
             (
                 "beets-manager: checked 3 files in T s; 0 failures, 0 warnings;"
                 " cache 0 hits, 12 misses"
             ),
-            (
-                "beets-manager: every folder of 1 passed;"
-                " import them with beets-manager import --apply"
-            ),
+            "beets-manager: would import 1 album; skipped 0 in 0.0 s",
         ],
-        "rel-drumming",
     )
 
 
@@ -125,14 +137,15 @@ def _extras(folder: Path) -> list[str]:
     for name in EXTRAS:
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         _ = (folder / name).write_text("extra\n")
+    # The engine sorts its findings by their whole line, path first.
     return sorted(
-        (f"{folder}/{name}: type: neither audio nor artwork" for name in EXTRAS),
+        (f"                 {name}: neither audio nor artwork" for name in EXTRAS),
         key=os.fsencode,
     )
 
 
 @pytest.mark.parametrize("verbose", [False, True], ids=["default", "verbose"])
-def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
+def test_the_files_of_no_media_are_one_line_of_a_release(
     beets_env: BeetsEnv,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
@@ -140,77 +153,44 @@ def test_propose_condenses_the_files_of_no_media_to_one_line_per_folder(
     verbose: bool,
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
-    damaged = tmp_path / "downloads/damaged"
-    damaged.mkdir(parents=True)
-    _ = (damaged / "01.flac").write_bytes(b"\x00" * 64)
     folder = tmp_path / "downloads/drumming"
     recordings = [
-        (("*/file", str(damaged / "01.flac")), Recording(stdout=b"data\n")),
         *_album(folder),
+        (("*/file", "--mime-type"), Recording(stdout=b"text/plain\n")),
     ]
-    not_media = sorted([*_extras(damaged), *_extras(folder)], key=os.fsencode)
+    not_media = _extras(folder)
     harness = Harness(
         tmp_path, f'beets.config_dir = "{beets_env.root}"', verbose=verbose
     )
     with caplog.at_level(logging.INFO):
-        code = harness.run(
-            lambda ctx: import_folders([damaged, folder], ctx=ctx), recordings
-        )
-    failure = f"{damaged}/01.flac: content: data"
-    files = [
-        "  file      01.flac -> 01 Part I.flac",
-        "  file      02.flac -> 02 Part II.flac",
-    ]
+        code = _run(harness, [folder], recordings)
+    lines = harness.output_lines()
+    extras = (
+        "  extras        7 files neither audio nor artwork"
+        " (.db, .ds_store, .m3u, .m3u8, .sfv, .url), deleted after import"
+        " unless import.image_types keeps them"
+    )
+    type_line = lines.index("  type          pass") if verbose else None
     assert (
         code,
-        harness.output_lines(),
-        [message for message in caplog.messages if ": type: " in message],
-        [line for line in harness.notice_lines() if " checked " in line],
-    ) == (
-        ExitCode.FAILURE,
-        [
-            *(sorted([failure, *not_media], key=os.fsencode) if verbose else [failure]),
-            f"FAIL {damaged}",
-            "  reason    1 of its files failed the checks",
-            f"PASS {folder}",
-            (
-                "  match     100.0%  Steve Reich - Drumming (1974), 2 tracks,"
-                " FakeSource rel-drumming"
-            ),
-            "  folder    Steve Reich/Drumming",
-            *(files if verbose else []),
-            "  missing   none",
-            "  category  ? (from 0 albums by Steve Reich)",
-            "  genres    Minimalism, Percussion (from FakeSource release)",
-            (
-                "  extras    7 files neither audio nor artwork"
-                " (.db, .ds_store, .m3u, .m3u8, .sfv, .url), deleted after import"
-                " unless import.image_types keeps them"
-            ),
-        ],
-        not_media,
-        [
-            (
-                "beets-manager: checked 18 files in T s; 1 failure, 0 warnings,"
-                " 14 files neither audio nor artwork, deleted on import unless"
-                " import.image_types keeps them; cache 0 hits, 15 misses"
-            )
-        ],
-    )
+        extras in lines,
+        lines[type_line + 1 : type_line + 8] if type_line is not None else [],
+        all(line in caplog.messages for line in not_media),
+    ) == (ExitCode.OK, True, not_media if verbose else [], True)
 
 
 @pytest.mark.parametrize(
     ("damaged_frames", "warnings"),
     [
-        ({"01.flac": 1}, "  warnings  1 file (decode: 1 damaged frame)"),
+        ({"01.flac": 1}, "  warnings      1 file (decode: 1 damaged frame)"),
         (
             {"01.flac": 1, "02.flac": 3},
-            "  warnings  2 files (decode: 1 damaged frame, 3 damaged frames)",
+            "  warnings      2 files (decode: 1 damaged frame, 3 damaged frames)",
         ),
     ],
     ids=["one-file", "two-files"],
 )
-def test_a_warning_shows_as_a_count_in_its_passing_folder(
+def test_a_warning_shows_as_a_count_in_its_release(
     beets_env: BeetsEnv,
     tmp_path: Path,
     damaged_frames: dict[str, int],
@@ -224,15 +204,12 @@ def test_a_warning_shows_as_a_count_in_its_passing_folder(
     ]
     recordings += _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
-    assert (code, harness.output_lines()[0], harness.output_lines()[-1]) == (
-        ExitCode.OK,
-        f"PASS {folder}",
-        warnings,
-    )
+    code = _run(harness, [folder], recordings)
+    lines = harness.output_lines()
+    assert (code, lines[0], warnings in lines) == (ExitCode.OK, f"PASS {folder}", True)
 
 
-def test_propose_sets_the_search_limit_of_each_source(
+def test_import_sets_the_options_of_each_source(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
@@ -244,25 +221,30 @@ def test_propose_sets_the_search_limit_of_each_source(
         "lookup.musicbrainz_search_limit = 4",
         "lookup.discogs_search_limit = 6",
     )
-    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    code = _run(harness, [folder], recordings)
     assert (
         code,
         config["musicbrainz"]["search_limit"].get(int),
         config["discogs"]["search_limit"].get(int),
-    ) == (ExitCode.OK, 4, 6)
+        config["musicbrainz"]["genres"].get(bool),
+    ) == (ExitCode.OK, 4, 6, True)
 
 
 @pytest.mark.parametrize(
-    ("setting", "flag", "loaded"),
+    ("setting", "flag", "disabled"),
     [
-        ("true", False, True),
-        ("true", True, False),
-        ("false", False, False),
+        ("[]", (), ["chroma"]),
+        ("[]", ("musicbrainz", "discogs"), ["chroma", "musicbrainz", "discogs"]),
+        ('["discogs"]', (), ["chroma", "discogs"]),
     ],
     ids=["default", "flag", "setting"],
 )
-def test_propose_without_musicbrainz_disables_its_plugin(
-    beets_env: BeetsEnv, tmp_path: Path, setting: str, *, flag: bool, loaded: bool
+def test_a_disabled_source_disables_its_plugin(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    setting: str,
+    flag: tuple[str, ...],
+    disabled: list[str],
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
     folder = tmp_path / "downloads/drumming"
@@ -271,43 +253,55 @@ def test_propose_without_musicbrainz_disables_its_plugin(
         tmp_path,
         f'beets.config_dir = "{beets_env.root}"',
         'beets.disabled_plugins = ["chroma"]',
-        f"lookup.musicbrainz = {setting}",
+        f"lookup.disabled_sources = {setting}",
     )
-    code = harness.run(
-        lambda ctx: import_folders(
-            [folder], matching=MatchOptions(no_musicbrainz=flag), ctx=ctx
-        ),
-        recordings,
-    )
-    disabled = config["disabled_plugins"].as_str_seq()
-    assert (code, disabled) == (
-        ExitCode.OK,
-        ["chroma"] if loaded else ["chroma", "musicbrainz"],
-    )
+    code = _run(harness, [folder], recordings, LookupOptions(no_source=flag))
+    assert (code, config["disabled_plugins"].as_str_seq()) == (ExitCode.OK, disabled)
 
 
-def test_failed_folders_are_listed_with_their_reasons_and_exit_1(
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        LookupOptions(no_source=("spotify",)),
+        LookupOptions(release_id="rel-drumming"),
+        LookupOptions(identify=True, release_id="rel-drumming"),
+    ],
+    ids=["unknown-source", "id-of-two-releases", "identify-with-id"],
+)
+def test_import_usage_errors(
+    beets_env: BeetsEnv, tmp_path: Path, lookup: LookupOptions
+) -> None:
+    downloads = tmp_path / "downloads"
+    recordings = [*_album(downloads / "one"), *_album(downloads / "two")]
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    with pytest.raises(UsageError):
+        _ = _run(harness, [downloads], recordings, lookup, IMPORT)
+
+
+def test_a_release_that_no_release_fits_is_listed_with_its_reason_and_exits_1(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     beets_env.write_releases(FakeCatalog())
     folder = tmp_path / "downloads/drumming"
     recordings = _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    code = _run(harness, [folder], recordings, options=IMPORT)
     assert (code, harness.output_lines(), harness.notice_lines()[-2:]) == (
         ExitCode.FAILURE,
-        [f"FAIL {folder}", "  reason    no candidates"],
         [
-            (
-                "beets-manager: 1 of 1 folder failed; fix or remove them,"
-                " then run beets-manager import again:"
-            ),
-            f"  {folder}: no candidates",
+            f"FAIL {folder}",
+            "  match         fail: no candidates",
+            "  completeness  blocked by match",
+            "  library       blocked by match",
+        ],
+        [
+            "beets-manager: imported 0 albums; skipped 1 in 0.0 s",
+            f"  {folder}: match failed",
         ],
     )
 
 
-def test_a_folder_with_a_match_prints_its_reason_beneath_the_folder(
+def test_a_match_below_the_threshold_shows_its_best_candidate(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     other = FakeRelease(
@@ -324,192 +318,72 @@ def test_a_folder_with_a_match_prints_its_reason_beneath_the_folder(
     folder = tmp_path / "downloads/drumming"
     recordings = _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    code = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
+    code = _run(harness, [folder], recordings, options=IMPORT)
     lines = harness.output_lines()
-    reason = lines[1].removeprefix("  reason    ")
     assert (
         code,
         lines[0],
-        reason.startswith("best match "),
-        lines[2].startswith("  match "),
-        harness.notice_lines()[-1],
-    ) == (ExitCode.FAILURE, f"FAIL {folder}", True, True, f"  {folder}: {reason}")
+        lines[1].startswith("  match         fail: best match "),
+        lines[-1].startswith("  best          "),
+    ) == (ExitCode.FAILURE, f"FAIL {folder}", True, True)
 
 
-def test_apply_lists_each_skipped_folder_with_its_reason(
-    beets_env: BeetsEnv, tmp_path: Path
-) -> None:
-    longer = [*RELEASE.tracks, FakeTrack(title="Part III", medium_index=3)]
-    release = RELEASE.model_copy(update={"tracks": longer})
-    beets_env.write_releases(FakeCatalog(releases=[release]))
-    folder = tmp_path / "downloads/drumming"
-    recordings = _album(folder)
-    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    proposed = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
-    options = ApplyOptions(apply=True, dry_run=True)
-    code = harness.run(
-        lambda ctx: import_folders([folder], options=options, ctx=ctx),
-        recordings,
-        answers=["n"],
-    )
-    assert (proposed, code, harness.notice_lines()[-2:]) == (
-        ExitCode.OK,
-        ExitCode.OK,
-        [
-            "beets-manager: would import 0 albums; skipped 1 in 0.0 s",
-            f"  {folder}: it is incomplete",
-        ],
-    )
-
-
-@pytest.mark.parametrize("dry_run", [False, True], ids=["apply", "dry-run"])
-def test_apply_without_paths_takes_the_planned_folders_of_the_downloads(
-    beets_env: BeetsEnv, tmp_path: Path, *, dry_run: bool
-) -> None:
-    longer = [*RELEASE.tracks, FakeTrack(title="Part III", medium_index=3)]
-    release = RELEASE.model_copy(update={"tracks": longer})
-    beets_env.write_releases(FakeCatalog(releases=[release]))
-    downloads = tmp_path / "downloads"
-    folder = downloads / "drumming"
-    ignored = downloads / "incomplete"
-    elsewhere = tmp_path / "elsewhere"
-    gone = downloads / "gone"
-    recordings = _album(folder)
-    harness = Harness(
-        tmp_path,
-        f'beets.config_dir = "{beets_env.root}"',
-        f'paths.downloads = "{downloads}"',
-        f'paths.ignore = ["{ignored}"]',
-    )
-    proposed = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
-    store = PlanStore(harness.dirs.plans)
-    plan = store.load(folder)
-    for other in (ignored, elsewhere, gone):
-        store.save(plan.model_copy(update={"folder": other}))
-    ignored.mkdir()
-    elsewhere.mkdir()
-    proposing = len(harness.notice_lines())
-    options = ApplyOptions(apply=True, dry_run=dry_run)
-    code = harness.run(
-        lambda ctx: import_folders(options=options, ctx=ctx),
-        recordings,
-        answers=["n"],
-    )
-    notices = [
-        re.sub(r"\d+ bytes", "B bytes", line)
-        for line in harness.notice_lines()[proposing:]
-    ]
-    removed = "would remove" if dry_run else "removed"
-    imported = "would import" if dry_run else "imported"
-    assert (proposed, code, notices[:3], notices[-2:], store.folders()) == (
-        ExitCode.OK,
-        ExitCode.OK,
-        [
-            (
-                f"beets-manager: {removed} the saved plan of each folder"
-                " that no longer exists:"
-            ),
-            f"  {gone}",
-            "beets-manager: applying 1 plan (3 files, B bytes)",
-        ],
-        [
-            f"beets-manager: {imported} 0 albums; skipped 1 in 0.0 s",
-            f"  {folder}: it is incomplete",
-        ],
-        sorted([folder, ignored, elsewhere, *([gone] if dry_run else [])]),
-    )
-
-
-@pytest.mark.parametrize("dry_run", [False, True], ids=["apply", "dry-run"])
-def test_apply_takes_the_planned_folders_directly_in_a_path_without_a_plan(
-    beets_env: BeetsEnv, tmp_path: Path, *, dry_run: bool
-) -> None:
-    longer = [*RELEASE.tracks, FakeTrack(title="Part III", medium_index=3)]
-    release = RELEASE.model_copy(update={"tracks": longer})
-    beets_env.write_releases(FakeCatalog(releases=[release]))
-    folder = tmp_path / "downloads/drumming"
-    parent = tmp_path / "elsewhere"
-    copy = parent / "copy"
-    ignored = parent / "ignored"
-    gone = parent / "gone"
-    empty = tmp_path / "empty"
-    # The copy has the same files as the folder, so the folder's plan fits it.
-    recordings = [*_album(folder), *_album(copy)]
-    harness = Harness(
-        tmp_path,
-        f'beets.config_dir = "{beets_env.root}"',
-        f'paths.ignore = ["{ignored}"]',
-    )
-    proposed = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
-    store = PlanStore(harness.dirs.plans)
-    plan = store.load(folder)
-    for other in (copy, ignored, gone):
-        store.save(plan.model_copy(update={"folder": other}))
-    ignored.mkdir()
-    empty.mkdir()
-    proposing = len(harness.notice_lines())
-    options = ApplyOptions(apply=True, dry_run=dry_run)
-    code = harness.run(
-        lambda ctx: import_folders([parent, folder, empty], options=options, ctx=ctx),
-        recordings,
-        answers=["n", "n"],
-    )
-    notices = [
-        re.sub(r"\d+ bytes", "B bytes", line)
-        for line in harness.notice_lines()[proposing:]
-    ]
-    removed = "would remove" if dry_run else "removed"
-    imported = "would import" if dry_run else "imported"
-    assert (proposed, code, notices[:4], notices[-3:], store.folders()) == (
-        ExitCode.OK,
-        ExitCode.OK,
-        [
-            (
-                f"beets-manager: {removed} the saved plan of each folder"
-                " that no longer exists:"
-            ),
-            f"  {gone}",
-            (
-                f"beets-manager: skipped {empty}: neither it nor a folder directly"
-                " in it has a saved plan"
-            ),
-            "beets-manager: applying 2 plans (6 files, B bytes)",
-        ],
-        [
-            f"beets-manager: {imported} 0 albums; skipped 2 in 0.0 s",
-            f"  {copy}: it is incomplete",
-            f"  {folder}: it is incomplete",
-        ],
-        sorted([folder, copy, ignored, *([gone] if dry_run else [])]),
-    )
-
-
-def test_a_dry_run_skips_a_folder_inside_another_selected_folder(
+def test_a_second_import_runs_no_component_that_has_a_fresh_result(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
     folder = tmp_path / "downloads/drumming"
-    inner = folder / "Scans"
     recordings = _album(folder)
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
-    proposed = harness.run(lambda ctx: import_folders([folder], ctx=ctx), recordings)
-    store = PlanStore(harness.dirs.plans)
-    inner.mkdir()
-    store.save(store.load(folder).model_copy(update={"folder": inner}))
-    options = ApplyOptions(apply=True, dry_run=True)
-    code = harness.run(
-        lambda ctx: import_folders([inner, folder], options=options, ctx=ctx),
-        recordings,
-        answers=["y"],
-        edits=[sheet((folder, "noise", "-"))],
-    )
-    reason = f"it is inside {folder}, another selected folder"
-    assert (proposed, code, harness.notice_lines()[-2:], store.folders()) == (
+    first = _run(harness, [folder], recordings)
+    # No lookup could find the release now, so a passing plan comes from the cache.
+    beets_env.write_releases(FakeCatalog())
+    seen = len(_notices(harness))
+    second = _run(harness, [folder], recordings)
+    assert (first, second, _notices(harness)[seen:]) == (
         ExitCode.OK,
+        ExitCode.OK,
+        ["beets-manager: would import 1 album; skipped 0 in 0.0 s"],
+    )
+
+
+def _unreachable(tmp_path: Path, names: list[str]) -> list[Path]:
+    return [tmp_path / "downloads" / name for name in names]
+
+
+STOPPED = (
+    "beets-manager: FakeSource failed on 2 releases in a row, so the lookups"
+    " stopped before 1 release; look each release below up with"
+    " beets-manager import --no-source fakesource:"
+)
+
+
+def test_lookups_stop_after_a_source_fails_on_releases_in_a_row(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE], unreachable=True))
+    folders = _unreachable(tmp_path, ["a", "b", "c"])
+    recordings = [entry for folder in folders for entry in _album(folder)]
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    code = _run(harness, [tmp_path / "downloads"], recordings, options=IMPORT)
+    notices = harness.notice_lines()
+    stopped = notices.index(STOPPED)
+    assert (code, notices[stopped + 1]) == (ExitCode.FAILURE, f"  {folders[2]}")
+
+
+def test_a_match_that_a_source_error_failed_is_looked_up_again(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE], unreachable=True))
+    folder = tmp_path / "downloads/drumming"
+    recordings = _album(folder)
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
+    failed = _run(harness, [folder], recordings, options=IMPORT)
+    beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
+    harness.clear_output()
+    passed = _run(harness, [folder], recordings)
+    assert (failed, passed, harness.output_lines()[0]) == (
         ExitCode.FAILURE,
-        [
-            "beets-manager: would import 1 album; skipped 1 in 0.0 s",
-            f"  {inner}: {reason}",
-        ],
-        [folder, inner],
+        ExitCode.OK,
+        f"PASS {folder}",
     )

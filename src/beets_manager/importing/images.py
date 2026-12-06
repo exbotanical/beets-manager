@@ -79,7 +79,7 @@ class ImagesPhase(Phase[AlbumRun, AlbumState]):
     @override
     def run(self, unit: AlbumRun) -> None:
         rules = unit.state.services.folders
-        for rename in image_renames(walk_files(unit.plan.folder), rules):
+        for rename in image_renames(walk_files(unit.planned.folder), rules):
             unit.state.journal.append(rename)
             _ = rename.source.rename(rename.destination)
 

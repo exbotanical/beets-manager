@@ -10,9 +10,9 @@ legacy_check_cache = "~/.cache/soulseek/check.tsv"
 disabled_plugins = ["chroma", "proposal", "candidates"]
 
 [lookup]
-musicbrainz = true
+disabled_sources = []
 musicbrainz_search_limit = 3
-stop_after_musicbrainz_errors = 2
+stop_after_source_errors = 2
 
 [check]
 audio_extensions = [

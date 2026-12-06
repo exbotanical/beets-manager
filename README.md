@@ -56,9 +56,9 @@ them. An invalid file stops every command with exit code 2.
 
 | Table          | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`      | `downloads` (folders that `import` proposes without a PATH), `ignore` (paths or globs never scanned, such as the Soulseek incomplete folder), `share`, `replaced` (where `import --apply` moves the folder of each album that it replaces), `legacy_check_cache`                                                                                                                          |
+| `[paths]`      | `ignore` (paths or globs that no command scans or selects, such as the Soulseek incomplete folder), `share`, `replaced` (where `import` moves the folder of each album that it replaces), `legacy_check_cache`                                                                                                                                                                            |
 | `[beets]`      | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
-| `[lookup]`     | `musicbrainz` (`false` matches without MusicBrainz, as `import --no-musicbrainz` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_musicbrainz_errors`                                                                                                                                                                   |
+| `[lookup]`     | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                   |
 | `[check]`      | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
 | `[import]`     | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                                                                                                                                                   |
 | `[vocabulary]` | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals)                                                                                                                                                                                                                                                                    |
@@ -68,65 +68,172 @@ them. An invalid file stops every command with exit code 2.
 
 Paths may start with `~`; every other path must be absolute.
 
+## Releases
+
+A release is one folder: its files are directly in it, or in folders directly in
+it, one per disc or side. A folder is a release when it has an audio file directly
+in it, or when every folder in it that contains audio files is named as a disc or
+a side: the name contains `disc`, `disk`, `cd`, `cassette`, `digital media`, `vinyl`,
+or `lp` followed by a number, or `side` followed by a number or a letter, as in
+`CD1`, `Disc 2`, or `Side A`. Audio is a file whose extension is in
+`check.audio_extensions`. A release with an audio file more than one folder below
+it is not valid, and is skipped with a warning.
+
+`check`, `import`, and `status` take zero or more PATHs. A PATH that is a release
+selects that release; any other PATH selects each folder directly in it, so that
+`import ~/Downloads/soulseek/complete` selects each release in that folder. Without
+a PATH, the current directory is the PATH. A PATH that does not exist is read as a
+glob, such as `'Steve Reich*'`; a PATH or a glob that names no folder stops the
+command with exit code 2. A folder directly in a PATH that is not a valid release,
+such as one without audio files or one whose audio files are in folders not named
+as discs, is skipped with a warning that states the reason. A release inside
+another selected release is skipped in the same way.
+
+`--exclude GLOB` leaves out each candidate folder that the glob matches, whether
+the PATH named it or a PATH stands for it; it is repeatable. A glob without a `/`
+matches the folder's name, and any other glob its absolute path, in which `*` also
+matches `/`. `paths.ignore` always leaves out what it matches, folders and files
+alike, such as the Soulseek `incomplete` and `received` folders.
+
+## Plans
+
+Each release has a plan: the state of each of its components. A component judges
+one property of the release and passes or fails it; one whose dependency did not
+pass is blocked by that dependency. The components, in the order they run:
+
+| Component      | Passes when                                                                                                                             | `--skip-check` skips it |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `malware`      | ClamAV finds no signature in any file                                                                                                   | no                      |
+| `content`      | `file` describes each audio file as audio and each image as an image                                                                    | no                      |
+| `decode`       | ffmpeg decodes each audio file with at most `check.max_damaged_frames` damaged frames                                                   | yes                     |
+| `flac`         | `flac -t` passes each FLAC file                                                                                                         | yes                     |
+| `transcode`    | no lossless file has the spectral cutoff of a lossy source                                                                              | yes                     |
+| `type`         | always; it counts the files that are neither audio nor artwork                                                                          | yes                     |
+| `match`        | a release of an enabled metadata source fits the files at the similarity threshold of beets; it runs after `malware` and `content` pass | no                      |
+| `completeness` | each track of the matched release, as its source lists them, has a file, and each audio file has a track; it runs after `match` passes  | yes                     |
+| `library`      | the release is outside the library folder, and no library album blocks it that the import cannot replace; it runs after `match` passes  | no                      |
+
+A plan is accepted when every component passes. `--skip-check` also accepts a plan
+whose only failures are of components that it skips; it never accepts a component
+that failed `malware`, `content`, `match`, or `library`, one that did not run, or
+one that a dependency blocked.
+
+Each component's result is cached per release, under a key of the component's
+version, the release's fingerprint, and the results of the components that it
+depends on. The fingerprint covers the path, size, and modification time of each
+file under the release. A result is fresh while its key is unchanged; a command
+runs only the components without a fresh result. Any change to a release's files makes
+its plan stale, and every component runs again; a change of a match runs
+`completeness` and `library` again. A check component's version includes the
+`[check]` settings, and its verdict comes from the measurements that the
+measurement cache keeps per file content, so a change of a setting judges each
+file again without measuring it again. A failure that a metadata source error
+caused is not cached, so the next command looks the release up again.
+
+The results of the checks and of the lookups are kept apart, in one JSON file per
+release each, named by the SHA-256 of the release's path. A file that cannot be
+read skips only its release, with a warning that names the file; deleting the file
+plans the release again.
+
+## Metadata sources
+
+beets searches the metadata sources, scores the candidates, and tags the files.
+beets-manager matches with each registered source whose beets plugin the beets
+configuration loads: MusicBrainz and Discogs. `import --no-source NAME`, which is
+repeatable, and `lookup.disabled_sources` add the plugin `NAME` to the beets
+option `disabled_plugins`, so that the run matches without it. A candidate of a
+loaded source that is not registered does not count.
+
+Each source declares what beets does not unify across sources: its plugin's name, the
+data source name of its candidates, the library field that stores its release
+IDs, and the beets options that its settings set. When MusicBrainz is
+enabled, `import` sets `musicbrainz.search_limit` to
+`lookup.musicbrainz_search_limit` and `musicbrainz.genres` to `yes`, because beets
+reads no MusicBrainz genres without it; when Discogs is enabled and
+`lookup.discogs_search_limit` is set, it sets `discogs.search_limit` to that value. Each limit
+sets how many candidates beets fetches from its source for a release: one search,
+then one lookup per candidate. beets sends at most one MusicBrainz request per
+second and retries a failed request up to 6 times.
+
+To add a source, enable its beets plugin, add a subclass of `MetadataSource` to
+`src/beets_manager/lookup/sources.py`, and add an instance of it to `SOURCES`:
+
+```python
+class FakeSource(MetadataSource):
+    name: ClassVar[str] = "fakesource"  # the beets plugin, and --no-source NAME
+    label: ClassVar[str] = "FakeSource"  # the data source of its candidates
+    id_field: ClassVar[str] = "mb_albumid"  # the album field of its release IDs
+
+
+SOURCES: tuple[MetadataSource, ...] = (MusicBrainz(), Discogs(), FakeSource())
+```
+
+`tests/sources.py` registers the test suite's source in this way. A source whose
+settings set beets options overrides `options`, as `MusicBrainz` and `Discogs` do.
+
+beets matches a release whose search or lookup fails at one source against the
+other sources. When one source fails on `lookup.stop_after_source_errors` releases
+in a row, `import` looks up no further release, prints one notice that names the
+source and `import --no-source`, and lists the releases not looked up; it imports
+the accepted plans of the other releases. A release that the source answers resets
+its count.
+
+beets passes an ID to every enabled metadata source. MusicBrainz takes any text
+that contains a release ID, such as `https://musicbrainz.org/release/ID`; Discogs
+takes the release number as `123`, `r123`, or `[r123]`, or a `discogs.com` release
+URL.
+
 ## Commands
 
 Results go to stdout; progress and notices go to stderr. On a terminal, each phase
 of a command has one progress display, redrawn in place until the phase ends: the
-files or folders done, the bytes done, the rate, the elapsed time, and the ETA,
+files or releases done, the bytes done, the rate, the elapsed time, and the ETA,
 then one row per item in progress with a spinner and that item's elapsed time.
 When stderr is not a terminal or `TERM` is `dumb`, a progress line is printed
 every `heartbeat_seconds` instead. When stdout is a terminal as well, results are
 written through the progress display's console on stderr, which prints them above
 the display.
 
-`check` prints one line per failure or warning. A file that is neither audio nor
-artwork, such as an `.m3u`, `.sfv`, or `Thumbs.db` file, fails no command: `check`
-and `share` count such files in their summary, and `check` and `import` add that
-the import deletes them unless `import.image_types` keeps them by their content.
-
-`import` prints each finding that fails a folder, then starts the result of each
-folder with `PASS` or `FAIL` and prints the reason for a failure on the next line;
-its last notice lists each failed folder with its reason. The result of a passing
-folder with files that are neither audio nor artwork ends with an `extras` line,
-which counts them, lists their extensions, and states that the import deletes
-them unless `import.image_types` keeps them; the result of a passing folder with files that have a warning ends with a
-`warnings` line, which counts them and names each check with the detail of each
-of its warnings, such as a file's damaged-frame count. After an album is
-imported, `import --apply` moves the other images of its folder, by the MIME types
-of `import.image_types`, into the album, deletes the folder with its other files,
-and prints one line that counts the images moved and the files deleted.
-`import --apply` lists each skipped folder with its reason after its summary. When
-an album fails to import, beets-manager rolls it back and imports the next album;
-the summary counts each such album as failed, and the list ends with its folder and
-the reason. Colour is used on a terminal only, and `NO_COLOR` turns it off.
+`check` and `import` print the plan of each release: `PASS` or `FAIL` and the
+release's folder, then one line per component that did not pass, with its reason;
+a check names its first failing file and counts the other files that fail it. A failure that
+`--skip-check` would skip ends with `(--skip-check skips it)`; one that it skips
+reads `overridden`. After the components come the matched release, the folder
+that it would get in the library, the next two candidates, the library album that
+it would replace, a line that counts the files that are neither audio nor
+artwork, such as an `.m3u`, `.sfv`, or `Thumbs.db` file, and lists their
+extensions, and a line that counts the files with a warning and names each check
+with the detail of each of its warnings, such as a file's damaged-frame count.
+Such files fail no command; the import deletes them unless `import.image_types`
+keeps them by their content.
 
 Every warning and error logged, including those of beets and its libraries, goes
 to the log file with its traceback. `-v` also prints one line for each of them on
 stderr, a line for each file done, and the lines that the default output
-condenses: each file that is neither audio nor artwork, each finding that does not
-fail an `import` folder, the file of each track in an `import` result, the folder
-and destination of each album that `import --apply` asks no question about, and
-each image moved and file deleted by `import --apply`. The log file records those
-lines without `-v`. `-q` prints no progress and no informational notices, only
-warnings and errors. `beets-manager COMMAND --help` lists each command's options.
+condenses: every component of a release, each finding of each check, the file of
+each track, the folder and destination of each album that `import` asks no
+question about, and each image moved and file deleted by `import`. The log file
+records those lines without `-v`. `-q` prints no progress and no informational
+notices, only warnings and errors. `beets-manager COMMAND --help` lists each
+command's options.
 
 ```bash
-# Check files for malware, damage, and lossy transcodes.
-beets-manager check ~/Downloads/soulseek/complete/album --skip-check '*/Scans/*'
+# Check the releases in the current directory for malware, damage, and transcodes.
+beets-manager check
 
-# Check and match album folders, print how each would be imported, save a plan.
+# Plan and import each release in a folder but one; --dry-run prints every change.
+beets-manager import ~/Downloads/soulseek/complete --exclude 'Bootleg*' --dry-run
+beets-manager import ~/Downloads/soulseek/complete --exclude 'Bootleg*'
+
+# Match one release against one release ID, then import it.
 beets-manager import ~/Downloads/soulseek/complete/album --id 1a2b3c4d-...
 
-# Ask about the saved plan of each folder in paths.downloads, wait while one file
-# sets every album's category and genres, then import them; --dry-run prints every
-# change only.
-beets-manager import --apply --dry-run
-
-# Import the saved plans of the folders in the current directory.
-beets-manager import --apply .
-
-# Ask for the release ID of each folder that import matched to no release.
+# Ask for the release ID of each release that no release fits, then import.
 beets-manager import --identify
+
+# Print the cached plan of each release; -v prints every component.
+beets-manager status
+beets-manager -v status 'Steve Reich*'
 
 # Share an artist's albums, list the rules, and make the share match them.
 beets-manager share add --artist 'Nurse With Wound'
@@ -149,19 +256,85 @@ beets-manager doctor
 beets-manager completion > ~/.local/share/bash-completion/completions/beets-manager
 ```
 
-`import` proposes a category and at most five genres for each album, and prints
-the source of each. Two genres match when they are equal after ignoring letter
-case, spaces, hyphens, `&`, the word `and`, and punctuation other than `/`. The
-genres come from three sources, in this order: the matched release's genres in its
-metadata source (the Discogs styles, or the MusicBrainz genres), the genres of the
-artist's library albums, most common first, and the genres in the files' tags, most
-frequent first. A genre that names a category is dropped: a library category, or a
-key of `vocabulary.category_names`. A genre that an earlier source proposed is
-proposed once. A genre takes the spelling of the most library albums that have it;
-a genre that no library album has gets Title Case, in which `a`, `and`, `in`, `of`,
-and `the` stay lower case after the first word, and each part after a hyphen is
-capitalised. Every command sets the beets option `musicbrainz.genres` to `yes`,
-because beets reads no MusicBrainz genres without it.
+`check` runs the check components of each release, and no lookup, and ends with
+one notice that counts the releases that passed, failed, and were skipped. It exits
+with code 1 when a release fails a check or a folder is skipped. `--skip-check`
+passes a release whose only failures are of checks that it skips, so that only a
+failure of `malware` or `content` makes the exit code 1.
+
+`status` prints the cached plan of each release and runs nothing: one row per
+release with the plan's state, each component's state, and the release's folder.
+A plan is `accepted`, `failed` when a component failed, `stale` when its release
+changed since its results, or `pending` when a component has not run. A component
+reads `pass`, `fail`, `blocked`, or `-` for not run. `-v` prints the plan of each
+release as `import` prints it, with every component.
+
+`import` runs each component without a fresh result, prints each release's plan,
+and then imports every release whose plan is accepted. It skips, with a warning
+that states the reason, each release whose plan is not accepted; each release that
+it would import through a source that this run does not look up; the second of
+two releases that beets would see as duplicates; and each release that vanished
+or changed since its plan. It imports each release as a whole or not at all. When
+an album fails to import, beets-manager rolls it back and imports the next album.
+After its summary, `import` lists each skipped release with its reason, and each
+album that failed with its error. It exits with code 0 when it imported every
+selected release, or skipped a release only because an answer declined it, and
+with code 1 when it skipped a release for any other reason or an album failed to
+import.
+
+`import --id ID` matches its one release against the release that ID names, at any
+similarity, and the cache keeps that match until the release changes.
+
+`import --identify` asks about each release whose plan fails only because no
+release fits it, as every enabled source answered: beets found no candidate, or the
+best candidate is below the similarity threshold. It prints the release with its
+reason and best candidate, and asks `MusicBrainz or Discogs release ID (Enter skips, q quits):`, which names the enabled sources. An ID matches the release
+against that release, as `import --id` does, and prints its new plan; when the plan
+is accepted, the release is imported with the others, and otherwise the command
+asks again. Enter moves to the next release; `q`, the end of standard input, or
+Ctrl+C and then Enter stops asking. The command then prints the counts of releases
+identified, skipped, and still unmatched, and imports every accepted plan. It
+rejects `--dry-run` and `--id`.
+
+`import` asks every question of every album before the first import. The
+questions of an album with missing tracks, which only `--skip-check` accepts,
+include `import it incomplete? [y/N]`. `import` replaces the library album that
+blocks a release, because the album has the release or beets would skip the
+release as its duplicate, when exactly one library album blocks it, every file of
+that album is in one folder, and that folder is inside the library and is not the
+library folder. When one of these conditions is false, the release fails its
+`library` component with a reason that names the condition. When a plan replaces a
+library album, the questions of that album include `replace it? [y/N]`, after a
+warning that names the library album by album artist, album, year, the file
+formats that beets records for its tracks (such as `AAC`, `ALAC`, `FLAC`, and
+`MP3`), and folder. An answer of `y` or `yes` imports the album, removes the
+library album's rows without deleting its files, moves its folder to
+`paths.replaced/RUN/PATH`, prints `replaced: FOLDER moved to TARGET`, and moves the
+imported album to the path it has without the old album beside it; the old folder
+stays in place when other library tracks are in it. `RUN` is the date and time
+that the command started, such as `20261201T221500`, and `PATH` is the folder's
+path in the library; a `TARGET` that exists already gets ` (2)`, ` (3)`, and so on.
+The default `paths.replaced` is `/tmp/beets-manager/replaced`, so a replaced folder
+stays until the next reboot clears `/tmp`. When `paths.replaced` is on another
+filesystem than the library, such as a tmpfs `/tmp`, the move copies the folder
+and then deletes it; a copy that fails, such as on a full filesystem, deletes the
+partial copy and keeps the folder, and the next command that settles interrupted
+imports tries the move again. Any other answer skips the album with the reason
+`not replacing FOLDER`. With `--dry-run`, the command asks the same question and
+prints the removal and the move without making them.
+
+`import` proposes a category and at most five genres for each album, from the
+library as it is when the import asks its questions. Two genres match when they
+are equal after ignoring letter case, spaces, hyphens, `&`, the word `and`, and
+punctuation other than `/`. The genres come from three sources, in this order: the
+matched release's genres in its metadata source (the Discogs styles, or the
+MusicBrainz genres), the genres of the artist's library albums, most common first,
+and the genres in the files' tags, most frequent first. A genre that names a
+category is dropped: a library category, or a key of `vocabulary.category_names`.
+A genre that an earlier source proposed is proposed once. A genre takes the
+spelling of the most library albums that have it; a genre that no library album has
+gets Title Case, in which `a`, `and`, `in`, `of`, and `the` stay lower case after
+the first word, and each part after a hyphen is capitalised.
 
 The category is the most common category of the library's albums by the same album
 artist. Without one, it is the category of the library albums that share the most
@@ -171,105 +344,8 @@ one, it is the library category that the most dropped genres of the release and 
 the files' tags name, through `vocabulary.category_names`, the release's genre first
 on a tie. Without one, `import` proposes no category.
 
-`import` sets the beets option `musicbrainz.search_limit` to
-`lookup.musicbrainz_search_limit`, and `discogs.search_limit` to
-`lookup.discogs_search_limit` when that is set. Each option sets how many candidates
-beets fetches from its source for a folder: one search, then one lookup per
-candidate. beets sends at most one MusicBrainz request per second and retries a
-failed request up to 6 times. `import --no-musicbrainz`, or
-`lookup.musicbrainz = false`, adds `musicbrainz` to the beets option
-`disabled_plugins`, so that `import` matches the folders against the other sources
-only. `import --apply` ignores `lookup.musicbrainz` and rejects `--no-musicbrainz`,
-because it looks up the release that each plan names.
-
-beets matches a folder whose MusicBrainz search or lookup fails against the other
-sources. When `lookup.stop_after_musicbrainz_errors` folders in a row get a
-MusicBrainz error, `import` stops before the remaining folders and keeps their
-plans; after its summary, it prints one notice that names the MusicBrainz errors and
-`import --no-musicbrainz`, lists the remaining folders, and exits with code 1. A
-folder that MusicBrainz answers resets the count, and a folder that `import` does
-not look up, such as one that fails its checks, leaves the count as it is.
-
-Without a PATH, `import --apply` applies the saved plans of the folders that
-`import` proposes without a PATH, and no other plan; it applies the plan of another
-folder only when that folder is given. It first removes each saved plan whose
-folder no longer exists and lists those folders; `--dry-run` lists them and removes
-nothing.
-
-`import --apply PATH...` applies the saved plan of each PATH that has one. A PATH
-without a plan stands for each folder directly in it that has a plan and that
-`paths.ignore` does not match, so `import --apply .` applies the plans in the
-current directory; the saved plans of folders directly in it that no longer exist
-are removed and listed as above. A PATH that selects no plan is skipped with a
-notice, and a PATH that is not a folder stops the command with exit code 2 before
-anything is imported. Plans are found by the path as given, so a path through a
-symbolic link finds no plan. When no plan is selected, the command exits with
-code 2.
-
-`import --apply` imports each folder as a whole or not at all, and skips a folder,
-with a warning that states the reason, when the folder is in the library, is inside
-another selected folder, no longer exists, has a file that fails a check, or has a
-file added, removed, or changed since its plan was saved. The other folders are
-asked about and imported as usual; when no folder remains, nothing is asked. The
-command exits with code 1 when it skipped a folder for one of these reasons or an
-album failed to import; a skipped PATH without a plan and an album declined at a
-question do not count as failures. `import` fails a folder that is in the library,
-so that no plan is saved for it.
-
-`import` records each folder that fails only because no release fits it: beets
-found no candidate, the best match is below the similarity threshold, or files
-match no track of the release. It records a folder only when every metadata source
-answered; after a MusicBrainz or Discogs error, any record of the folder stays as it
-was, and the next `import` looks the folder up again. Any other outcome removes the
-record, and `import` removes and lists the records of folders that no longer
-exist.
-
-`import --identify [PATH...]` selects the recorded folders by the PATH rules of
-`import --apply`, prints each folder with its reason and best candidate, and asks
-`MusicBrainz or Discogs release ID (Enter skips, q quits):`. An ID proposes the
-folder against that release at any similarity, as `import FOLDER --id ID` does,
-with `--no-musicbrainz` and `--skip-check` if given. When the folder passes, its
-plan is saved and its record removed; when it fails, the command prints the reason,
-keeps or removes the record as `import` does, and asks again. Enter moves to the
-next folder; `q`, the end of standard input, or Ctrl+C and then Enter stops, and
-the remaining records stay. The command ends with the counts of folders planned,
-skipped, and still unmatched, and exits with code 0, or with the code of a signal
-that stopped it. It imports nothing, so `import --apply` imports the new plans. It
-needs a terminal, and rejects `--apply`, `--dry-run`, and `--id`.
-
-beets passes an ID to every enabled metadata source. MusicBrainz takes any text
-that contains a release ID, such as `https://musicbrainz.org/release/ID`; Discogs
-takes the release number as `123`, `r123`, or `[r123]`, or a `discogs.com` release
-URL.
-
-`import --apply` asks every question of every album before the first import. The
-questions of an album with missing tracks include `import it incomplete? [y/N]`.
-`import` plans to replace the library album that blocks a folder, because the
-album has the folder's release or beets would skip the folder as its duplicate,
-when exactly one library album blocks the folder, every file of that album is in
-one folder, and that folder is inside the library and is not the library folder.
-When one of these conditions is false, the folder fails with a reason that names
-the condition. When a plan replaces a library album, the questions of that album
-include `replace it? [y/N]`, after a warning that names the library album by album
-artist, album, year, the file formats that beets records for its tracks (such as
-`AAC`, `ALAC`, `FLAC`, and `MP3`), and folder. An answer of `y` or `yes` imports
-the album, removes the library album's rows without deleting its files, moves its
-folder to `paths.replaced/RUN/PATH`, prints `replaced: FOLDER moved to TARGET`, and
-moves the imported album to the path it has without the old album beside it; the
-old folder stays in place when other library tracks are in it. `RUN` is the date
-and time that the command started, such as `20261201T221500`, and `PATH` is the
-folder's path in the library; a `TARGET` that exists already gets ` (2)`, ` (3)`,
-and so on. The default `paths.replaced` is `/tmp/beets-manager/replaced`, so a
-replaced folder stays until the next reboot clears `/tmp`. When `paths.replaced` is
-on another filesystem than the library, such as a tmpfs `/tmp`, the move copies the
-folder and then deletes it; a copy that fails, such as on a full filesystem,
-deletes the partial copy and keeps the folder, and the next command that settles
-interrupted imports tries the move again. Any other answer skips the album with the
-reason `not replacing FOLDER` and keeps its plan. With `--dry-run`, the command asks
-the same question and prints the removal and the move without making them.
-
-After those questions, `import --apply` writes one TOML file, the sheet, with an
-`[[album]]` table for each album that the answers keep. The sheet is a new file in
+After the questions, `import` writes one TOML file, the sheet, with an `[[album]]`
+table for each album that the answers keep. The sheet is a new file in
 `~/.local/state/beets-manager/import/` whose name starts with the date and time of
 the run. The command prints one line with its absolute path and waits:
 
@@ -294,41 +370,72 @@ genres = [
 ```
 
 A file saved unchanged accepts every proposal, and `genres = []` or `genres = "-"`
-sets no genres. `import --apply` sets the beets option `lastgenre.auto` to `no`, so
-that the `lastgenre` plugin leaves the genres that the sheet sets. When the file is
-not valid TOML, contains a key other than `folder`, `category`, and `genres`, gives
-a value of another type or an empty category, or does not list each album exactly
+sets no genres. `import` sets the beets option `lastgenre.auto` to `no`, so that
+the `lastgenre` plugin leaves the genres that the sheet sets. When the file is not
+valid TOML, contains a key other than `folder`, `category`, and `genres`, gives a
+value of another type or an empty category, or does not list each album exactly
 once, the command rewrites the sheet with one `# ERROR:` comment per problem at the
 top, prints its path again, and waits for Enter again. When the sheet sets
 categories or genres that no library album has, the command names them and asks
 `use them? [y/N]` once for the whole sheet; any answer other than `y` or `yes` adds
 an `# ERROR:` comment that names the refused values and waits again. An answer of
 `q` at the path prompt, or the end of standard input, imports nothing, keeps the
-sheet, and exits with code 1. Once the sheet is accepted, the command removes it and
-prints its path; with `--dry-run`, it keeps the sheet and prints where it is. When
-standard input is not a terminal, the command exits with code 2 before the checks.
+sheet and the plans, and exits with code 1. Once the sheet is accepted, the command
+removes it and prints its path; with `--dry-run`, it keeps the sheet and prints
+where it is. `import` needs a terminal on standard input, and exits with code 2
+before it selects a release without one.
+
+After an album is imported, `import` moves the other images of its folder, by the
+MIME types of `import.image_types`, into the album, deletes the folder with its
+other files, removes the release's cached plan, and prints one line that counts
+the images moved and the files deleted. A release that vanishes or changes after
+its questions is skipped with the reason `it no longer exists` or `its files changed since its plan`.
 
 `cache stats` reports the rows of an analyzer whose program is not installed as
 version unknown, and `cache prune` keeps those rows.
 
-Writing tags gives each imported file a new SHA-256, so `import --apply` copies
-the `stream`, `audio`, and `flac` measurements of each source file to its imported
+Writing tags gives each imported file a new SHA-256, so `import` copies the
+`stream`, `audio`, and `flac` measurements of each source file to its imported
 file, and the next `check` or `share sync` does not decode the file again. That
 run measures the imported file's `content` and `malware` again, because the
 description that `file` prints can name the ID3 version, and no malware scan has
 read the new bytes.
 
-`import --apply`, `share add|remove|sync`, and `cache prune|clear` take an
-exclusive lock, and first settle any import that a crash or a signal interrupted.
-A first Ctrl+C finishes the album in progress; a second one rolls it back.
+`import`, except with `--dry-run`, `share add|remove|sync`, and `cache prune|clear`
+take an exclusive lock, and first settle any import that a crash or a signal
+interrupted; `import` takes it after its plans and before its questions. A first
+Ctrl+C finishes the release or the album in progress and imports nothing more; a
+second one rolls the album in progress back.
+
+## Upgrading from the two-step import
+
+`import` used to save a plan per folder, and `import --apply` imported the saved
+plans. `import` now plans and imports in one run, and these changes break earlier
+use:
+
+1. `import --apply` is gone: run `import`. `--no-musicbrainz` is now
+   `--no-source musicbrainz`, and `--skip-check` takes no glob: it skips the
+   failures of the checks that it may skip, for every selected release.
+2. `check` takes releases, as `import` does: it no longer takes a file.
+3. A command without a PATH works on the current directory. Remove `paths.downloads`
+   from `config.toml`; rename `lookup.stop_after_musicbrainz_errors` to
+   `lookup.stop_after_source_errors`, and replace `lookup.musicbrainz = false` with
+   `lookup.disabled_sources = ["musicbrainz"]`. A config file with an old key stops
+   every command with exit code 2.
+4. The saved plans in `~/.local/state/beets-manager/plans/` and the records in
+   `~/.local/state/beets-manager/unmatched/` are no longer read; delete both
+   folders. The first `import` or `check` of each release runs its components again;
+   the measurement cache keeps its rows, so no file is measured again, but each
+   release is looked up again. A match that `--id` or `--identify` chose is not
+   carried over.
 
 ## Files
 
 | What                            | Where                                                |
 | ------------------------------- | ---------------------------------------------------- |
 | Log, rotated                    | `~/.local/state/beets-manager/log/beets-manager.log` |
-| Import plans                    | `~/.local/state/beets-manager/plans/`                |
-| Unmatched folders               | `~/.local/state/beets-manager/unmatched/`            |
+| Check results, per release      | `~/.cache/beets-manager/plans/checks/`               |
+| Lookup results, per release     | `~/.cache/beets-manager/plans/lookups/`              |
 | Import sheets                   | `~/.local/state/beets-manager/import/`               |
 | Journals of imports in progress | `~/.local/state/beets-manager/journal/`              |
 | Lock                            | `~/.local/state/beets-manager/mutate.lock`           |
