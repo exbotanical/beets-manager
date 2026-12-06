@@ -18,7 +18,6 @@ LOOKUP_BATCH = 500
 
 MIGRATIONS: tuple[str, ...] = (
     """
-    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE measurements (
         digest BLOB NOT NULL CHECK (length(digest) = 32),
         analyzer TEXT NOT NULL,
