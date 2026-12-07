@@ -6,7 +6,7 @@ share = "~/soulseek/share"
 replaced = "/tmp/beets-manager/replaced"
 
 [beets]
-disabled_plugins = ["chroma", "proposal", "candidates"]
+disabled_plugins = ["chroma"]
 
 [lookup]
 disabled_sources = []
