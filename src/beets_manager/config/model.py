@@ -1,4 +1,5 @@
 import re
+from enum import StrEnum
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated
@@ -69,8 +70,25 @@ type BandEdges = Annotated[
 
 class PathSettings(FrozenModel):
     ignore: tuple[PathPattern, ...]
-    share: AbsolutePath
     replaced: AbsolutePath
+
+
+class LinkKind(StrEnum):
+    SYMLINK = "symlink"
+    HARDLINK = "hardlink"
+
+
+# A target's name is the stem of its rules file.
+type TargetName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
+
+
+class ShareTarget(FrozenModel):
+    links: LinkKind
+    root: AbsolutePath
+
+
+class SharingSettings(FrozenModel):
+    targets: dict[TargetName, ShareTarget]
 
 
 class BeetsSettings(FrozenModel):
@@ -116,6 +134,7 @@ class VocabularySettings(FrozenModel):
 
 class Settings(FrozenModel):
     paths: PathSettings
+    share: SharingSettings
     beets: BeetsSettings
     lookup: LookupSettings
     check: CheckSettings

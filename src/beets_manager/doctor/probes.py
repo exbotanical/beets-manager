@@ -75,7 +75,7 @@ class DoctorServices:
     programs: DependencyReport[Tool]
     tested: tuple[PassingRun, ...]
     # Opens the beets library, so a probe that needs none never opens it.
-    share: Callable[[], ShareService]
+    share: Callable[[str], ShareService]
     clock: Callable[[], float]
 
 
@@ -189,10 +189,13 @@ class DirectoriesProbe:
     name: ClassVar[str] = "directories"
 
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
-        paths = services.settings.paths
+        settings = services.settings
         wanted: dict[str, Path | None] = {
-            "paths.share": paths.share,
-            "beets.config_dir": services.settings.beets.config_dir,
+            **{
+                f"share.targets.{name}.root": target.root
+                for name, target in settings.share.targets.items()
+            },
+            "beets.config_dir": settings.beets.config_dir,
         }
         missing = [
             f"{key} {path}"
@@ -237,23 +240,27 @@ class ShareDriftProbe:
     name: ClassVar[str] = "share"
 
     def run(self, services: DoctorServices) -> Iterator[ProbeResult]:
+        for target in services.settings.share.targets:
+            yield self._drift(services, target)
+
+    def _drift(self, services: DoctorServices, target: str) -> ProbeResult:
         try:
-            service = services.share()
+            service = services.share(target)
             if not service.store.path.exists():
-                yield ProbeResult(self.name, Status.OK, "no share rules")
-                return
+                return ProbeResult(self.name, Status.OK, f"{target}: no share rules")
             plan = service.plan(service.rules())
             changes = service.links.reconcile(plan.wanted)
         except AppError as error:
-            yield ProbeResult(self.name, Status.FAILURE, str(error))
-            return
+            return ProbeResult(self.name, Status.FAILURE, f"{target}: {error}")
         if changes:
             detail = (
-                f"{len(changes)} link changes pending; run beets-manager share sync"
+                f"{target}: {len(changes)} link changes pending;"
+                f" run beets-manager share sync {target}"
             )
-            yield ProbeResult(self.name, Status.WARNING, detail)
-        else:
-            yield ProbeResult(self.name, Status.OK, "the share matches the rules")
+            return ProbeResult(self.name, Status.WARNING, detail)
+        return ProbeResult(
+            self.name, Status.OK, f"{target}: the share matches the rules"
+        )
 
 
 PROBES: tuple[Probe, ...] = (

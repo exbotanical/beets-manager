@@ -154,7 +154,7 @@ def test_no_config_value_reaches_the_log(environment: Path) -> None:
         environment,
         'logging.level = "DEBUG"',
         f'beets.config_dir = "{beets}"',
-        f'paths.share = "/srv/{SENTINEL}/share"',
+        f'share.targets.soulseek.root = "/srv/{SENTINEL}/share"',
     )
     album = environment / "album"
     album.mkdir()
@@ -197,13 +197,16 @@ def test_an_unexpected_error_is_logged_with_its_traceback(
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["share", "add", "-x"],
-        ["share", "sync", "--skip-check"],
-        ["share", "add"],
-        ["share", "add", "--artist", "A", "--query", "q"],
-        ["share", "add", "--path", "/a", "--album", "B"],
-        ["share", "remove", "--artist", ""],
+        ["share", "add", "soulseek", "-x"],
+        ["share", "sync", "soulseek", "--skip-check"],
+        ["share", "add", "soulseek"],
+        ["share", "add", "soulseek", "--artist", "A", "--query", "q"],
+        ["share", "add", "soulseek", "--path", "/a", "--album", "B"],
+        ["share", "remove", "soulseek", "--artist", ""],
         ["share", "bogus"],
+        ["share", "sync"],
+        ["share", "sync", "absent"],
+        ["share", "sync", "--target", "soulseek"],
     ],
 )
 def test_share_usage_errors_exit_2(environment: Path, arguments: list[str]) -> None:
@@ -226,18 +229,19 @@ def test_beets_secrets_never_reach_the_log(environment: Path) -> None:
         "discogs": {"user_token": SENTINEL},
     }
     _ = (beets / "config.yaml").write_text(json.dumps(beets_config))
-    rules = _xdg("XDG_DATA_HOME") / "beets-manager/share.toml"
+    rules = _xdg("XDG_DATA_HOME") / "beets-manager/share/soulseek.toml"
     rules.parent.mkdir(parents=True)
     _ = rules.write_text('[[rule]]\nkind = "artist"\nartist = "A"\n')
     config = _config(
         environment,
         'logging.level = "DEBUG"',
         f'beets.config_dir = "{beets}"',
-        f'paths.share = "{environment / "share"}"',
+        f'share.targets.soulseek.root = "{environment / "share"}"',
     )
     argv = [sys.executable, "-m", "beets_manager", "--config", str(config)]
     completed = capture(
-        SubprocessRunner(ChildRegistry()), [*argv, "-v", "share", "list"]
+        SubprocessRunner(ChildRegistry()),
+        [*argv, "-v", "share", "list", "soulseek"],
     )
     text = _log_text()
     assert (completed.returncode, SENTINEL in text, REDACTED in text) == (
@@ -387,7 +391,16 @@ def test_share_add_selects_the_path_as_written(
     config = str(_config(working_directory, beets))
     argument = _argument(folder.parent, absolute=absolute)
     code = _exit_code(
-        ["--config", config, "share", "add", "--no-sync", "--path", argument]
+        [
+            "--config",
+            config,
+            "share",
+            "add",
+            "soulseek",
+            "--no-sync",
+            "--path",
+            argument,
+        ]
     )
     lines = capfd.readouterr().out.splitlines()
     assert (code, f"  {folder}" in lines) == (ExitCode.OK, True)

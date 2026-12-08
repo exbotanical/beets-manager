@@ -31,7 +31,7 @@ class Selection:
 @dataclass(frozen=True, slots=True)
 class SyncPlan:
     selections: tuple[Selection, ...]
-    # Link name in the share, mapped to the album folder it points at.
+    # The path of each album in the share, mapped to its album folder.
     wanted: Mapping[Path, Path]
     unshared: tuple[Path, ...]
 
@@ -107,13 +107,7 @@ class ShareService:
         wanted = self._wanted(
             [album for album_id, album in included.items() if album_id not in excluded]
         )
-        current = self.links.links()
-        unshared = tuple(
-            target
-            for name, target in sorted(wanted.items())
-            if current.get(name) != target
-        )
-        return SyncPlan(selections, wanted, unshared)
+        return SyncPlan(selections, wanted, self.links.unshared(wanted))
 
     def apply(self, plan: SyncPlan, skip: PathPatterns) -> SyncReport:
         """Check the albums not yet shared, then change the links unless one failed."""

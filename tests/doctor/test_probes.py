@@ -9,6 +9,7 @@ from music_manager_runtime.lock import Flock
 from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 
 from beets_manager.checks.analyzers import old_signatures_notice
+from beets_manager.config.model import LinkKind
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.doctor.probes import (
     BeetsCompatibilityProbe,
@@ -67,19 +68,20 @@ def _services(
     tmp_path: Path,
     recordings: list[tuple[tuple[str, ...], Recording]] | None = None,
     tools: frozenset[Tool] = ALL_TOOLS,
-    share: Callable[[], ShareService] | None = None,
+    share: Callable[[str], ShareService] | None = None,
+    *config: str,
 ) -> DoctorServices:
     state = tmp_path / "state"
     scenario = Scenario(tmp_path)
     runner = RecordedRunner([*(recordings or []), *VERSIONS])
     search_path = fake_tools(tmp_path / "bin", tools)
     return DoctorServices(
-        settings=isolated_settings(tmp_path),
+        settings=isolated_settings(tmp_path, *config),
         dirs=BeetsManagerDirs(state, state, state, state, state),
         runner=runner,
         programs=inspect_programs(doctor_programs(), runner, search_path),
         tested=TESTED,
-        share=share or scenario.service,
+        share=share or (lambda _target: scenario.service()),
         clock=lambda: NOW,
     )
 
@@ -200,18 +202,16 @@ def test_signatures_without_clamscan_report_nothing(tmp_path: Path) -> None:
 
 def test_missing_directories(tmp_path: Path) -> None:
     services = _services(tmp_path)
-    paths = services.settings.paths.model_copy(
-        update={
-            "share": tmp_path / "share",
-            "replaced": tmp_path / "replaced",
-        }
-    )
-    settings = services.settings.model_copy(update={"paths": paths})
-    first = _results(DirectoriesProbe(), replace(services, settings=settings))
+    first = _results(DirectoriesProbe(), services)
     (tmp_path / "share").mkdir()
-    second = _results(DirectoriesProbe(), replace(services, settings=settings))
+    second = _results(DirectoriesProbe(), services)
     assert (first, second) == (
-        [f"warning  directories: missing: paths.share {tmp_path / 'share'}"],
+        [
+            (
+                "warning  directories: missing:"
+                f" share.targets.soulseek.root {tmp_path / 'share'}"
+            )
+        ],
         ["ok       directories: every configured folder exists"],
     )
 
@@ -240,18 +240,33 @@ def test_pending_journals_are_reported(tmp_path: Path) -> None:
     )
 
 
-def test_share_drift(tmp_path: Path) -> None:
-    scenario = Scenario(tmp_path)
-    services = _services(tmp_path, share=scenario.service)
+def test_share_drift_is_reported_for_each_target(tmp_path: Path) -> None:
+    scenarios = {
+        "soulseek": Scenario(tmp_path / "soulseek"),
+        "mirror": Scenario(tmp_path / "mirror", LinkKind.HARDLINK),
+    }
+    mirror = f'share.targets.mirror = {{ links = "hardlink", root = "{tmp_path}" }}'
+    services = _services(
+        tmp_path, None, ALL_TOOLS, lambda target: scenarios[target].service(), mirror
+    )
     without_rules = _results(ShareDriftProbe(), services)
-    scenario.service().store.add(ArtistRule(artist="Flagged"))
+    scenarios["mirror"].service().store.add(ArtistRule(artist="Flagged"))
     drifted = _results(ShareDriftProbe(), services)
-    _ = scenario.service().store.path.write_text("rule = [")
+    _ = scenarios["soulseek"].service().store.path.write_text("rule = [")
     broken = [result.status for result in ShareDriftProbe().run(services)]
     assert (without_rules, drifted, broken) == (
-        ["ok       share: no share rules"],
-        ["warning  share: 1 link changes pending; run beets-manager share sync"],
-        [Status.FAILURE],
+        [
+            "ok       share: soulseek: no share rules",
+            "ok       share: mirror: no share rules",
+        ],
+        [
+            "ok       share: soulseek: no share rules",
+            (
+                "warning  share: mirror: 1 link changes pending;"
+                " run beets-manager share sync mirror"
+            ),
+        ],
+        [Status.FAILURE, Status.WARNING],
     )
 
 

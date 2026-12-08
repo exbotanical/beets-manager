@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.errors import UsageError
 from music_manager_runtime.testing import Recording
 
 from beets_manager.cli.codes import ExitCode
@@ -14,8 +15,9 @@ from beets_manager.cli.commands.share import (
     remove,
     sync_share,
 )
-from beets_manager.sharing.links import LinkTree
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
+from beets_manager.sharing.store import RuleStore
+from beets_manager.sharing.symlinks import SymlinkTree
 from tests.beets_env import AlbumSpec
 from tests.cli.harness import Harness
 
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from beets_manager.sharing.rules import ShareRule
     from tests.beets_env import BeetsEnv
 
+TARGET = "soulseek"
 NURSE = RuleOptions(artist="Nurse With Wound")
 DRY_RUN = SyncOptions(dry_run=True)
 
@@ -43,19 +46,19 @@ def _harness(tmp_path: Path, env: BeetsEnv) -> Harness:
 
 
 def _links(tmp_path: Path) -> list[str]:
-    return sorted(str(name) for name in LinkTree(tmp_path / "share").links())
+    return sorted(str(name) for name in SymlinkTree(tmp_path / "share").links())
 
 
 def test_add_list_and_remove(beets_env: BeetsEnv, tmp_path: Path) -> None:
     _seed(beets_env)
     music = beets_env.music
     harness = _harness(tmp_path, beets_env)
-    added = harness.run(lambda ctx: add(rule=NURSE, ctx=ctx))
+    added = harness.run(lambda ctx: add(TARGET, rule=NURSE, ctx=ctx))
     after_add = (_links(tmp_path), harness.output_lines())
     harness.clear_output()
-    listed = harness.run(lambda ctx: list_rules(ctx=ctx))
+    listed = harness.run(lambda ctx: list_rules(TARGET, ctx=ctx))
     after_list = harness.output_lines()
-    removed = harness.run(lambda ctx: remove(rule=NURSE, ctx=ctx))
+    removed = harness.run(lambda ctx: remove(TARGET, rule=NURSE, ctx=ctx))
     assert (added, after_add, listed, after_list, removed, _links(tmp_path)) == (
         ExitCode.OK,
         (
@@ -84,7 +87,7 @@ def test_add_prints_start_and_summary_lines(
 ) -> None:
     _seed(beets_env)
     harness = _harness(tmp_path, beets_env)
-    _ = harness.run(lambda ctx: add(rule=NURSE, ctx=ctx))
+    _ = harness.run(lambda ctx: add(TARGET, rule=NURSE, ctx=ctx))
     lines = [
         re.sub(r" in \d+\.\d s", " in T s", line) for line in harness.notice_lines()
     ]
@@ -102,12 +105,12 @@ def test_add_prints_start_and_summary_lines(
 def test_dry_run_add_changes_nothing(beets_env: BeetsEnv, tmp_path: Path) -> None:
     _seed(beets_env)
     harness = _harness(tmp_path, beets_env)
-    code = harness.run(lambda ctx: add(rule=NURSE, options=DRY_RUN, ctx=ctx))
+    code = harness.run(lambda ctx: add(TARGET, rule=NURSE, options=DRY_RUN, ctx=ctx))
     assert (
         code,
         harness.output_lines()[-2:],
         harness.notice_lines()[-1],
-        harness.dirs.share_rules.exists(),
+        harness.dirs.share_rules(TARGET).exists(),
         (tmp_path / "share").exists(),
     ) == (
         ExitCode.OK,
@@ -126,8 +129,8 @@ def test_add_without_sync_only_stores_the_rule(
 ) -> None:
     _seed(beets_env)
     harness = _harness(tmp_path, beets_env)
-    code = harness.run(lambda ctx: add(rule=NURSE, sync=False, ctx=ctx))
-    assert (code, harness.dirs.share_rules.exists(), _links(tmp_path)) == (
+    code = harness.run(lambda ctx: add(TARGET, rule=NURSE, sync=False, ctx=ctx))
+    assert (code, harness.dirs.share_rules(TARGET).exists(), _links(tmp_path)) == (
         ExitCode.OK,
         True,
         [],
@@ -139,12 +142,14 @@ def test_sync_reports_a_rule_that_stopped_matching(
 ) -> None:
     _seed(beets_env)
     harness = _harness(tmp_path, beets_env)
-    _ = harness.run(lambda ctx: add(rule=RuleOptions(artist="The Godz"), ctx=ctx))
-    _ = harness.dirs.share_rules.write_text(
-        harness.dirs.share_rules.read_text()
+    _ = harness.run(
+        lambda ctx: add(TARGET, rule=RuleOptions(artist="The Godz"), ctx=ctx)
+    )
+    _ = harness.dirs.share_rules(TARGET).write_text(
+        harness.dirs.share_rules(TARGET).read_text()
         + '\n[[rule]]\nkind = "artist"\nartist = "Nobody"\n'
     )
-    code = harness.run(lambda ctx: sync_share(ctx=ctx))
+    code = harness.run(lambda ctx: sync_share(TARGET, ctx=ctx))
     assert (code, "beets-manager: the rule --artist Nobody matches no album") == (
         ExitCode.OK,
         harness.notice_lines()[-2],
@@ -191,7 +196,8 @@ def test_only_a_failing_file_blocks_the_sync(
         (("*/file", f"*{name}"), Recording(stdout=b"data\n")),
     ]
     code = harness.run(
-        lambda ctx: add(rule=RuleOptions(artist="The Godz"), ctx=ctx), clamd
+        lambda ctx: add(TARGET, rule=RuleOptions(artist="The Godz"), ctx=ctx),
+        clamd,
     )
     expected_code, lines, counts, links = expected
     summary = next(line for line in harness.notice_lines() if " checked " in line)
@@ -226,3 +232,47 @@ def test_a_relative_path_option_becomes_absolute(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     assert RuleOptions(path=Path("A")).rule() == PathRule(path=tmp_path / "A")
+
+
+def test_an_unknown_target_is_a_usage_error(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    harness = _harness(tmp_path, beets_env)
+    with pytest.raises(UsageError):
+        _ = harness.run(lambda ctx: sync_share("absent", ctx=ctx))
+
+
+def test_each_target_shares_by_its_own_rules_and_link_kind(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    _seed(beets_env)
+    _ = (beets_env.music / "The Godz/Contact High/setup.exe").write_bytes(b"data")
+    mirror = tmp_path / "mirror"
+    harness = Harness(
+        tmp_path,
+        f'beets.config_dir = "{beets_env.root}"',
+        f'share.targets.mirror = {{ links = "hardlink", root = "{mirror}" }}',
+    )
+    godz = RuleOptions(artist="The Godz")
+    clamd = [
+        (("*/clamdscan", "--ping"), Recording()),
+        (("*/clamdscan", "--file-list=*"), Recording(returncode=0)),
+        (("*/file", "*setup.exe"), Recording(stdout=b"data\n")),
+    ]
+    codes = (
+        harness.run(lambda ctx: add("mirror", rule=godz, ctx=ctx), clamd),
+        harness.run(lambda ctx: add(TARGET, rule=NURSE, ctx=ctx)),
+    )
+    link = (mirror / "The Godz/Contact High/setup.exe").stat()
+    file = (beets_env.music / "The Godz/Contact High/setup.exe").stat()
+    assert (
+        codes,
+        _links(tmp_path),
+        link.st_ino == file.st_ino,
+        RuleStore(harness.dirs.share_rules("mirror")).load(),
+    ) == (
+        (ExitCode.OK, ExitCode.OK),
+        ["Nurse With Wound/Chance", "Nurse With Wound/Live"],
+        True,
+        (ArtistRule(artist="The Godz"),),
+    )

@@ -43,6 +43,8 @@ class BeetsManagerDirs(AppDirs):
     def journals(self) -> Path:
         return self.state / "journal"
 
-    @property
-    def share_rules(self) -> Path:
-        return self.data / "share.toml"
+    def share_rules(self, target: str) -> Path:
+        return self.data / "share" / f"{target}.toml"
+
+    def share_links(self, target: str) -> Path:
+        return self.data / "share" / f"{target}.links"

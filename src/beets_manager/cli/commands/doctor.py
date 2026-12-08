@@ -3,14 +3,12 @@ from functools import partial
 from typing import Annotated
 
 from cyclopts import App, Parameter
-from music_manager_runtime.actions import ActionRunner
 from music_manager_runtime.dependencies import inspect_programs
 
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode
+from beets_manager.cli.commands.share import share_service
 from beets_manager.cli.context import AppContext
-from beets_manager.cli.engines import album_checker
-from beets_manager.cli.library import live_library
 from beets_manager.doctor.probes import (
     PROBES,
     DoctorServices,
@@ -18,9 +16,6 @@ from beets_manager.doctor.probes import (
     doctor_programs,
     passing_runs,
 )
-from beets_manager.sharing.links import LinkTree
-from beets_manager.sharing.service import ShareService, ShareSettings
-from beets_manager.sharing.store import RuleStore
 
 app = App(name="doctor")
 
@@ -41,7 +36,7 @@ def doctor(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
         runner=ctx.runner,
         programs=inspect_programs(doctor_programs(), ctx.runner, ctx.search_path),
         tested=passing_runs(),
-        share=partial(_share, ctx),
+        share=partial(share_service, ctx, dry_run=True),
         clock=time.time,
     )
     results = [result for probe in PROBES for result in probe.run(services)]
@@ -50,15 +45,3 @@ def doctor(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
     ctx.notify(render.doctor_summary(results))
     failed = any(result.status is Status.FAILURE for result in results)
     return ExitCode.FAILURE if failed else ExitCode.OK
-
-
-def _share(context: AppContext) -> ShareService:
-    settings = context.settings.paths
-    return ShareService(
-        library=live_library(context),
-        store=RuleStore(context.dirs.share_rules),
-        links=LinkTree(settings.share),
-        checker=album_checker(context),
-        runner=ActionRunner(dry_run=True, emit=context.emit),
-        settings=ShareSettings(dry_run=True),
-    )

@@ -1,0 +1,165 @@
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from beets_manager.errors import ShareError
+from beets_manager.sharing.links import remove_emptied_folders
+from beets_manager.sharing.record import file_id
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Mapping
+
+    from music_manager_runtime.actions import Action
+
+    from beets_manager.sharing.record import FileId, LinkRecord
+
+
+def device_of(path: Path) -> int:
+    return path.stat().st_dev
+
+
+@dataclass(frozen=True, slots=True)
+class CreateHardlink:
+    """Records the link, then creates it, so the record lists every link made."""
+
+    root: Path
+    name: Path
+    file: Path
+    record: LinkRecord
+
+    def describe(self) -> str:
+        return f"+ {self.name}"
+
+    def perform(self) -> None:
+        link = self.root / self.name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        self.record.put(self.name, file_id(self.file.stat()))
+        link.hardlink_to(self.file)
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveHardlink:
+    """Removes the link, then its entry, so the record lists every link left."""
+
+    root: Path
+    name: Path
+    record: LinkRecord
+
+    def describe(self) -> str:
+        return f"- {self.name}"
+
+    def perform(self) -> None:
+        link = self.root / self.name
+        link.unlink()
+        self.record.forget(self.name)
+        remove_emptied_folders(self.root, link)
+
+
+@dataclass(frozen=True, slots=True)
+class ForgetLink:
+    """Removes the entry of a recorded link that no longer exists."""
+
+    name: Path
+    record: LinkRecord
+
+    def describe(self) -> str:
+        return f"- {self.name} (already gone)"
+
+    def perform(self) -> None:
+        self.record.forget(self.name)
+
+
+@dataclass(frozen=True, slots=True)
+class HardlinkTree:
+    """Folders that mirror each album's, with a hard link to each regular file.
+
+    A file in the root is managed when ``record`` lists it with its current device
+    and inode; the tree changes no other file.
+    """
+
+    root: Path
+    library: Path
+    record: LinkRecord
+    device: Callable[[Path], int] = device_of
+
+    def unshared(self, wanted: Mapping[Path, Path]) -> tuple[Path, ...]:
+        self._require_one_file_system()
+        managed = self._managed()
+        return tuple(
+            album
+            for name, album in sorted(wanted.items())
+            if any(
+                managed.get(link) != file_id(file.stat())
+                for link, file in _album_files(name, album)
+            )
+        )
+
+    def reconcile(self, wanted: Mapping[Path, Path]) -> list[Action]:
+        self._require_one_file_system()
+        files = {
+            link: file
+            for name, album in sorted(wanted.items())
+            for link, file in _album_files(name, album)
+        }
+        managed = self._managed()
+        if blocked := sorted(
+            link
+            for link in files
+            if link not in managed and _identity(self.root / link) is not None
+        ):
+            message = f"not a managed link, so left as it is: {self.root / blocked[0]}"
+            raise ShareError(message)
+        current = {link: file_id(file.stat()) for link, file in files.items()}
+        # A link whose library file has a new inode is removed, then added.
+        removals: list[Action] = [
+            RemoveHardlink(self.root, link, self.record)
+            for link, identity in sorted(managed.items())
+            if current.get(link) != identity
+        ]
+        forgotten: list[Action] = [
+            ForgetLink(link, self.record)
+            for link in sorted(self.record.links())
+            if link not in files and _identity(self.root / link) is None
+        ]
+        additions: list[Action] = [
+            CreateHardlink(self.root, link, file, self.record)
+            for link, file in sorted(files.items())
+            if managed.get(link) != current[link]
+        ]
+        return [*removals, *forgotten, *additions]
+
+    def _managed(self) -> dict[Path, FileId]:
+        return {
+            link: identity
+            for link, identity in self.record.links().items()
+            if _identity(self.root / link) == identity
+        }
+
+    def _require_one_file_system(self) -> None:
+        existing = self.root
+        while not existing.exists():
+            existing = existing.parent
+        if self.device(existing) != self.device(self.library):
+            message = (
+                f"{self.root} and the library {self.library} are on different"
+                " file systems, and a hard link cannot join them"
+            )
+            raise ShareError(message)
+
+
+def _album_files(name: Path, album: Path) -> Iterator[tuple[Path, Path]]:
+    """Yield the path in the root and the library path of each file of ``album``."""
+    for folder, _, filenames in os.walk(album):
+        for filename in filenames:
+            file = Path(folder, filename)
+            if file.is_file() and not file.is_symlink():
+                yield name / file.relative_to(album), file
+
+
+def _identity(path: Path) -> FileId | None:
+    """Return the device and inode of ``path`` itself, or None when it is absent."""
+    try:
+        return file_id(path.lstat())
+    except FileNotFoundError:
+        return None

@@ -11,14 +11,14 @@ if TYPE_CHECKING:
 
 def _default_paths() -> list[Path]:
     dirs = BeetsManagerDirs.for_app(APP_NAME)
-    paths = load_settings(None).paths
+    targets = load_settings(None).share.targets
     return [
         dirs.config,
         dirs.data,
         dirs.cache,
         dirs.state,
         dirs.log,
-        paths.share,
+        *(target.root for target in targets.values()),
     ]
 
 

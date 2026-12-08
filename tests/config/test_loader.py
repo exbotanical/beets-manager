@@ -5,6 +5,7 @@ import pytest
 from music_manager_runtime.errors import ConfigError
 
 from beets_manager.config.loader import load_settings
+from beets_manager.config.model import LinkKind, ShareTarget
 
 if TYPE_CHECKING:
     from beets_manager.config.model import Settings
@@ -19,7 +20,7 @@ def _write(tmp_path: Path, text: str) -> Path:
 def _bash_defaults(settings: Settings) -> dict[str, object]:
     check = settings.check
     return {
-        "share": settings.paths.share,
+        "share": settings.share.targets,
         "ignore": settings.paths.ignore,
         "audio_content_pattern": check.audio_content_pattern.pattern,
         "band_edges_hz": check.band_edges_hz,
@@ -39,7 +40,11 @@ def _bash_defaults(settings: Settings) -> dict[str, object]:
 def test_defaults() -> None:
     home = Path.home()
     assert _bash_defaults(load_settings(None)) == {
-        "share": home / "soulseek/share",
+        "share": {
+            "soulseek": ShareTarget(
+                links=LinkKind.SYMLINK, root=home / "soulseek/share"
+            )
+        },
         "ignore": (),
         "audio_content_pattern": "audio|flac|mpeg|ogg|wave|iso media|asf",
         "band_edges_hz": (13000, 14000, 15000, 16000, 17000, 18000, 19000, 20000),
@@ -78,15 +83,26 @@ def test_user_values_replace_defaults_and_keep_the_rest(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ('[paths]\nshare = "~/elsewhere"\n', Path("elsewhere")),
-        ('[paths]\nshare = "/srv/share"\n', Path("/srv/share")),
+        ('[share.targets.soulseek]\nroot = "~/elsewhere"\n', Path("elsewhere")),
+        ('[share.targets.soulseek]\nroot = "/srv/share"\n', Path("/srv/share")),
     ],
 )
 def test_paths_expand_the_home_directory(
     tmp_path: Path, text: str, expected: Path
 ) -> None:
+    targets = load_settings(_write(tmp_path, text)).share.targets
     # An absolute expected path replaces the home directory it is joined to.
-    assert load_settings(_write(tmp_path, text)).paths.share == Path.home() / expected
+    assert targets["soulseek"].root == Path.home() / expected
+
+
+def test_a_user_target_joins_the_default_one(tmp_path: Path) -> None:
+    text = '[share.targets.mirror_2]\nlinks = "hardlink"\nroot = "/srv/mirror"\n'
+    assert load_settings(_write(tmp_path, text)).share.targets == {
+        "soulseek": ShareTarget(
+            links=LinkKind.SYMLINK, root=Path.home() / "soulseek/share"
+        ),
+        "mirror_2": ShareTarget(links=LinkKind.HARDLINK, root=Path("/srv/mirror")),
+    }
 
 
 @pytest.mark.parametrize(
@@ -107,7 +123,14 @@ def test_ignore_entries_accept_globs_and_home_paths(
     [
         "[check]\nunknown_key = 1\n",
         "[unknown_section]\nkey = 1\n",
-        '[paths]\nshare = "relative/share"\n',
+        '[paths]\nshare = "/srv/share"\n',
+        '[share.targets.soulseek]\nroot = "relative/share"\n',
+        '[share.targets.soulseek]\nlinks = "copy"\n',
+        '[share.targets.mirror]\nroot = "/srv/mirror"\n',
+        '[share.targets.mirror]\nlinks = "hardlink"\n',
+        '[share.targets."../up"]\nlinks = "hardlink"\nroot = "/srv/up"\n',
+        '[share.targets."-x"]\nlinks = "hardlink"\nroot = "/srv/x"\n',
+        '[share.targets.""]\nlinks = "hardlink"\nroot = "/srv/x"\n',
         '[paths]\nignore = ["relative/incomplete"]\n',
         "[check]\nband_edges_hz = [14000, 13000]\n",
         "[check]\nband_edges_hz = [13000, 13000]\n",

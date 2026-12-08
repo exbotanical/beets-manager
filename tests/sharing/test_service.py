@@ -5,9 +5,10 @@ import pytest
 from music_manager_runtime.errors import MissingToolError
 from music_manager_runtime.scan import PathPatterns
 
+from beets_manager.config.model import LinkKind
 from beets_manager.errors import LinkCollisionError, RuleError, RulesMissingError
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
-from tests.sharing.scenario import FakeChecker, Scenario
+from tests.sharing.scenario import TRACK, FakeChecker, Scenario
 
 if TYPE_CHECKING:
     from beets_manager.sharing.rules import ShareRule
@@ -17,8 +18,26 @@ GODZ = QueryRule(query="albumartist:Godz album::^Contact")
 FLAGGED = ArtistRule(artist="Flagged")
 
 
-def test_dry_run_changes_nothing_and_checks_nothing(tmp_path: Path) -> None:
-    scenario = Scenario(tmp_path)
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        (
+            LinkKind.SYMLINK,
+            ["+ Flagged/Video (2001)", "+ The Godz/Contact High (1966)"],
+        ),
+        (
+            LinkKind.HARDLINK,
+            [
+                f"+ Flagged/Video (2001)/{TRACK}",
+                f"+ The Godz/Contact High (1966)/{TRACK}",
+            ],
+        ),
+    ],
+)
+def test_dry_run_changes_nothing_and_checks_nothing(
+    tmp_path: Path, kind: LinkKind, expected: list[str]
+) -> None:
+    scenario = Scenario(tmp_path, kind)
     service = scenario.service(dry_run=True)
     report = service.apply(service.plan([FLAGGED, GODZ]), NO_SKIP)
     assert (
@@ -26,7 +45,7 @@ def test_dry_run_changes_nothing_and_checks_nothing(tmp_path: Path) -> None:
         report.checked,
         report.blocked,
         scenario.emitted,
-    ) == (False, 0, False, ["+ Flagged/Video (2001)", "+ The Godz/Contact High (1966)"])
+    ) == (False, 0, False, expected)
 
 
 def test_missing_rules_file(tmp_path: Path) -> None:
@@ -41,58 +60,47 @@ def test_rejected_query(tmp_path: Path) -> None:
         _ = Scenario(tmp_path).service().plan([QueryRule(query="bad query")])
 
 
+@pytest.mark.parametrize("kind", LinkKind)
 @pytest.mark.parametrize(
-    ("existing", "skip", "expected", "checked"),
+    ("existing", "skip", "expected"),
     [
-        # An album to add fails a check: nothing changes, the old link stays.
-        ({"Old Artist/Gone (1970)": "/lib/Old Artist/Gone (1970)"}, (), None, 2),
+        # An album to add fails a check: nothing changes, the shared album stays.
+        ((5,), (), (["Steve Reich/Drumming (1974)"], 2, True)),
         # A skip glob that matches each failing file lets the album through.
-        ({}, ("*/Video (2001)/*.mp4",), {"Flagged/Video (2001)": 4}, 1),
+        ((), ("*/Video (2001)/*.mp4",), (["Flagged/Video (2001)"], 1, False)),
         # An album already shared is not checked again.
-        ({"Flagged/Video (2001)": 4}, (), {"Flagged/Video (2001)": 4}, 0),
+        ((4,), (), (["Flagged/Video (2001)"], 0, False)),
     ],
 )
 def test_sync_checks(
     tmp_path: Path,
-    existing: dict[str, str | int],
+    kind: LinkKind,
+    existing: tuple[int, ...],
     skip: tuple[str, ...],
-    expected: dict[str, int] | None,
-    checked: int,
+    expected: tuple[list[str], int, bool],
 ) -> None:
-    scenario = Scenario(tmp_path)
-    for name, target in existing.items():
-        link = scenario.share / name
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(scenario.album(target) if isinstance(target, int) else target)
-    before = scenario.links()
-    rules: list[ShareRule] = [FLAGGED] if expected else [GODZ, FLAGGED]
+    scenario = Scenario(tmp_path, kind)
+    scenario.share_albums(*existing)
+    rules: list[ShareRule] = [GODZ, FLAGGED] if expected[2] else [FLAGGED]
     service = scenario.service()
     report = service.apply(service.plan(rules), PathPatterns(skip))
-    links = (
-        before
-        if expected is None
-        else {name: str(scenario.album(i)) for name, i in expected.items()}
-    )
-    assert (scenario.links(), report.checked, report.blocked) == (
-        links,
-        checked,
-        expected is None,
-    )
+    assert (scenario.shared(), report.checked, report.blocked) == expected
 
 
-def test_tool_error_changes_nothing(tmp_path: Path) -> None:
-    scenario = Scenario(tmp_path)
+@pytest.mark.parametrize("kind", LinkKind)
+def test_tool_error_changes_nothing(tmp_path: Path, kind: LinkKind) -> None:
+    scenario = Scenario(tmp_path, kind)
     service = scenario.service(FakeChecker([], error=MissingToolError("flac")))
     with pytest.raises(MissingToolError):
         _ = service.apply(service.plan([GODZ]), NO_SKIP)
-    assert scenario.links() == {}
+    assert scenario.shared() == []
 
 
 def test_link_name_collision_changes_nothing(tmp_path: Path) -> None:
     scenario = Scenario(tmp_path)
     with pytest.raises(LinkCollisionError):
         _ = scenario.service().plan([QueryRule(query="album:Contact")])
-    assert scenario.links() == {}
+    assert scenario.shared() == []
 
 
 def test_add_refuses_unmatched(tmp_path: Path) -> None:
@@ -102,13 +110,14 @@ def test_add_refuses_unmatched(tmp_path: Path) -> None:
     assert (tmp_path / "share.toml").exists() is False
 
 
-def test_sync_reports_stopped_rules(tmp_path: Path) -> None:
-    scenario = Scenario(tmp_path)
+@pytest.mark.parametrize("kind", LinkKind)
+def test_sync_reports_stopped_rules(tmp_path: Path, kind: LinkKind) -> None:
+    scenario = Scenario(tmp_path, kind)
     nobody = QueryRule(query="albumartist:Nobody", exclude=True)
     service = scenario.service()
     plan = service.plan([ArtistRule(artist="Nurse With Wound"), nobody])
     _ = service.apply(plan, NO_SKIP)
-    assert (plan.stopped, sorted(scenario.links())) == (
+    assert (plan.stopped, scenario.shared()) == (
         (nobody,),
         ["Nurse With Wound/Chance (1979)", "Nurse With Wound/Live (1984)"],
     )

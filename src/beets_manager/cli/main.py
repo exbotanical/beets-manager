@@ -14,13 +14,11 @@ from rich.console import Console
 from beets_manager.cli.app import app
 from beets_manager.cli.codes import EXIT_CODES
 from beets_manager.cli.context import AppContext
-from beets_manager.config.loader import load_settings
+from beets_manager.config.loader import load_chosen_settings
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    from beets_manager.config.model import Settings
 
 CONTEXT_PARAMETER = "ctx"
 
@@ -47,7 +45,7 @@ def launch(
 
     """
     dirs = BeetsManagerDirs.for_app(APP_NAME)
-    settings = _load(config, dirs)
+    settings = load_chosen_settings(config, dirs.config_file)
     lower_priority(settings.resources)
     # Parsing imports the command module, and with it numpy, whose threads inherit
     # the lowered priority.
@@ -87,9 +85,3 @@ def main(argv: Sequence[str] | None = None) -> None:
     sys.exit(
         run_meta(app, arguments, codes=EXIT_CODES, notices=notices, prefix=APP_NAME)
     )
-
-
-def _load(config: Path | None, dirs: BeetsManagerDirs) -> Settings:
-    if config is not None:
-        return load_settings(config)
-    return load_settings(dirs.config_file if dirs.config_file.is_file() else None)

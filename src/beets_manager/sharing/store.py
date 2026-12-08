@@ -58,7 +58,8 @@ class RuleStore:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
             message = (
-                f"no share rules at {self.path}; add one with beets-manager share add"
+                f"no share rules at {self.path}; add one with"
+                f" beets-manager share add {self.path.stem}"
             )
             raise RulesMissingError(message) from None
         try:

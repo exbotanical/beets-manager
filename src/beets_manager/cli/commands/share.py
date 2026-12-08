@@ -13,19 +13,33 @@ from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import album_checker
 from beets_manager.cli.library import live_library, mutating
-from beets_manager.sharing.links import LinkTree
+from beets_manager.config.loader import load_chosen_settings
+from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
+from beets_manager.sharing.trees import link_tree
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cyclopts.completion import CompletionContext
+
     from beets_manager.sharing.rules import ShareRule
 
-app = App(name="share", help="Share the albums that rules select, as symlinks.")
+app = App(name="share", help="Share the albums that rules select, in each target.")
+
+
+def configured_targets(context: CompletionContext) -> list[str]:
+    """Return the target names of the configuration that the command line names."""
+    typed = context["config"].raw
+    dirs = BeetsManagerDirs.for_app(APP_NAME)
+    config = None if typed is None else Path(typed)
+    return list(load_chosen_settings(config, dirs.config_file).share.targets)
+
 
 type Context = Annotated[AppContext, Parameter(parse=False)]
+type Target = Annotated[str, Parameter(completer=configured_targets)]
 SPECIFIER_USAGE = "give --artist, --album with an optional --artist, --path, or --query"
 CHECK_FAILURE = (
     "the files above failed the checks, so nothing changed; fix them,"
@@ -104,6 +118,8 @@ DEFAULT_SYNC = SyncOptions()
 
 @app.command(name="add")
 def add(
+    target: Target,
+    /,
     *,
     rule: RuleOptions = NO_RULE,
     options: SyncOptions = DEFAULT_SYNC,
@@ -114,6 +130,8 @@ def add(
 
     Parameters
     ----------
+    target
+        The name of the share target, a key of share.targets.
     rule
         The rule.
     options
@@ -125,7 +143,7 @@ def add(
 
     """
     specified = rule.rule()
-    service = _service(ctx, dry_run=options.dry_run)
+    service = share_service(ctx, target, dry_run=options.dry_run)
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         selection, rules = service.add(specified)
         for line in render.share_selection(selection):
@@ -135,6 +153,8 @@ def add(
 
 @app.command(name="remove")
 def remove(
+    target: Target,
+    /,
     *,
     rule: RuleOptions = NO_RULE,
     options: SyncOptions = DEFAULT_SYNC,
@@ -145,6 +165,8 @@ def remove(
 
     Parameters
     ----------
+    target
+        The name of the share target, a key of share.targets.
     rule
         The rule.
     options
@@ -156,7 +178,7 @@ def remove(
 
     """
     specified = rule.rule()
-    service = _service(ctx, dry_run=options.dry_run)
+    service = share_service(ctx, target, dry_run=options.dry_run)
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         rules = service.remove(specified)
         ctx.notify(render.share_removed(specified))
@@ -164,16 +186,18 @@ def remove(
 
 
 @app.command(name="list")
-def list_rules(*, ctx: Context) -> ExitCode:
+def list_rules(target: Target, /, *, ctx: Context) -> ExitCode:
     """Print each rule and the albums it selects.
 
     Parameters
     ----------
+    target
+        The name of the share target, a key of share.targets.
     ctx
         The services of this invocation.
 
     """
-    service = _service(ctx, dry_run=True)
+    service = share_service(ctx, target, dry_run=True)
     rules = service.rules()
     ctx.notify(render.share_rules_start(rules, service.store.path))
     selections = service.select(rules)
@@ -185,27 +209,37 @@ def list_rules(*, ctx: Context) -> ExitCode:
 
 
 @app.command(name="sync")
-def sync_share(*, options: SyncOptions = DEFAULT_SYNC, ctx: Context) -> ExitCode:
+def sync_share(
+    target: Target, /, *, options: SyncOptions = DEFAULT_SYNC, ctx: Context
+) -> ExitCode:
     """Check the albums not yet shared, then make the share equal the rules' albums.
 
     Parameters
     ----------
+    target
+        The name of the share target, a key of share.targets.
     options
         How the share changes.
     ctx
         The services of this invocation.
 
     """
-    service = _service(ctx, dry_run=options.dry_run)
+    service = share_service(ctx, target, dry_run=options.dry_run)
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         return _sync(ctx, service, service.rules(), options)
 
 
-def _service(context: AppContext, *, dry_run: bool) -> ShareService:
+def share_service(context: AppContext, name: str, *, dry_run: bool) -> ShareService:
+    """Return the service of the share target ``name``."""
+    targets = context.settings.share.targets
+    if (target := targets.get(name)) is None:
+        message = f"no share target {name}; the targets are {', '.join(targets)}"
+        raise UsageError(message)
+    library = live_library(context)
     return ShareService(
-        library=live_library(context),
-        store=RuleStore(context.dirs.share_rules),
-        links=LinkTree(context.settings.paths.share),
+        library=library,
+        store=RuleStore(context.dirs.share_rules(name)),
+        links=link_tree(target, library.directory, context.dirs.share_links(name)),
         checker=album_checker(context),
         runner=ActionRunner(dry_run=dry_run, emit=context.emit, echo=True),
         settings=ShareSettings(dry_run),

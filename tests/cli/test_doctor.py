@@ -56,3 +56,19 @@ def test_doctor_warns_of_a_version_it_cannot_read(
         ExitCode.OK,
         ["warning  ffmpeg: ffmpeg -version printed no version"],
     )
+
+
+def test_doctor_reports_the_drift_of_each_target(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    mirror = f'share.targets.mirror = {{ links = "hardlink", root = "{tmp_path}" }}'
+    harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"', mirror)
+    code = harness.run(lambda ctx: doctor(ctx=ctx), CLAMD)
+    share = [line for line in harness.output_lines() if " share: " in line]
+    assert (code, share) == (
+        ExitCode.OK,
+        [
+            "ok       share: soulseek: no share rules",
+            "ok       share: mirror: no share rules",
+        ],
+    )

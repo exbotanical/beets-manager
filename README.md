@@ -1,7 +1,7 @@
 # beets-manager
 
 beets-manager checks downloaded music, imports it into a beets library, and shares
-library albums as symlinks. It loads beets as a Python library from its own
+library albums in share folders, as symlinks or hard links. It loads beets as a Python library from its own
 installation, the bundled beets. The system beets, which the operating system's
 package manager installs, provides the `beet` command.
 
@@ -54,17 +54,18 @@ global `--config PATH` names; a missing file means the defaults. Every default i
 in `src/beets_manager/config/defaults.toml`, and a user file replaces any of
 them. An invalid file stops every command with exit code 2.
 
-| Table          | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`      | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `share`, `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                             |
-| `[beets]`      | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
-| `[lookup]`     | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                   |
-| `[check]`      | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
-| `[import]`     | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                                                                                                                                                   |
-| `[vocabulary]` | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                  |
-| `[resources]`  | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                             |
-| `[logging]`    | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                      |
-| `[output]`     | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                    |
+| Table                  | Keys                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                      |
+| `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in); the Sharing section describes targets                                                                                                                                                                                                                                                            |
+| `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
+| `[lookup]`             | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                   |
+| `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
+| `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                                                                                                                                                   |
+| `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                  |
+| `[resources]`          | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                             |
+| `[logging]`            | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                      |
+| `[output]`             | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                    |
 
 Paths may start with `~`; every other path must be absolute.
 
@@ -236,10 +237,11 @@ beets-manager import --identify
 beets-manager status
 beets-manager -v status 'Steve Reich*'
 
-# Share an artist's albums, list the rules, and make the share match them.
-beets-manager share add --artist 'Nurse With Wound'
-beets-manager share list
-beets-manager share sync --dry-run
+# Share an artist's albums in the target soulseek, list the target's rules, and
+# make the target match them.
+beets-manager share add soulseek --artist 'Nurse With Wound'
+beets-manager share list soulseek
+beets-manager share sync soulseek --dry-run
 
 # Decode and test library files to find damage on disk.
 beets-manager audit 'albumartist:Godz'
@@ -432,18 +434,58 @@ interrupted; `import` takes it after its plans and before its questions. A first
 Ctrl+C finishes the release or the album in progress and imports nothing more; a
 second one rolls the album in progress back.
 
+## Sharing
+
+A share target is a named folder that receives the albums its rules select. The
+defaults define one target, `soulseek`, whose `root` is `~/soulseek/share` and whose
+`links` are `symlink`; each `[share.targets.NAME]` table of the configuration adds a
+target or changes one. A target's name starts with a letter or digit and contains
+only letters, digits, `_`, and `-`.
+
+Each target has its own rules file. `share add TARGET` stores one rule and
+`share remove TARGET` removes each rule equal to the one given; both then sync the
+target unless `--no-sync` is given. `share list TARGET` prints each rule and the
+albums it selects, and `share sync TARGET` makes the target's root equal the albums
+that its rules select, minus those that a rule with `--exclude` selects. Each
+subcommand takes the options that `beets-manager share COMMAND --help` lists. A
+target that the configuration does not define stops the command with exit code 2,
+and the completion script completes the names of the configured targets.
+
+A sync first runs every check on the albums that the target does not yet share,
+and changes nothing when a file fails a check. Each album appears in the root at its
+path in the library directory. `--dry-run` prints the changes and runs no checks.
+A `symlink` target holds one symlink per album folder. A `hardlink` target holds
+folders that mirror each album's folders, with one hard link per regular file:
+
+- The root and the library directory must be on one file system, because a hard
+  link cannot cross file systems; otherwise the sync fails before any change.
+- Tags written in place keep a link valid, because the link and the library file
+  are one file.
+- A library file replaced by a new file, such as one that an album replacement
+  writes, is linked again by the next sync.
+- Removing an album's rule, or the album from the library, removes its links on
+  the next sync, and then each folder that the removal leaves empty.
+
+The link record of a `hardlink` target lists each link that the target created,
+with its device and inode, and is updated after each change. The sync changes only
+a file that the record lists with that file's current device and inode. Any other
+file stays as it is, and such a file at the path of a wanted link stops the sync
+with exit code 1. A listed link that no longer exists is removed from the record
+on the next sync. A `symlink` target changes only symlinks.
+
 ## Files
 
-| What                            | Where                                                |
-| ------------------------------- | ---------------------------------------------------- |
-| Log, rotated                    | `~/.local/state/beets-manager/log/beets-manager.log` |
-| Check results, per release      | `~/.cache/beets-manager/plans/checks/`               |
-| Lookup results, per release     | `~/.cache/beets-manager/plans/lookups/`              |
-| Import sheets                   | `~/.local/state/beets-manager/import/`               |
-| Journals of imports in progress | `~/.local/state/beets-manager/journal/`              |
-| Lock                            | `~/.local/state/beets-manager/mutate.lock`           |
-| Measurement cache               | `~/.cache/beets-manager/checks.sqlite3`              |
-| Share rules                     | `~/.local/share/beets-manager/share.toml`            |
+| What                             | Where                                                |
+| -------------------------------- | ---------------------------------------------------- |
+| Log, rotated                     | `~/.local/state/beets-manager/log/beets-manager.log` |
+| Check results, per release       | `~/.cache/beets-manager/plans/checks/`               |
+| Lookup results, per release      | `~/.cache/beets-manager/plans/lookups/`              |
+| Import sheets                    | `~/.local/state/beets-manager/import/`               |
+| Journals of imports in progress  | `~/.local/state/beets-manager/journal/`              |
+| Lock                             | `~/.local/state/beets-manager/mutate.lock`           |
+| Measurement cache                | `~/.cache/beets-manager/checks.sqlite3`              |
+| Share rules, per target          | `~/.local/share/beets-manager/share/TARGET.toml`     |
+| Link record, per hardlink target | `~/.local/share/beets-manager/share/TARGET.links`    |
 
 Each run logs one `perf` record with its timings.
 

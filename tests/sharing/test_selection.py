@@ -18,11 +18,8 @@ def test_include_minus_exclude(tmp_path: Path) -> None:
         QueryRule(query="album::(?i)live", exclude=True),
     ]
     report = service.apply(service.plan(rules), PathPatterns(()))
-    assert (scenario.links(), report.shared, report.changes) == (
-        {
-            "Nurse With Wound/Chance (1979)": str(scenario.album(1)),
-            "The Godz/Contact High (1966)": str(scenario.album(3)),
-        },
+    assert (scenario.shared(), report.shared, report.changes) == (
+        ["Nurse With Wound/Chance (1979)", "The Godz/Contact High (1966)"],
         2,
         2,
     )

@@ -2,8 +2,13 @@
 
 [paths]
 ignore = []
-share = "~/soulseek/share"
 replaced = "/tmp/beets-manager/replaced"
+
+# Each share target by name: its root folder, and the kind of link that shares an
+# album there, "symlink" or "hardlink". A user config.toml adds targets.
+[share.targets.soulseek]
+links = "symlink"
+root = "~/soulseek/share"
 
 [beets]
 disabled_plugins = ["chroma"]

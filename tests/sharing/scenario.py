@@ -5,9 +5,11 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.actions import ActionRunner
 
 from beets_manager.checks.checks import Finding
-from beets_manager.sharing.links import LinkTree
+from beets_manager.config.model import LinkKind, ShareTarget
+from beets_manager.sharing.links import link_name
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
+from beets_manager.sharing.trees import link_tree
 from tests.fakes import FakeLibrary, album_record
 
 if TYPE_CHECKING:
@@ -15,8 +17,11 @@ if TYPE_CHECKING:
 
     from music_manager_runtime.scan import PathPatterns
 
+    from beets_manager.sharing.links import LinkTree
+
 # The albums of the library, by id: the library directory is "lib".
-# Albums 3 and 6 share a folder, so they would share as one link.
+# Albums 3 and 6 share a folder, so they would share as one link. Each album folder
+# holds one track.
 ALBUMS: tuple[tuple[int, str, str, str], ...] = (
     (1, "Nurse With Wound", "Chance", "Nurse With Wound/Chance (1979)"),
     (2, "Nurse With Wound", "Live", "Nurse With Wound/Live (1984)"),
@@ -56,10 +61,20 @@ class FakeChecker:
         ]
 
 
+TRACK = "01.flac"
+
+
 @dataclass
 class Scenario:
     root: Path
+    kind: LinkKind = LinkKind.SYMLINK
     emitted: list[str] = field(default_factory=list[str])
+
+    def __post_init__(self) -> None:
+        for album_id in range(1, len(ALBUMS) + 1):
+            album = self.album(album_id)
+            album.mkdir(parents=True, exist_ok=True)
+            _ = (album / TRACK).write_bytes(b"audio")
 
     @property
     def library_dir(self) -> Path:
@@ -68,6 +83,10 @@ class Scenario:
     @property
     def share(self) -> Path:
         return self.root / "share"
+
+    @property
+    def record(self) -> Path:
+        return self.root / "share.links"
 
     def album(self, album_id: int) -> Path:
         return self.library_dir / ALBUMS[album_id - 1][3]
@@ -90,14 +109,25 @@ class Scenario:
         return ShareService(
             library=self.library(),
             store=RuleStore(self.root / "share.toml"),
-            links=LinkTree(self.share),
+            links=self.tree(),
             checker=checker or FakeChecker(failing),
             runner=ActionRunner(dry_run=dry_run, emit=self.emitted.append, echo=True),
             settings=ShareSettings(dry_run),
         )
 
-    def links(self) -> dict[str, str]:
-        return {
-            str(name): str(target)
-            for name, target in LinkTree(self.share).links().items()
+    def tree(self) -> LinkTree:
+        target = ShareTarget(links=self.kind, root=self.share)
+        return link_tree(target, self.library_dir, self.record)
+
+    def share_albums(self, *album_ids: int) -> None:
+        wanted = {
+            link_name(self.album(i), self.library_dir): self.album(i) for i in album_ids
         }
+        _ = ActionRunner(dry_run=False, emit=lambda _: None).run(
+            self.tree().reconcile(wanted)
+        )
+
+    def shared(self) -> list[str]:
+        """Return the album folder names whose track the share serves."""
+        folders = sorted({folder for _, _, _, folder in ALBUMS})
+        return [folder for folder in folders if (self.share / folder / TRACK).is_file()]
