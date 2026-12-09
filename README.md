@@ -458,7 +458,8 @@ A `symlink` target holds one symlink per album folder. A `hardlink` target holds
 folders that mirror each album's folders, with one hard link per regular file:
 
 - The root and the library directory must be on one file system, because a hard
-  link cannot cross file systems; otherwise the sync fails before any change.
+  link cannot cross file systems. Every sync compares the two, and fails before
+  any change when they differ.
 - Tags written in place keep a link valid, because the link and the library file
   are one file.
 - A library file replaced by a new file, such as one that an album replacement
@@ -467,11 +468,12 @@ folders that mirror each album's folders, with one hard link per regular file:
   the next sync, and then each folder that the removal leaves empty.
 
 The link record of a `hardlink` target lists each link that the target created,
-with its device and inode, and is updated after each change. The sync changes only
-a file that the record lists with that file's current device and inode. Any other
-file stays as it is, and such a file at the path of a wanted link stops the sync
-with exit code 1. A listed link that no longer exists is removed from the record
-on the next sync. A `symlink` target changes only symlinks.
+with its inode, and is updated after each change. The sync changes only a regular
+file that the record lists with that file's current inode and that is on the
+library's file system at the time of the sync. Any other file stays as it is, and
+such a file at the path of a wanted link stops the sync with exit code 1. A listed
+link that no longer exists is removed from the record on the next sync. A
+`symlink` target changes only symlinks.
 
 ## Files
 

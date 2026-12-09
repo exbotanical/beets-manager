@@ -1,18 +1,18 @@
 import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beets_manager.errors import ShareError
 from beets_manager.sharing.links import remove_emptied_folders
-from beets_manager.sharing.record import file_id
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
     from music_manager_runtime.actions import Action
 
-    from beets_manager.sharing.record import FileId, LinkRecord
+    from beets_manager.sharing.record import LinkRecord
 
 
 def device_of(path: Path) -> int:
@@ -34,7 +34,7 @@ class CreateHardlink:
     def perform(self) -> None:
         link = self.root / self.name
         link.parent.mkdir(parents=True, exist_ok=True)
-        self.record.put(self.name, file_id(self.file.stat()))
+        self.record.put(self.name, self.file.stat().st_ino)
         link.hardlink_to(self.file)
 
 
@@ -74,8 +74,11 @@ class ForgetLink:
 class HardlinkTree:
     """Folders that mirror each album's, with a hard link to each regular file.
 
-    A file in the root is managed when ``record`` lists it with its current device
-    and inode; the tree changes no other file.
+    A file in the root is managed when ``record`` lists it with its current inode
+    and it is a regular file on the library's file system; the tree changes no
+    other file. An inode number identifies a file only within one file system, so
+    each sync compares the devices of the library and of each listed file, and the
+    record stores no device.
     """
 
     root: Path
@@ -90,7 +93,7 @@ class HardlinkTree:
             album
             for name, album in sorted(wanted.items())
             if any(
-                managed.get(link) != file_id(file.stat())
+                managed.get(link) != file.stat().st_ino
                 for link, file in _album_files(name, album)
             )
         )
@@ -106,21 +109,21 @@ class HardlinkTree:
         if blocked := sorted(
             link
             for link in files
-            if link not in managed and _identity(self.root / link) is not None
+            if link not in managed and _status(self.root / link) is not None
         ):
             message = f"not a managed link, so left as it is: {self.root / blocked[0]}"
             raise ShareError(message)
-        current = {link: file_id(file.stat()) for link, file in files.items()}
+        current = {link: file.stat().st_ino for link, file in files.items()}
         # A link whose library file has a new inode is removed, then added.
         removals: list[Action] = [
             RemoveHardlink(self.root, link, self.record)
-            for link, identity in sorted(managed.items())
-            if current.get(link) != identity
+            for link, inode in sorted(managed.items())
+            if current.get(link) != inode
         ]
         forgotten: list[Action] = [
             ForgetLink(link, self.record)
             for link in sorted(self.record.links())
-            if link not in files and _identity(self.root / link) is None
+            if link not in files and _status(self.root / link) is None
         ]
         additions: list[Action] = [
             CreateHardlink(self.root, link, file, self.record)
@@ -129,12 +132,23 @@ class HardlinkTree:
         ]
         return [*removals, *forgotten, *additions]
 
-    def _managed(self) -> dict[Path, FileId]:
+    def _managed(self) -> dict[Path, int]:
+        device = self.device(self.library)
         return {
-            link: identity
-            for link, identity in self.record.links().items()
-            if _identity(self.root / link) == identity
+            link: inode
+            for link, inode in self.record.links().items()
+            if self._is_link(self.root / link, inode, device)
         }
+
+    def _is_link(self, path: Path, inode: int, device: int) -> bool:
+        """Return whether ``path`` is the regular file ``inode`` on ``device``."""
+        status = _status(path)
+        return (
+            status is not None
+            and stat.S_ISREG(status.st_mode)
+            and status.st_ino == inode
+            and self.device(path) == device
+        )
 
     def _require_one_file_system(self) -> None:
         existing = self.root
@@ -157,9 +171,9 @@ def _album_files(name: Path, album: Path) -> Iterator[tuple[Path, Path]]:
                 yield name / file.relative_to(album), file
 
 
-def _identity(path: Path) -> FileId | None:
-    """Return the device and inode of ``path`` itself, or None when it is absent."""
+def _status(path: Path) -> os.stat_result | None:
+    """Return the status of ``path`` itself, or None when it is absent."""
     try:
-        return file_id(path.lstat())
+        return path.lstat()
     except FileNotFoundError:
         return None

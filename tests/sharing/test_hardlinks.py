@@ -1,18 +1,23 @@
+import os
 import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.actions import ActionRunner
+from pydantic import TypeAdapter
 
 from beets_manager.config.model import LinkKind
 from beets_manager.errors import ShareError
 from beets_manager.sharing.hardlinks import HardlinkTree
 from beets_manager.sharing.links import link_name
-from beets_manager.sharing.record import LinkRecord, file_id
+from beets_manager.sharing.record import LinkRecord
 from tests.sharing.scenario import TRACK, Scenario
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable
+
+    from beets_manager.sharing.links import LinkTree
 
 CHANCE = f"Nurse With Wound/Chance (1979)/{TRACK}"
 LIVE = f"Nurse With Wound/Live (1984)/{TRACK}"
@@ -30,10 +35,20 @@ def _wanted(scenario: Scenario, *album_ids: int) -> dict[Path, Path]:
 
 
 def _apply(scenario: Scenario, *album_ids: int) -> list[str]:
+    return _sync(scenario.tree(), _wanted(scenario, *album_ids))
+
+
+def _sync(tree: LinkTree, wanted: dict[Path, Path]) -> list[str]:
     emitted: list[str] = []
-    actions = scenario.tree().reconcile(_wanted(scenario, *album_ids))
+    actions = tree.reconcile(wanted)
     _ = ActionRunner(dry_run=False, emit=emitted.append, echo=True).run(actions)
     return emitted
+
+
+def _tree(scenario: Scenario, device: Callable[[Path], int]) -> HardlinkTree:
+    return HardlinkTree(
+        scenario.share, scenario.library_dir, LinkRecord(scenario.record), device
+    )
 
 
 def _files(root: Path) -> list[str]:
@@ -44,8 +59,8 @@ def _recorded(scenario: Scenario) -> dict[str, bool]:
     """Map each recorded path to whether the share file there is the recorded one."""
     return {
         str(name): (scenario.share / name).exists()
-        and file_id((scenario.share / name).stat()) == identity
-        for name, identity in LinkRecord(scenario.record).links().items()
+        and (scenario.share / name).stat().st_ino == inode
+        for name, inode in LinkRecord(scenario.record).links().items()
     }
 
 
@@ -61,10 +76,23 @@ def test_each_link_is_the_library_file_and_is_recorded(tmp_path: Path) -> None:
     _ = _apply(scenario, 1)
     link = (scenario.share / CHANCE).stat()
     file = (scenario.library_dir / CHANCE).stat()
-    assert (file_id(link), link.st_nlink, _recorded(scenario)) == (
-        file_id(file),
+    record = TypeAdapter(dict[str, object]).validate_json(scenario.record.read_text())
+    assert (os.path.samestat(link, file), link.st_nlink, record) == (
+        True,
         2,
-        {CHANCE: True},
+        {"links": {CHANCE: file.st_ino}},
+    )
+
+
+def test_links_stay_managed_when_the_device_number_changes(tmp_path: Path) -> None:
+    scenario = _scenario(tmp_path)
+    wanted = _wanted(scenario, 1, 2)
+    _ = _sync(_tree(scenario, lambda _: 32), wanted)
+    tree = _tree(scenario, lambda _: 49)
+    assert (tree.unshared(wanted), _sync(tree, wanted), _recorded(scenario)) == (
+        (),
+        [],
+        {CHANCE: True, LIVE: True},
     )
 
 
@@ -167,10 +195,10 @@ def test_an_unrecorded_file_at_a_wanted_path_is_left_as_it_is(
         file.hardlink_to(library_file)
     else:
         _ = file.write_bytes(library_file.read_bytes())
-    before = file_id(file.stat())
+    before = file.stat()
     with pytest.raises(ShareError):
         _ = scenario.tree().reconcile(_wanted(scenario, 1))
-    assert (_apply(scenario), file_id(file.stat())) == ([], before)
+    assert (_apply(scenario), os.path.samestat(file.stat(), before)) == ([], True)
 
 
 def test_a_recorded_link_that_a_file_replaced_is_left_as_it_is(
@@ -186,6 +214,38 @@ def test_a_recorded_link_that_a_file_replaced_is_left_as_it_is(
         [],
         b"another file",
     )
+
+
+def test_a_listed_file_on_another_file_system_is_left_as_it_is(
+    tmp_path: Path,
+) -> None:
+    scenario = _scenario(tmp_path)
+    _ = _apply(scenario, 1)
+    link = scenario.share / CHANCE
+    tree = _tree(scenario, lambda path: 2 if path == link else 1)
+    with pytest.raises(ShareError):
+        _ = tree.reconcile(_wanted(scenario, 1))
+    assert (_sync(tree, {}), link.read_bytes(), _recorded(scenario)) == (
+        [],
+        b"audio",
+        {CHANCE: True},
+    )
+
+
+@pytest.mark.parametrize(
+    "target",
+    [Path("lib", CHANCE), Path("absent")],
+    ids=["symlink-to-the-library-file", "dangling-symlink"],
+)
+def test_a_listed_symlink_is_left_as_it_is(tmp_path: Path, target: Path) -> None:
+    scenario = _scenario(tmp_path)
+    link = scenario.share / CHANCE
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / target)
+    LinkRecord(scenario.record).put(Path(CHANCE), link.lstat().st_ino)
+    with pytest.raises(ShareError):
+        _ = scenario.tree().reconcile(_wanted(scenario, 1))
+    assert (_apply(scenario), link.is_symlink()) == ([], True)
 
 
 @pytest.mark.parametrize(
@@ -237,7 +297,9 @@ def test_a_dry_run_leaves_the_record_as_it_is(tmp_path: Path) -> None:
     assert scenario.record.exists() is False
 
 
-@pytest.mark.parametrize("text", ["{", '{"links": {"a": [1]}}', "[]"])
+@pytest.mark.parametrize(
+    "text", ["{", '{"links": {"a": [1]}}', '{"links": {"a": [1, 2]}}', "[]"]
+)
 def test_an_unreadable_record_is_a_share_error(tmp_path: Path, text: str) -> None:
     scenario = _scenario(tmp_path)
     _ = scenario.record.write_text(text)
