@@ -114,6 +114,8 @@ class CheckSettings(FrozenModel):
     image_content_pattern: re.Pattern[str]
     band_edges_hz: BandEdges
     cutoff_drop_db: Annotated[float, Field(gt=0)]
+    # The share of a release's measured lossless files that may have a cutoff.
+    transcode_max_share: Annotated[float, Field(ge=0, lt=1)]
     audible_dbfs: float
     min_sample_rate_hz: Annotated[int, Field(gt=0)]
     max_damaged_frames: Annotated[int, Field(ge=0)]

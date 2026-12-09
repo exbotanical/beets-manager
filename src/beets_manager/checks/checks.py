@@ -102,6 +102,11 @@ class Check(ABC):
         self, subject: FileSubject, facts: MeasurementSource
     ) -> Iterator[Finding]: ...
 
+    def measures(self, subject: FileSubject, facts: MeasurementSource) -> bool:
+        """Return whether the check judged ``subject``, which it applies to."""
+        del subject, facts
+        return True
+
     def _finding(
         self,
         subject: FileSubject,
@@ -186,7 +191,10 @@ class FlacCheck(Check):
 
 
 class TranscodeCheck(Check):
+    """Finds the cutoff of a lossy source in each lossless file with band levels."""
+
     name: ClassVar[str] = "transcode"
+    revision: ClassVar[int] = 2
     requires: ClassVar[frozenset[str]] = frozenset({ContentCheck.name})
     measurements: ClassVar[tuple[type[Measurement], ...]] = (
         StreamMeasurement,
@@ -194,16 +202,16 @@ class TranscodeCheck(Check):
     )
 
     @override
+    def measures(self, subject: FileSubject, facts: MeasurementSource) -> bool:
+        return self._levels(facts) is not None
+
+    @override
     def evaluate(
         self, subject: FileSubject, facts: MeasurementSource
     ) -> Iterator[Finding]:
         stream = facts.get(StreamMeasurement)
-        if stream.sample_rate is None or not is_lossless(
-            stream.codec, self._settings.lossless_codecs
-        ):
-            return
-        levels = facts.get(AudioMeasurement).band_levels_dbfs
-        if levels is None:
+        levels = self._levels(facts)
+        if stream.sample_rate is None or levels is None:
             return
         thresholds = CutoffThresholds(
             drop_db=self._settings.cutoff_drop_db,
@@ -214,6 +222,14 @@ class TranscodeCheck(Check):
         cutoff = find_cutoff(levels, edges, stream.sample_rate, thresholds)
         if cutoff is not None:
             yield self._finding(subject, cutoff.describe())
+
+    def _levels(self, facts: MeasurementSource) -> tuple[float, ...] | None:
+        stream = facts.get(StreamMeasurement)
+        if stream.sample_rate is None or not is_lossless(
+            stream.codec, self._settings.lossless_codecs
+        ):
+            return None
+        return facts.get(AudioMeasurement).band_levels_dbfs
 
 
 class MalwareCheck(Check):

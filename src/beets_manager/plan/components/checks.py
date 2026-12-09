@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Protocol, override
 from music_manager_runtime.config import FrozenModel
 
 from beets_manager.checks.checks import Severity
+from beets_manager.checks.transcodes import within_transcode_share
 from beets_manager.errors import ToolError
 from beets_manager.plan.component import (
     Component,
@@ -64,7 +65,8 @@ class Inspection:
     """Checks the files of releases once, for every check component that asks.
 
     A release whose folder vanishes or changes during the checks is lost; the
-    other releases keep their findings.
+    other releases keep their findings. The cutoffs of a release within
+    ``transcode_max_share`` of its measured lossless files are warnings.
     """
 
     engine: Callable[[], FileChecker]
@@ -72,6 +74,7 @@ class Inspection:
     # Receive the files of each run before it, and its report after it.
     starting: Callable[[Sequence[ScannedFile]], None]
     report: Callable[[CheckReport], None]
+    transcode_max_share: float
     _done: dict[Path, Inspected] = field(default_factory=dict[Path, Inspected])
 
     def inspect(self, releases: Sequence[Release]) -> dict[Path, Inspected] | None:
@@ -96,7 +99,11 @@ class Inspection:
     def _check(self, releases: Sequence[Release]) -> dict[Path, Inspected] | None:
         files = [scanned for release in releases for scanned in release.files]
         self.starting(files)
-        report = self.engine().check(files)
+        report = within_transcode_share(
+            self.engine().check(files),
+            [release.path for release in releases],
+            self.transcode_max_share,
+        )
         self.report(report)
         if report.interrupted:
             return None

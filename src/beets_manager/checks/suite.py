@@ -41,9 +41,14 @@ class CheckSuite:
         return frozenset(m for check in self._checks for m in check.measurements)
 
     def evaluate(
-        self, subject: FileSubject, facts: MeasurementSource, failed: set[str]
+        self,
+        subject: FileSubject,
+        facts: MeasurementSource,
+        failed: set[str],
+        measured: set[str],
     ) -> list[Finding]:
-        # Adds the name of each check that reports a failure to ``failed``.
+        # Adds the name of each check that reports a failure to ``failed``, and of
+        # each check that judged the file to ``measured``.
         findings: list[Finding] = []
         for check in self._checks:
             if check.requires & failed or not check.applies(subject):
@@ -51,5 +56,7 @@ class CheckSuite:
             produced = list(check.evaluate(subject, facts))
             if any(finding.severity is Severity.FAILURE for finding in produced):
                 failed.add(check.name)
+            if check.measures(subject, facts):
+                measured.add(check.name)
             findings.extend(produced)
         return findings

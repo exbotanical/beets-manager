@@ -137,7 +137,7 @@ def test_findings(
     path = Path("/downloads/album") / name
     subject = FileSubject(path, Digest(bytes(32)), FileStamp(1, 0, 0, 0))
     suite = CheckSuite.from_settings(settings.check)
-    findings = suite.evaluate(subject, StaticFacts(measurements), set())
+    findings = suite.evaluate(subject, StaticFacts(measurements), set(), set())
     assert [finding.render() for finding in findings] == [
         f"{path}: {line}" for line in expected
     ]

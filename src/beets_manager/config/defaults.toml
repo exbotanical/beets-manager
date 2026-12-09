@@ -44,6 +44,10 @@ audio_content_pattern = "audio|flac|mpeg|ogg|wave|iso media|asf"
 image_content_pattern = "image"
 band_edges_hz = [13000, 14000, 15000, 16000, 17000, 18000, 19000, 20000]
 cutoff_drop_db = 30
+# A release or album passes the transcode check with warnings while at most
+# floor(transcode_max_share × N) of the N lossless files that the check measured
+# have a cutoff; with more, each cutoff fails.
+transcode_max_share = 0.10
 audible_dbfs = -90
 min_sample_rate_hz = 44100
 max_damaged_frames = 50

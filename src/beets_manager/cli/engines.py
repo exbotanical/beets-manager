@@ -15,6 +15,7 @@ from beets_manager.checks.facts import (
     required_tools,
 )
 from beets_manager.checks.suite import CheckSuite
+from beets_manager.checks.transcodes import within_transcode_share
 from beets_manager.cli import render
 from beets_manager.sharing.overriding import CheckedFiles
 from beets_manager.tools import programs
@@ -63,15 +64,20 @@ def run_checks(
 ) -> CheckReport:
     """Check every file under ``paths`` and print the findings between notices.
 
-    ``checks`` names the checks to run; None runs every check. Each failure that
+    ``checks`` names the checks to run; None runs every check. The cutoffs under
+    each of ``paths`` within ``check.transcode_max_share`` of the lossless files
+    that the transcode check measured there are warnings. Each failure that
     ``overridden`` accepts is reported as overridden. The files of no media are
     only counted, unless ``verbose``.
     """
-    suite = CheckSuite.from_settings(context.settings.check)
+    settings = context.settings.check
+    suite = CheckSuite.from_settings(settings)
     engine = check_engine(context, suite if checks is None else suite.select(checks))
     files = engine.scan(paths, skip_check)
     context.notify(render.check_start(files, engine.workers))
-    report = engine.check(files)
+    report = within_transcode_share(
+        engine.check(files), paths, settings.transcode_max_share
+    )
     if overridden is not None:
         report = _with_overrides(report, overridden)
     findings = report.findings

@@ -46,6 +46,8 @@ class CheckReport:
     findings: tuple[Finding, ...]
     # Every file hashed, which is every file given unless a signal stopped the run.
     subjects: tuple[FileSubject, ...]
+    # The files that each check judged, by the check's name.
+    measured: Mapping[str, frozenset[Path]]
     files: int
     total_bytes: int
     checked: int
@@ -79,6 +81,7 @@ class _GroupResult:
     subjects: tuple[FileSubject, ...]
     findings: tuple[Finding, ...]
     failed: dict[Path, set[str]]
+    measured: dict[Path, set[str]]
     facts: Facts
     # The override key of the group's content, which each finding carries.
     key: str
@@ -140,6 +143,7 @@ class CheckEngine:
         return CheckReport(
             findings=tuple(sorted(findings, key=lambda f: os.fsencode(f.render()))),
             subjects=tuple(subjects),
+            measured=_measured(results),
             files=len(files),
             total_bytes=sum(scanned.stamp.size for scanned in files),
             checked=sum(len(result.subjects) for result in results),
@@ -268,13 +272,19 @@ class CheckEngine:
             checkpoint=self.shutdown.checkpoint,
         )
         failed: dict[Path, set[str]] = {}
+        measured: dict[Path, set[str]] = {}
         findings: list[Finding] = []
         for subject in task.subjects:
             failed[subject.path] = set()
-            findings.extend(suite.evaluate(subject, facts, failed[subject.path]))
+            measured[subject.path] = set()
+            findings.extend(
+                suite.evaluate(
+                    subject, facts, failed[subject.path], measured[subject.path]
+                )
+            )
         key = override_key(first.digest, facts.resolved(AudioMeasurement))
         keyed = tuple(replace(finding, key=key) for finding in findings)
-        return _GroupResult(task.subjects, keyed, failed, facts, key)
+        return _GroupResult(task.subjects, keyed, failed, measured, facts, key)
 
     def _record(self, result: _GroupResult, run: _Run) -> None:
         for subject in result.subjects:
@@ -360,7 +370,10 @@ class CheckEngine:
                 findings.extend(
                     replace(finding, key=result.key)
                     for finding in suite.evaluate(
-                        subject, facts, result.failed[subject.path]
+                        subject,
+                        facts,
+                        result.failed[subject.path],
+                        result.measured[subject.path],
                     )
                 )
         return findings
@@ -377,6 +390,15 @@ def _group(subjects: Iterable[FileSubject]) -> dict[Digest, tuple[FileSubject, .
     for subject in subjects:
         groups.setdefault(subject.digest, []).append(subject)
     return {digest: tuple(group) for digest, group in groups.items()}
+
+
+def _measured(results: Iterable[_GroupResult]) -> dict[str, frozenset[Path]]:
+    by_check: dict[str, set[Path]] = {}
+    for result in results:
+        for path, names in result.measured.items():
+            for name in names:
+                by_check.setdefault(name, set()).add(path)
+    return {name: frozenset(paths) for name, paths in by_check.items()}
 
 
 def _unchanged(subjects: Iterable[FileSubject]) -> bool:

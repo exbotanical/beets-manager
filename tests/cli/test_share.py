@@ -21,10 +21,12 @@ from beets_manager.sharing.store import RuleStore
 from beets_manager.sharing.symlinks import SymlinkTree
 from tests.beets_env import AlbumSpec
 from tests.cli.harness import Harness
+from tests.transcodes import SHARE_CASES, SHARE_IDS, Verdict, lossless_files
 
 if TYPE_CHECKING:
     from beets_manager.sharing.rules import ShareRule
     from tests.beets_env import BeetsEnv
+    from tests.transcodes import ShareCase
 
 TARGET = "soulseek"
 NURSE = RuleOptions(artist="Nurse With Wound")
@@ -390,4 +392,39 @@ def test_a_recorded_override_holds_until_the_file_changes(
         ExitCode.OK,
         " content 01.mp3: data. Justification: a spoken word track",
         expected,
+    )
+
+
+SYNC_OUTCOMES = {
+    Verdict.PASSED: (ExitCode.OK, ["The Godz/Contact High"], 0, 0),
+    Verdict.WARNED: (ExitCode.OK, ["The Godz/Contact High"], 1, 0),
+    Verdict.FAILED: (ExitCode.FAILURE, list[str](), 0, 1),
+}
+
+
+@pytest.mark.parametrize("case", SHARE_CASES, ids=SHARE_IDS)
+def test_a_sync_links_an_album_whose_cutoffs_are_within_its_share(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    case: ShareCase,
+) -> None:
+    ratio, files, cutoffs, verdict = case
+    _seed(beets_env)
+    album = beets_env.music / "The Godz/Contact High"
+    recordings = lossless_files(album, files, cutoffs)
+    harness = Harness(
+        tmp_path,
+        f'beets.config_dir = "{beets_env.root}"',
+        f"check.transcode_max_share = {ratio}",
+    )
+    RuleStore(harness.dirs.share_rules(TARGET)).add(ArtistRule(artist="The Godz"))
+    code = harness.run(lambda ctx: sync_share(TARGET, ctx=ctx), [*CLAMD, *recordings])
+    transcodes = [line for line in harness.output_lines() if ": transcode: " in line]
+    warned = [line for line in transcodes if line.endswith(" (warning)")]
+    expected_code, links, warned_files, failed_files = SYNC_OUTCOMES[verdict]
+    assert (code, _links(tmp_path), len(warned), len(transcodes) - len(warned)) == (
+        expected_code,
+        links,
+        warned_files * cutoffs,
+        failed_files * cutoffs,
     )

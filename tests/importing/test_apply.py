@@ -33,6 +33,7 @@ from tests.cli.albums import JPEG, PNG, AlbumFolder, release
 from tests.cli.harness import Harness
 from tests.editor import sheet
 from tests.plugins.fakesource import FakeCatalog, FakeRelease
+from tests.transcodes import CUTOFF_PCM, GENUINE_PCM
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -1055,4 +1056,49 @@ def test_a_given_reason_justifies_every_override_without_asking(
         ExitCode.OK,
         [],
         f"the tape is damaged [sha256 {sha256_file(imported).hex()}]",
+    )
+
+
+PROBE_FLAC = b'{"streams": [{"codec_name": "flac", "sample_rate": "44100"}]}'
+TEN = release(
+    "rel-ten", "Steve Reich", "Ten Pieces", [f"Piece {n}" for n in range(1, 11)]
+)
+
+
+def test_an_album_within_its_share_of_cutoffs_imports_and_shares_with_a_warning(
+    world: World,
+) -> None:
+    folder = world.folder("ten", TEN)
+    _sharing(world)
+    world.recordings = [
+        *(
+            recording
+            for number in range(1, 11)
+            for recording in (
+                (
+                    ("*/ffprobe", str(folder / f"{number:02}.flac")),
+                    Recording(stdout=PROBE_FLAC),
+                ),
+                (
+                    ("*/ffmpeg", str(folder / f"{number:02}.flac"), "f32le"),
+                    Recording(stdout=CUTOFF_PCM if number == 1 else GENUINE_PCM),
+                ),
+            )
+        ),
+        *world.recordings,
+    ]
+    code = world.run([folder], CONFIRMED, [_noise(folder)])
+    asked = [p for p in world.harness.prompter.prompts if "justification" in p]
+    warned = [line for line in world.harness.output_lines() if "transcode" in line]
+    imported = world.env.music / "Steve Reich/Ten Pieces/01 Piece 1.flac"
+    # The import's plan, then the share step of each of the two targets.
+    assert (code, asked, _overrides(world), _shared(world)[0], warned) == (
+        ExitCode.OK,
+        [],
+        [""],
+        ["Steve Reich/Ten Pieces"],
+        [
+            "  warnings      1 file (transcode: 89 dB drop at 17 kHz)",
+            *[f"{imported}: transcode: 89 dB drop at 17 kHz (warning)"] * 2,
+        ],
     )

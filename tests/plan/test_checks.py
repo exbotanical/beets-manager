@@ -22,14 +22,16 @@ from beets_manager.plan.runner import ComponentRunner
 from beets_manager.plan.store import ResultStore
 from beets_manager.releases.release import ReleaseScanner
 from tests.plan.fakes import release
+from tests.transcodes import SHARE_CASES, SHARE_IDS, Verdict
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from music_manager_runtime.scan import ScannedFile
 
     from beets_manager.releases.release import Release
+    from tests.transcodes import ShareCase
 
 SCANNER = ReleaseScanner(PathPatterns(()), frozenset({"flac"}))
 
@@ -42,6 +44,9 @@ class FakeChecker:
     """
 
     findings: Sequence[Finding] = ()
+    measured: Mapping[str, frozenset[Path]] = field(
+        default_factory=dict[str, "frozenset[Path]"]
+    )
     meanwhile: Callable[[], None] = lambda: None
     fail: type[Exception] | None = None
     interrupted: bool = False
@@ -57,6 +62,10 @@ class FakeChecker:
         return CheckReport(
             findings=tuple(f for f in self.findings if f.path in paths),
             subjects=(),
+            measured={
+                name: frozenset(p for p in measured if p in paths)
+                for name, measured in self.measured.items()
+            },
             files=len(files),
             total_bytes=0,
             checked=len(files),
@@ -69,9 +78,14 @@ class FakeChecker:
 
 
 def _plan(
-    tmp_path: Path, checker: FakeChecker, releases: Sequence[Release]
+    tmp_path: Path,
+    checker: FakeChecker,
+    releases: Sequence[Release],
+    transcode_max_share: float = 0.1,
 ) -> list[Plan | Skipped]:
-    inspection = Inspection(lambda: checker, SCANNER, lambda _: None, lambda _: None)
+    inspection = Inspection(
+        lambda: checker, SCANNER, lambda _: None, lambda _: None, transcode_max_share
+    )
     components = [CheckComponent(check, "s", inspection) for check in CHECK_TYPES]
     stores = {Store.CHECKS: ResultStore(tmp_path / "cache")}
     shutdown = ShutdownController(list[str]().append)
@@ -170,3 +184,30 @@ def test_interrupted_checks_judge_nothing(tmp_path: Path) -> None:
         tmp_path, FakeChecker(interrupted=True), [release(tmp_path / "one")]
     )
     assert _state(planned, "malware") == NotRun()
+
+
+TRANSCODE_STATES = {
+    Verdict.PASSED: ("pass", set[Severity]()),
+    Verdict.WARNED: ("pass", {Severity.WARNING}),
+    Verdict.FAILED: ("fail", {Severity.FAILURE}),
+}
+
+
+@pytest.mark.parametrize("case", SHARE_CASES, ids=SHARE_IDS)
+def test_a_release_passes_transcode_with_warnings_within_its_share_of_cutoffs(
+    tmp_path: Path, case: ShareCase
+) -> None:
+    ratio, files, cutoffs, verdict = case
+    names = [f"{number:03}.flac" for number in range(1, files + 1)]
+    one = release(tmp_path / "one", *names, "cover.jpg")
+    paths = [one.path / name for name in names]
+    findings = [Finding(path, "transcode", "89 dB drop at 17 kHz") for path in paths]
+    checker = FakeChecker(findings[:cutoffs], measured={"transcode": frozenset(paths)})
+    (planned,) = _plan(tmp_path, checker, [one], ratio)
+    state = planned.states["transcode"] if isinstance(planned, Plan) else None
+    assert isinstance(state, CheckResult)
+    severities = {finding.severity for finding in state.findings}
+    assert (state.status.value, severities, len(state.findings)) == (
+        *TRANSCODE_STATES[verdict],
+        cutoffs,
+    )

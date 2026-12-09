@@ -75,7 +75,13 @@ def check_components(context: AppContext) -> list[Component]:
     def report(checked: CheckReport) -> None:
         context.notify(render.check_summary(checked, deleted_on_import=True))
 
-    inspection = Inspection(engine, release_scanner(context), starting, report)
+    inspection = Inspection(
+        engine,
+        release_scanner(context),
+        starting,
+        report,
+        settings.transcode_max_share,
+    )
     digest = settings_digest(settings)
     return [CheckComponent(check, digest, inspection) for check in CHECK_TYPES]
 
