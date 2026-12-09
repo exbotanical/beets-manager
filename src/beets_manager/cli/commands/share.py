@@ -333,6 +333,6 @@ def _report(context: AppContext, name: str, report: SyncReport) -> ExitCode:
     for album in report.skipped:
         context.warn(render.skipped_release(album, render.SHARE_CHECK_FAILED))
     if report.skipped:
-        context.warn(render.share_check_hint(name))
+        context.warn(render.share_check_hint(name, report.findings))
     context.notify(render.share_summary(report))
     return ExitCode.FAILURE if report.skipped else ExitCode.OK

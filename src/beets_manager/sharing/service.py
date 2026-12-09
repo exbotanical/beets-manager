@@ -156,7 +156,9 @@ class ShareService:
         A failure passes when the album records its override, or when
         ``overriding`` overrides it, which records the override once the links
         changed. A full plan removes every other link but those of the albums
-        that failed; a scoped plan removes none.
+        that failed; a scoped plan removes none. An ``overriding`` that matches
+        only failures that no override accepts stops the sync before any link
+        changes.
         """
         checking = bool(plan.unshared) and not self.settings.dry_run
         recorded = AlbumOverrides([plan.albums[album] for album in plan.unshared])
@@ -169,6 +171,7 @@ class ShareService:
             if checking
             else CheckedFiles((), ())
         )
+        overriding.ensure_overridable(checked.findings)
         failed = _failed(plan.unshared, checked.findings)
         records = {
             album: lines

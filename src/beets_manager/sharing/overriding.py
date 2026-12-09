@@ -2,7 +2,9 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from beets_manager.checks.checks import Severity
+from music_manager_runtime.errors import UsageError
+
+from beets_manager.checks.checks import Severity, overridable
 from beets_manager.checks.overrides import Justified, override_line, suggestion
 
 if TYPE_CHECKING:
@@ -14,6 +16,10 @@ if TYPE_CHECKING:
 
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.overrides import AlbumOverrides, Justify
+
+
+# The severities of a failure before and after an override accepts it.
+_FAILING = frozenset({Severity.FAILURE, Severity.OVERRIDDEN})
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +44,23 @@ class Overriding:
 
     def overrides(self, recorded: AlbumOverrides, finding: Finding) -> bool:
         return recorded.recorded(finding) or self.skip.matches(finding.path)
+
+    def ensure_overridable(self, findings: Sequence[Finding]) -> None:
+        """Refuse a ``skip`` that matches only failures that no override accepts.
+
+        The usage error names each file of ``findings`` that ``skip`` matches.
+        """
+        matched = [
+            finding
+            for finding in findings
+            if finding.severity in _FAILING and self.skip.matches(finding.path)
+        ]
+        if not matched or any(overridable(finding.check) for finding in matched):
+            return
+        checks = ", ".join(sorted({finding.check for finding in matched}))
+        files = ", ".join(sorted({str(finding.path) for finding in matched}))
+        message = f"--skip-check cannot override a failure of {checks}: {files}"
+        raise UsageError(message)
 
     def records(
         self, album: Path, checked: CheckedFiles, recorded: AlbumOverrides

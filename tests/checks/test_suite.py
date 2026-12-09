@@ -124,7 +124,7 @@ FIXTURES: list[tuple[str, list[Measurement], list[str]]] = [
     (
         "06.mp3",
         _mp3(_audio(), MalwareMeasurement(signature="Eicar-Test-Signature")),
-        ["malware: Eicar-Test-Signature"],
+        ["malware: Eicar-Test-Signature (cannot be overridden)"],
     ),
     ("07.mp3", _mp3(_audio(damaged=1)), ["decode: 1 damaged frame (warning)"]),
     ("08.mp3", _mp3(_audio(damaged=50)), ["decode: 50 damaged frames (warning)"]),

@@ -5,7 +5,14 @@ from music_manager_runtime.errors import AppError
 from rich.filesize import decimal
 from rich.text import Text
 
-from beets_manager.checks.checks import NOT_MEDIA, WARNING_SUFFIX, Severity, TypeCheck
+from beets_manager.checks.checks import (
+    NOT_MEDIA,
+    NOT_OVERRIDABLE_SUFFIX,
+    WARNING_SUFFIX,
+    Severity,
+    TypeCheck,
+    overridable,
+)
 from beets_manager.doctor.probes import Status
 from beets_manager.files import file_extension
 from beets_manager.importing.proposals import describe_candidate
@@ -134,11 +141,25 @@ def share_backlog(name: str, others: int) -> str:
     )
 
 
-def share_check_hint(name: str) -> str:
-    return (
+def share_check_hint(name: str, findings: Iterable[Finding]) -> str:
+    """Return the hint for the albums that the failures among ``findings`` skipped.
+
+    The hint suggests --skip-check only when an override may accept a failure,
+    and names each check whose failures no override accepts.
+    """
+    failing = [f.check for f in findings if f.severity is Severity.FAILURE]
+    fixed = ", ".join(sorted({check for check in failing if not overridable(check)}))
+    if fixed and all(not overridable(check) for check in failing):
+        return (
+            f"fix or replace the files above; a failure of {fixed} cannot be overridden"
+        )
+    hint = (
         "fix the files above, or run beets-manager share sync"
         f" {name} --skip-check GLOB to share them as they are"
     )
+    if fixed:
+        hint += f"; --skip-check cannot override a failure of {fixed}"
+    return hint
 
 
 def share_stopped(rule: ShareRule) -> str:
@@ -333,8 +354,13 @@ def _state_text(spec: Spec, state: State, *, overridden: bool) -> str:
         case Result() if overridden:
             return f"overridden: {state.reason}"
         case Result():
-            hint = SKIP_HINT if spec.skippable else ""
-            return f"fail: {state.reason}{hint}"
+            return f"fail: {state.reason}{_fail_hint(spec)}"
+
+
+def _fail_hint(spec: Spec) -> str:
+    if not overridable(spec.name):
+        return NOT_OVERRIDABLE_SUFFIX
+    return SKIP_HINT if spec.skippable else ""
 
 
 def _cell(state: State) -> str:

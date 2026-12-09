@@ -6,7 +6,7 @@ from music_manager_runtime.priority import worker_count
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 
 from beets_manager.checks.analyzers import AnalyzerContext
-from beets_manager.checks.checks import Severity, TypeCheck
+from beets_manager.checks.checks import Severity, TypeCheck, overridable
 from beets_manager.checks.engine import CheckEngine
 from beets_manager.checks.facts import (
     AnalyzerRegistry,
@@ -67,8 +67,8 @@ def run_checks(
     ``checks`` names the checks to run; None runs every check. The cutoffs under
     each of ``paths`` within ``check.transcode_max_share`` of the lossless files
     that the transcode check measured there are warnings. Each failure that
-    ``overridden`` accepts is reported as overridden. The files of no media are
-    only counted, unless ``verbose``.
+    ``overridden`` accepts, of a check that an override may accept, is reported
+    as overridden. The files of no media are only counted, unless ``verbose``.
     """
     settings = context.settings.check
     suite = CheckSuite.from_settings(settings)
@@ -103,7 +103,9 @@ def album_checker(context: AppContext) -> AlbumChecker:
 def _with_overrides(report: CheckReport, overridden: Overrides) -> CheckReport:
     findings = tuple(
         replace(finding, severity=Severity.OVERRIDDEN)
-        if finding.severity is Severity.FAILURE and overridden(finding)
+        if finding.severity is Severity.FAILURE
+        and overridable(finding.check)
+        and overridden(finding)
         else finding
         for finding in report.findings
     )

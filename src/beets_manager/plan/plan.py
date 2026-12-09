@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from beets_manager.checks.checks import overridable
 from beets_manager.plan.component import Result
 
 if TYPE_CHECKING:
@@ -77,8 +78,9 @@ class Verdict:
 def judge(plan: Plan, *, skip_check: bool) -> Verdict:
     """Accept a plan whose components all pass, or whose failures ``skip_check`` takes.
 
-    --skip-check accepts only the failures of skippable components; a component
-    that did not run, or that a failed dependency blocked, always stops the import.
+    --skip-check accepts only the failures of skippable components that an
+    override may accept; a component that did not run, or that a failed
+    dependency blocked, always stops the import.
     """
     blocking: list[str] = []
     overridden: list[str] = []
@@ -86,7 +88,12 @@ def judge(plan: Plan, *, skip_check: bool) -> Verdict:
         state = plan.states[spec.name]
         if passed(state):
             continue
-        if skip_check and spec.skippable and isinstance(state, Result):
+        if (
+            skip_check
+            and spec.skippable
+            and overridable(spec.name)
+            and isinstance(state, Result)
+        ):
             overridden.append(spec.name)
         else:
             blocking.append(spec.name)

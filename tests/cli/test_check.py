@@ -116,7 +116,7 @@ def test_each_check_of_a_release_prints_its_first_failure(
         ExitCode.FAILURE,
         [
             f"FAIL {album}",
-            "  malware       fail: 06.mp3: Eicar-Test-Signature",
+            "  malware       fail: 06.mp3: Eicar-Test-Signature (cannot be overridden)",
             "  content       fail: 05.mp3: ASCII text",
             (
                 "  decode        fail: 02.flac: ffmpeg cannot decode the file, and 1"
@@ -164,7 +164,7 @@ def test_skip_check_passes_a_release_whose_failures_it_skips(
     )
     assert (code, run.output_lines()[1]) == (
         expected,
-        "  malware       fail: 01.mp3: Eicar-Test-Signature"
+        "  malware       fail: 01.mp3: Eicar-Test-Signature (cannot be overridden)"
         if infected
         else "  decode        overridden: 01.mp3: 51 damaged frames",
     )

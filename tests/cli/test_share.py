@@ -1,3 +1,4 @@
+import hashlib
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -392,6 +393,149 @@ def test_a_recorded_override_holds_until_the_file_changes(
         ExitCode.OK,
         " content 01.mp3: data. Justification: a spoken word track",
         expected,
+    )
+
+
+EMPTY_KEY = f"sha256 {hashlib.sha256(b'').hexdigest()}"
+SIGNATURE = "Eicar-Test-Signature"
+
+
+def _infected(path: Path) -> list[tuple[tuple[str, ...], Recording]]:
+    found = f"{path}: {SIGNATURE} FOUND\n".encode()
+    return [
+        (("*/clamdscan", "--ping"), Recording()),
+        (("*/clamdscan", "--file-list=*"), Recording(returncode=1, stdout=found)),
+    ]
+
+
+def _godz(env: BeetsEnv, name: str, overrides: str = "") -> Path:
+    """Add The Godz with one empty file ``name``, and return the file."""
+    folder = env.music / "The Godz/Contact High"
+    folder.mkdir(parents=True)
+    flexible = {"check_overrides": overrides} if overrides else {}
+    _ = env.add_album(AlbumSpec("The Godz", "Contact High", folder, flexible=flexible))
+    path = folder / name
+    path.touch()
+    return path
+
+
+@pytest.mark.parametrize(
+    ("recorded", "infected", "expected"),
+    [
+        (
+            (
+                "01.mp3",
+                (
+                    "2026-12-09 content 01.mp3: data. Justification: a spoken word"
+                    f" track [{EMPTY_KEY}]"
+                ),
+            ),
+            False,
+            (ExitCode.OK, ["The Godz/Contact High"]),
+        ),
+        (
+            (
+                "setup.exe",
+                (
+                    f"2026-12-09 malware setup.exe: {SIGNATURE}. Justification: a"
+                    f" false positive [{EMPTY_KEY}]"
+                ),
+            ),
+            True,
+            (ExitCode.FAILURE, list[str]()),
+        ),
+    ],
+    ids=["content", "malware"],
+)
+def test_a_recorded_override_of_malware_never_matches(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    recorded: tuple[str, str],
+    *,
+    infected: bool,
+    expected: tuple[ExitCode, list[str]],
+) -> None:
+    """``recorded`` is the album's one file and the line that overrides its failure."""
+    path = _godz(beets_env, *recorded)
+    recordings = _infected(path) if infected else [*CLAMD, FAILING_MP3]
+    harness = _harness(tmp_path, beets_env)
+    RuleStore(harness.dirs.share_rules(TARGET)).add(ArtistRule(artist="The Godz"))
+    code = harness.run(lambda ctx: sync_share(TARGET, ctx=ctx), recordings)
+    assert (code, _links(tmp_path)) == expected
+
+
+def test_a_glob_overrides_content_but_never_malware(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    mp3 = _godz(beets_env, "01.mp3")
+    harness = _harness(tmp_path, beets_env)
+    RuleStore(harness.dirs.share_rules(TARGET)).add(ArtistRule(artist="The Godz"))
+    options = SyncOptions(skip_check=("*/01.mp3",), reason="a spoken word track")
+    code = harness.run(
+        lambda ctx: sync_share(TARGET, options=options, ctx=ctx),
+        [*_infected(mp3), FAILING_MP3],
+        terminal=False,
+    )
+    summary = [line for line in harness.notice_lines() if "; cache " in line][-1]
+    (album,) = beets_env.open().albums()
+    assert (
+        code,
+        _links(tmp_path),
+        summary.split("; ")[1],
+        album.check_overrides,
+        f"{mp3}: malware: {SIGNATURE} (cannot be overridden)" in harness.output_lines(),
+    ) == (ExitCode.FAILURE, [], "1 failure, 0 warnings, 1 overridden", "", True)
+
+
+@pytest.mark.parametrize(
+    ("name", "hint"),
+    [
+        (
+            "setup.exe",
+            "fix or replace the files above; a failure of malware cannot be overridden",
+        ),
+        (
+            "01.mp3",
+            (
+                "fix the files above, or run beets-manager share sync"
+                f" {TARGET} --skip-check GLOB to share them as they are; --skip-check"
+                " cannot override a failure of malware"
+            ),
+        ),
+    ],
+    ids=["malware-only", "malware-and-content"],
+)
+def test_the_skip_hint_names_the_failures_that_cannot_be_overridden(
+    beets_env: BeetsEnv, tmp_path: Path, name: str, hint: str
+) -> None:
+    infected = _godz(beets_env, name)
+    harness = _harness(tmp_path, beets_env)
+    RuleStore(harness.dirs.share_rules(TARGET)).add(ArtistRule(artist="The Godz"))
+    code = harness.run(
+        lambda ctx: sync_share(TARGET, ctx=ctx), [*_infected(infected), FAILING_MP3]
+    )
+    assert (code, harness.notice_lines()[-2]) == (
+        ExitCode.FAILURE,
+        f"beets-manager: {hint}",
+    )
+
+
+def test_a_glob_that_matches_only_malware_is_a_usage_error(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    infected = _godz(beets_env, "setup.exe")
+    harness = _harness(tmp_path, beets_env)
+    RuleStore(harness.dirs.share_rules(TARGET)).add(ArtistRule(artist="The Godz"))
+    options = SyncOptions(skip_check=("*/setup.exe",), reason="a false positive")
+    with pytest.raises(UsageError):
+        _ = harness.run(
+            lambda ctx: sync_share(TARGET, options=options, ctx=ctx),
+            _infected(infected),
+            terminal=False,
+        )
+    assert (_links(tmp_path), beets_env.open().albums()[0].check_overrides) == (
+        [],
+        "",
     )
 
 

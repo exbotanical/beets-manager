@@ -319,11 +319,11 @@ def test_malware_permanent_audio_versioned(
         ),
     ]
     assert [_lines(report, album) for report in runs] == [
-        ["01.flac: malware: Eicar-Test-Signature"],
-        ["01.flac: malware: Eicar-Test-Signature"],
+        ["01.flac: malware: Eicar-Test-Signature (cannot be overridden)"],
+        ["01.flac: malware: Eicar-Test-Signature (cannot be overridden)"],
         [
             "01.flac: decode: ffmpeg cannot decode the file",
-            "01.flac: malware: Eicar-Test-Signature",
+            "01.flac: malware: Eicar-Test-Signature (cannot be overridden)",
         ],
     ]
 
@@ -428,4 +428,4 @@ def test_a_stopped_scan_keeps_the_chunks_it_finished(
         resumed.cache_hits,
         resumed.cache_misses,
         _lines(resumed, album),
-    ) == (True, 1, 1, ["big.flac: malware: Test-Signature"])
+    ) == (True, 1, 1, ["big.flac: malware: Test-Signature (cannot be overridden)"])

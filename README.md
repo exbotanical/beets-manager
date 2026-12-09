@@ -239,7 +239,7 @@ the display.
 release's folder, then one line per component that did not pass, with its reason;
 a check names its first failing file and counts the other files that fail it. A failure that
 `--skip-check` would skip ends with `(--skip-check skips it)`; one that it skips
-reads `overridden`. After the components come the matched release, the folder
+reads `overridden`; a `malware` failure ends with `(cannot be overridden)`. After the components come the matched release, the folder
 that it would get in the library, the next two candidates, the library album that
 it would replace, a line that counts the files that are neither audio nor
 artwork, such as an `.m3u`, `.sfv`, or `Thumbs.db` file, and lists their
@@ -660,8 +660,8 @@ A sync first runs every check on the albums that the target does not yet share.
 An album with a file that fails a check is skipped with a warning and keeps the
 links it has; every other album is shared, and the sync exits with code 1 when it
 skipped an album. A failure that the album's `check_overrides` field records,
-or that `--skip-check GLOB` overrides, does not skip the album, as
-[Check overrides](#check-overrides) describes. Each album appears in the root at its path in the library
+or that `--skip-check GLOB` overrides, does not skip the album, and a `malware`
+failure always skips it, as [Check overrides](#check-overrides) describes. Each album appears in the root at its path in the library
 directory. `--dry-run` prints the changes and runs no checks.
 A `symlink` target holds one symlink per album folder. A `hardlink` target holds
 folders that mirror each album's folders, with one hard link per regular file:
@@ -689,8 +689,8 @@ link that no longer exists is removed from the record on the next sync. A
 `import --skip-check` and `share add|remove|sync --skip-check GLOB` override
 failing checks. `import --skip-check` overrides the failures of the checks that
 it skips; `share --skip-check GLOB`, which is repeatable, runs every check and
-overrides each failure, of any check, of a file whose absolute path the glob
-matches. Each check whose failures a command overrides in an album needs a
+overrides each failure, of any check but `malware`, of a file whose absolute
+path the glob matches. Each check whose failures a command overrides in an album needs a
 justification. On a terminal, the command prints the album's folder and asks
 once per check, with a suggestion built from the failures:
 
@@ -704,6 +704,14 @@ and asks nothing; runs of whitespace in it become one space, and an empty TEXT
 stops the command with exit code 2. A `share` command that overrides without a
 terminal on standard input needs `--reason`, and stops with exit code 2 without
 it; `import` needs a terminal in any case.
+
+A `malware` finding cannot be overridden. `import --skip-check`, `share --skip-check GLOB`, and a line of `check_overrides` that names `malware` accept
+no `malware` failure, and no command asks for its justification. The failure
+fails its release or album and ends with `(cannot be overridden)`, and the
+hint after a skipped album suggests `--skip-check` only for the failures that
+an override accepts. A `share`
+command whose globs match only `malware` failures stops with exit code 2, before
+any link changes, and names each matched file.
 
 When the override takes effect, after `import` imports the album or after a
 sync changes the links, the command appends one line per failing file to the

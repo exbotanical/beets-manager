@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 WARNING_SUFFIX = " (warning)"
 OVERRIDDEN_SUFFIX = " (overridden)"
+NOT_OVERRIDABLE_SUFFIX = " (cannot be overridden)"
 NOT_MEDIA = "neither audio nor artwork"
 FLAC_EXTENSION = "flac"
 
@@ -56,9 +57,10 @@ class Finding:
             Severity.WARNING: WARNING_SUFFIX,
             Severity.OVERRIDDEN: OVERRIDDEN_SUFFIX,
         }
-        return (
-            f"{self.path}: {self.check}: {self.detail}{suffixes.get(self.severity, '')}"
-        )
+        suffix = suffixes.get(self.severity, "")
+        if self.severity is Severity.FAILURE and not overridable(self.check):
+            suffix = NOT_OVERRIDABLE_SUFFIX
+        return f"{self.path}: {self.check}: {self.detail}{suffix}"
 
 
 def trailers_note(trailers: Iterable[Trailer]) -> str:
@@ -87,12 +89,14 @@ class Check(ABC):
     """Judges measurements against the current settings; it measures nothing itself.
 
     ``revision`` changes whenever the check would judge the same measurements
-    differently; ``skippable`` tells whether --skip-check accepts its failures.
+    differently; ``skippable`` tells whether import --skip-check accepts its
+    failures, and ``overridable`` whether any override accepts them.
     """
 
     name: ClassVar[str]
     revision: ClassVar[int] = 1
     skippable: ClassVar[bool] = True
+    overridable: ClassVar[bool] = True
     requires: ClassVar[frozenset[str]] = frozenset()
     measurements: ClassVar[tuple[type[Measurement], ...]] = ()
     kinds: ClassVar[frozenset[FileKind]] = frozenset({FileKind.AUDIO})
@@ -247,6 +251,7 @@ class TranscodeCheck(Check):
 class MalwareCheck(Check):
     name: ClassVar[str] = "malware"
     skippable: ClassVar[bool] = False
+    overridable: ClassVar[bool] = False
     measurements: ClassVar[tuple[type[Measurement], ...]] = (MalwareMeasurement,)
     kinds: ClassVar[frozenset[FileKind]] = frozenset(FileKind)
 
@@ -269,3 +274,15 @@ CHECK_TYPES: tuple[type[Check], ...] = (
     TranscodeCheck,
     TypeCheck,
 )
+
+_NOT_OVERRIDABLE = frozenset(
+    check.name for check in CHECK_TYPES if not check.overridable
+)
+
+
+def overridable(name: str) -> bool:
+    """Return whether an override may accept a failure of the component ``name``.
+
+    Only a check whose ``overridable`` is False refuses every override.
+    """
+    return name not in _NOT_OVERRIDABLE

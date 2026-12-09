@@ -506,7 +506,7 @@ def test_skip_check_never_accepts_malware(world: World) -> None:
         ExitCode.FAILURE,
         [
             f"FAIL {one}",
-            "  malware       fail: 01.flac: Eicar-Signature",
+            "  malware       fail: 01.flac: Eicar-Signature (cannot be overridden)",
             "  match         blocked by malware",
             "  completeness  blocked by match",
             "  library       blocked by match",
