@@ -14,7 +14,7 @@ from beets_manager.adapter.beets.records import (
 from beets_manager.adapter.beets.tags import source_tags
 from beets_manager.errors import LibraryError
 from beets_manager.library.tagging import AlbumTags, FieldChange, FileTags, TagChange
-from beetsplug.manualrelease import add_url
+from beetsplug.manualrelease import manual_tags
 
 if TYPE_CHECKING:
     from beets.library import Album, Item, Library
@@ -113,7 +113,7 @@ def _file_tags(item: Item) -> FileTags:
     writable = set(MediaFile.fields()) - source_tags().added
     tags: dict[str, object] = {k: v for k, v in dict(item).items() if k in writable}
     source_tags().retag(item, tags)
-    add_url(tags)
+    manual_tags(item, tags)
     mediafile.update(tags)
     after = _raw(mediafile.mgfile)
     keys = sorted(before.keys() | after.keys())

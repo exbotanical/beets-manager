@@ -54,11 +54,7 @@ def _tracks(*changes: dict[str, object]) -> list[dict[str, object]]:
         {"year": 1859},
         {"year": NEXT_YEAR + 1},
         {"original_year": 1500},
-        {"label": ""},
-        {"catalognum": ""},
-        {"albumtype": ""},
-        {"media": ""},
-        {"source": ""},
+        {"year": ""},
         {"tracks": []},
         {"tracks": _tracks({}, {"number": 1})},
         {"tracks": _tracks({"disc": 0})},
@@ -75,11 +71,7 @@ def _tracks(*changes: dict[str, object]) -> list[dict[str, object]]:
         "year-too-early",
         "year-too-late",
         "original-year-too-early",
-        "empty-label",
-        "empty-catalognum",
-        "empty-albumtype",
-        "empty-media",
-        "empty-source",
+        "empty-year",
         "no-tracks",
         "repeated-position",
         "disc-zero",
@@ -93,6 +85,28 @@ def _tracks(*changes: dict[str, object]) -> list[dict[str, object]]:
 def test_an_invalid_sheet_is_rejected(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         _ = parse_release(_sheet(**changes))
+
+
+OPTIONAL = ("original_year", "label", "catalognum", "albumtype", "media", "source")
+
+
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["absent", "empty", "blank"])
+def test_an_optional_key_without_a_value_leaves_its_field_unset(
+    value: str | None,
+) -> None:
+    release = parse_release(_sheet(**dict.fromkeys(OPTIONAL, value)))
+    info = album_info("manual-1", release)
+    assert (
+        [getattr(release, key) for key in OPTIONAL],
+        (info.original_year, info.label, info.catalognum, info.albumtype),
+        (info.albumtypes, info.media, info.year),
+        {key: info.item_data[key] for key in ("label", "albumtypes", "source")},
+    ) == (
+        [None] * len(OPTIONAL),
+        (None, None, None, None),
+        (None, None, 1987),
+        {"label": None, "albumtypes": None, "source": None},
+    )
 
 
 def test_a_sheet_that_is_no_toml_is_rejected() -> None:

@@ -5,7 +5,8 @@ release ``manual-<SHA-256 in hex>`` is ``manual-<SHA-256 in hex>.toml`` in it. T
 source searches nothing: beets finds a release only by its ID. Each item of a
 release gets the sheet's ``source`` field, which the media field ``source`` writes
 to the SOURCE tag; a source that is an http or https URL is also written to the
-URL tag.
+URL tag. An optional key of the sheet that is absent or empty leaves its field
+unset, and its tag is not written.
 """
 
 import hashlib
@@ -13,11 +14,12 @@ import re
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, ClassVar, override
+from typing import TYPE_CHECKING, Annotated, ClassVar, Protocol, override
 from urllib.parse import urlsplit
 
 from beets.autotag.hooks import AlbumInfo, TrackInfo
 from beets.metadata_plugins import MetadataSourcePlugin
+from beets.util import cached_classproperty
 from mediafile import (
     ASFStorageStyle,
     MediaField,
@@ -25,7 +27,14 @@ from mediafile import (
     MP4StorageStyle,
     StorageStyle,
 )
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -53,6 +62,39 @@ def _plausible(year: int) -> int:
 
 
 type Year = Annotated[int, AfterValidator(_plausible)]
+
+
+def _unset(value: object) -> object:
+    """Read an empty or blank text as unset."""
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+type OptionalText = Annotated[Text | None, BeforeValidator(_unset)]
+type OptionalYear = Annotated[Year | None, BeforeValidator(_unset)]
+# The fields of the optional keys; beets applies an unset one, so that it clears
+# what the files' tags gave.
+OPTIONAL_FIELDS = frozenset(
+    {
+        "original_year",
+        "label",
+        "catalognum",
+        "albumtype",
+        "albumtypes",
+        "media",
+        SOURCE_FIELD,
+    }
+)
+# The tags of the optional fields, which an unset field leaves out.
+OPTIONAL_TAGS = (
+    "original_year",
+    "original_month",
+    "original_day",
+    "label",
+    "catalognum",
+    "albumtype",
+    "albumtypes",
+    "media",
+)
 
 
 class ManualTrack(BaseModel):
@@ -83,12 +125,12 @@ class ManualRelease(BaseModel):
     albumartist: Text
     album: Text
     year: Year
-    original_year: Year | None = None
-    label: Text
-    catalognum: Text
-    albumtype: Text
-    media: Text
-    source: Text
+    original_year: OptionalYear = None
+    label: OptionalText = None
+    catalognum: OptionalText = None
+    albumtype: OptionalText = None
+    media: OptionalText = None
+    source: OptionalText = None
     tracks: Annotated[
         tuple[ManualTrack, ...], Field(min_length=1), AfterValidator(_distinct)
     ]
@@ -116,10 +158,19 @@ def release_id(files: Iterable[Path]) -> str:
     return f"{ID_PREFIX}{hashlib.sha256(joined).hexdigest()}"
 
 
+class ManualAlbumInfo(AlbumInfo):
+    """A candidate whose unset optional fields beets applies as unset."""
+
+    @cached_classproperty
+    def nullable_fields(cls) -> set[str]:
+        return set(OPTIONAL_FIELDS)
+
+
 def album_info(release_id: str, release: ManualRelease) -> AlbumInfo:
     """Return ``release`` as beets' candidate of the release ``release_id``."""
     discs = [track.disc for track in release.tracks]
-    return AlbumInfo(
+    albumtype = release.albumtype
+    return ManualAlbumInfo(
         tracks=[
             TrackInfo(
                 title=track.title,
@@ -139,8 +190,8 @@ def album_info(release_id: str, release: ManualRelease) -> AlbumInfo:
         original_year=release.original_year,
         label=release.label,
         catalognum=release.catalognum,
-        albumtype=release.albumtype,
-        albumtypes=[release.albumtype],
+        albumtype=albumtype,
+        albumtypes=None if albumtype is None else [albumtype],
         media=release.media,
         mediums=len(set(discs)),
         data_source=DATA_SOURCE,
@@ -154,11 +205,30 @@ def is_url(text: str) -> bool:
     return parts.scheme in URL_SCHEMES and bool(parts.netloc)
 
 
-def add_url(tags: dict[str, object]) -> None:
-    """Add the URL tag to ``tags``, which beets writes, when the source is a URL."""
+class Tagged(Protocol):
+    """An item as the write listener reads it.
+
+    beets inspects each listener's signature at run time, so its annotations name
+    only what exists at run time.
+    """
+
+    def get(self, key: str, default: object = None) -> object: ...
+
+
+def manual_tags(item: Tagged, tags: dict[str, object]) -> None:
+    """Change ``tags``, which beets is about to write to the file of ``item``.
+
+    The URL tag gets a source that is a URL; an item of a manual release gets no
+    tag of an unset optional field.
+    """
     source = tags.get(SOURCE_FIELD)
     if isinstance(source, str) and is_url(source):
         tags[URL_FIELD] = source
+    if item.get("data_source", "") != DATA_SOURCE:
+        return
+    for field in OPTIONAL_TAGS:
+        if field in tags and not tags[field]:
+            tags[field] = None
 
 
 class ManualPlugin(MetadataSourcePlugin):
@@ -174,7 +244,7 @@ class ManualPlugin(MetadataSourcePlugin):
                 ASFStorageStyle("SOURCE"),
             ),
         )
-        self.register_listener("write", add_url)
+        self.register_listener("write", manual_tags)
 
     @override
     def album_for_id(self, album_id: str) -> AlbumInfo | None:

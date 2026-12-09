@@ -521,16 +521,22 @@ import sheet does. The first sheet of a release is filled in from the tags of it
 audio files, with each file's name as the title of a file without one; a release
 described before starts from its stored sheet. After Enter, the command reads the
 sheet; when it is not valid, the command writes one `# ERROR:` comment per problem
-at the top and waits for Enter again, and `q` then Enter imports nothing. A valid
-sheet has every key below except `original_year` and a track's `artist`, a text
-that is not empty for each text key, years from 1860 to the next year, each disc
-and number once, and one track per audio file of the release:
+at the top and waits for Enter again, and `q` then Enter imports nothing.
+
+A valid sheet sets `albumartist`, `album`, and `year`, and each track's `disc`,
+`number`, and `title`, with text that is not empty, years from 1860 to the next
+year, each disc and number once, and one track per audio file of the release. The
+other keys are optional: a key that is absent or empty, such as `label = ""`,
+leaves its field unset, which clears the value that the files' tags had, and its
+tag is not written. A track without an `artist` gets `albumartist`. A filled-in
+sheet lists every key, empty when no tag gave it a value. This sheet has every
+key:
 
 ```toml
 albumartist = "Steve Reich"
 album = "Drumming"
 year = 1987
-original_year = 1971 # optional
+original_year = 1971
 label = "Nonesuch"
 catalognum = "79170-2"
 albumtype = "album"
@@ -546,7 +552,20 @@ title = "Part I"
 disc = 1
 number = 2
 title = "Part II"
-artist = "Steve Reich and Musicians" # optional; albumartist when unset
+artist = "Steve Reich and Musicians"
+```
+
+A self-released tape needs only the required keys:
+
+```toml
+albumartist = "Steve Reich"
+album = "Drumming"
+year = 1987
+
+[[tracks]]
+disc = 1
+number = 1
+title = "Part I"
 ```
 
 The command stores the valid sheet in `~/.local/state/beets-manager/manual/ID.toml`
@@ -558,8 +577,9 @@ does, and its completeness compares the files with the sheet's tracks.
 
 The album gets the album field `manual_id`, set to the ID, which finds a later
 import of the same release; the library keeps the ID in that field only, and
-[Tags](#tags) describes the tags of its files. Each file gets the sheet's `source`
-as the tag SOURCE, and a source that is an http or https URL also as the tag URL.
+[Tags](#tags) describes the tags of its files. Each file gets the sheet's `source`,
+when set, as the tag SOURCE, and a source that is an http or https URL also as the
+tag URL.
 `--id manual-HEX` matches a release against its stored sheet.
 
 ### Tags

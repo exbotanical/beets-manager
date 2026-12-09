@@ -10,6 +10,7 @@ from beets_manager.cli.commands.importing import (
     LookupOptions,
     import_releases,
 )
+from beets_manager.library.selectors import FieldEquals
 from tests.audio import vorbis_comments
 from tests.cli.albums import AlbumFolder, release
 from tests.cli.harness import Harness
@@ -235,4 +236,99 @@ def test_m_describes_the_release_in_a_sheet_and_imports_that_description(
         [["album"], ["album"]],
         [([source], url, ["Part I"]), ([source], url, ["Part II"])],
         [["Steve Reich"], ["Steve Reich and Musicians"]],
+    )
+
+
+REQUIRED_ONLY = """albumartist = "Steve Reich"
+album = "Drumming"
+year = 1987
+
+[[tracks]]
+disc = 1
+number = 1
+title = "Part I"
+
+[[tracks]]
+disc = 1
+number = 2
+title = "Part II"
+"""
+# Tags that the files had before the import, of each optional key.
+EARLIER_TAGS = {
+    "LABEL": "Old Label",
+    "CATALOGNUMBER": "OLD-1",
+    "MEDIA": "Vinyl",
+    "RELEASETYPE": "ep",
+    "ORIGINALDATE": "1960",
+    "SOURCE": "an old note",
+}
+OPTIONAL_TAGS = (
+    "label",
+    "catalognumber",
+    "media",
+    "releasetype",
+    "originaldate",
+    "source",
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "fields", "tags"),
+    [
+        (
+            REQUIRED_ONLY,
+            dict.fromkeys(("label", "catalognum", "albumtype", "media"), "")
+            | {"original_year": "0"},
+            {},
+        ),
+        (
+            manual_sheet("bought on cassette"),
+            {
+                "label": "Nonesuch",
+                "catalognum": "79170-2",
+                "albumtype": "album",
+                "media": "CD",
+                "original_year": "1971",
+            },
+            {
+                "label": ["Nonesuch"],
+                "catalognumber": ["79170-2"],
+                "media": ["CD"],
+                "releasetype": ["album"],
+                "originaldate": ["1971"],
+                "source": ["bought on cassette"],
+            },
+        ),
+    ],
+    ids=["required-only", "every-key"],
+)
+def test_the_optional_keys_of_a_sheet_set_their_fields_and_tags_or_none(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    text: str,
+    fields: dict[str, str],
+    tags: dict[str, list[str]],
+) -> None:
+    unmatched = Unmatched(beets_env, tmp_path, EARLIER_TAGS)
+    code = unmatched.identify(
+        ["m", "", "y"], [text, sheet((unmatched.one, "noise", "-"))]
+    )
+    library = beets_env.open()
+    album = library.albums()[0]
+    selected = {
+        field: [a.id for a in library.albums(FieldEquals(field, value))]
+        for field, value in fields.items()
+    }
+    files = [vorbis_comments(item.path) for item in library.album_items(album.id)]
+    assert (
+        code,
+        selected,
+        [
+            {key: values for key, values in f.items() if key in OPTIONAL_TAGS}
+            for f in files
+        ],
+    ) == (
+        ExitCode.FAILURE,
+        {field: [album.id] for field in fields},
+        [tags, tags],
     )

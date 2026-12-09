@@ -90,6 +90,10 @@ runtime-evaluated-decorators = [
   "beets_manager.cli.app.app.meta.default",
 ]
 
+[tool.ruff.lint.pep8-naming]
+# beets' class properties take the class.
+classmethod-decorators = ["beets.util.cached_classproperty"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "D"]
 

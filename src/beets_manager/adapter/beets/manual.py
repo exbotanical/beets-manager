@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 SHEET_NAME = "release.toml"
 HEADER = (
     "Describe the release, save the file, then press Enter at the beets-manager",
-    "prompt. source is a link to the release or a note on where it comes from.",
-    "original_year and each track's artist are optional; a track without an artist",
+    "prompt. source is a link to the release or a note on where it comes from. An",
+    'empty value, such as label = "", leaves a key unknown; albumartist, album, year,',
+    "and each track's disc, number, and title are needed. A track without an artist",
     "gets albumartist. List each audio file as one track, once by disc and number.",
 )
 RELEASE_FIELDS = ("label", "catalognum", "albumtype", "media", "source")
@@ -107,10 +108,7 @@ def _draft(files: Sequence[_File]) -> TOMLDocument:
     _ = document.add("albumartist", albumartist)
     _ = document.add("album", _text(ordered, "album"))
     _ = document.add("year", _number(ordered, "year"))
-    if original := _number(ordered, "original_year"):
-        _ = document.add("original_year", original)
-    else:
-        _ = document.add(tomlkit.comment("original_year = 1970"))
+    _ = document.add("original_year", _number(ordered, "original_year") or "")
     for field in RELEASE_FIELDS:
         _ = document.add(field, _text(ordered, field))
     tracks = tomlkit.aot()

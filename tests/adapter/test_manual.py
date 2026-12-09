@@ -68,6 +68,25 @@ def test_a_draft_is_filled_in_from_the_tags_and_names_of_the_files(
 
 
 @pytest.mark.usefixtures("beets_env")
+def test_a_draft_leaves_each_key_without_a_tag_empty(tmp_path: Path) -> None:
+    sheets = BeetsManualSheets(tmp_path / "manual")
+    files = _files(tmp_path / "release")[2:]
+    draft = tomllib.loads(sheets.draft(sheets.release_id(files), files))
+    assert draft == {
+        "albumartist": "",
+        "album": "",
+        "year": 0,
+        "original_year": "",
+        "label": "",
+        "catalognum": "",
+        "albumtype": "",
+        "media": "",
+        "source": "",
+        "tracks": [{"disc": 1, "number": 1, "title": "c"}],
+    }
+
+
+@pytest.mark.usefixtures("beets_env")
 def test_a_stored_sheet_is_the_draft_and_keeps_the_release_id(tmp_path: Path) -> None:
     sheets = BeetsManualSheets(tmp_path / "manual")
     files = _files(tmp_path / "release")
