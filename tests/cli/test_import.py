@@ -18,6 +18,7 @@ from beets_manager.cli.commands.importing import (
 from tests.audio import write_flac
 from tests.cli.harness import Harness
 from tests.editor import sheet
+from tests.fakes import piped
 from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack
 
 if TYPE_CHECKING:
@@ -75,7 +76,7 @@ def _album(folder: Path) -> list[tuple[tuple[str, ...], Recording]]:
             (("*/file", str(path)), Recording(stdout=b"FLAC audio bitstream data\n")),
             (("*/ffprobe", str(path)), Recording(stdout=PROBE)),
             (("*/ffmpeg", str(path), "hash"), Recording()),
-            (("*/flac", "-t", str(path)), Recording()),
+            (("*/flac", "-t", piped(path)), Recording()),
         ]
     _ = (folder / "cover.jpg").write_text("jpeg\n")
     return recordings

@@ -5,6 +5,7 @@ from music_manager_runtime.transaction import Phase, PhaseKind
 
 from beets_manager.checks.analyzers import AudioAnalyzer, FlacAnalyzer, StreamAnalyzer
 from beets_manager.importing.phase import AlbumRun, AlbumState
+from beets_manager.journal.events import StripReplaced
 from beets_manager.library.backend import AlbumAdded
 
 if TYPE_CHECKING:
@@ -18,12 +19,15 @@ if TYPE_CHECKING:
 CARRIED_ANALYZERS = frozenset(
     {StreamAnalyzer.name, AudioAnalyzer.name, FlacAnalyzer.name}
 )
+# The bytes that stripping removed can change what the decode and flac -t report.
+CARRIED_WHEN_STRIPPED = frozenset({StreamAnalyzer.name})
 
 
 class MeasurementsPhase(Phase[AlbumRun, AlbumState]):
     """Copies the measurements of each source file to its imported file's digest.
 
-    The next check then measures only what the new tags may change.
+    The next check then measures only what the new tags, and the removal of the
+    tags outside a FLAC stream, may change.
     """
 
     name: ClassVar[str] = "measurements"
@@ -38,12 +42,15 @@ class MeasurementsPhase(Phase[AlbumRun, AlbumState]):
         services = state.services
         before = _manifest_digests(state.begin)
         sources = item_sources(state.journal.of_kind(AlbumAdded))
-        copies = [
-            (before[source], sha256_file(item.path))
-            for item in services.library.album_items(state.album_id)
-            if (source := sources.get(item.id)) is not None and source in before
-        ]
-        _ = services.measurements.copy_rows(copies, CARRIED_ANALYZERS)
+        stripped = {event.item_id for event in state.journal.of_kind(StripReplaced)}
+        tagged: list[tuple[Digest, Digest]] = []
+        tagged_and_stripped: list[tuple[Digest, Digest]] = []
+        for item in services.library.album_items(state.album_id):
+            if (source := sources.get(item.id)) is not None and source in before:
+                copies = tagged_and_stripped if item.id in stripped else tagged
+                copies.append((before[source], sha256_file(item.path)))
+        _ = services.measurements.copy_rows(tagged, CARRIED_ANALYZERS)
+        _ = services.measurements.copy_rows(tagged_and_stripped, CARRIED_WHEN_STRIPPED)
 
 
 def _manifest_digests(begin: Begin) -> dict[Path, Digest]:

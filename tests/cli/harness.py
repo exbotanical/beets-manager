@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.cli import write_notice
 from music_manager_runtime.processes import ChildRegistry
 from music_manager_runtime.signals import ShutdownController
-from music_manager_runtime.testing import RecordedRunner, fake_tools
+from music_manager_runtime.testing import fake_tools
 from rich.console import Console
 
 from beets_manager.cli.context import AppContext
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 from beets_manager.tools import Tool
 from tests.editor import EditingPrompter, Pipe, Tty
-from tests.fakes import version_recordings
+from tests.fakes import PipedRunner, version_recordings
 from tests.settings import isolated_settings
 from tests.sources import TEST_SOURCES
 
@@ -79,7 +79,7 @@ class Harness:
         context = AppContext(
             settings=self.settings,
             dirs=self.dirs,
-            runner=RecordedRunner([*recordings, *version_recordings()]),
+            runner=PipedRunner([*recordings, *version_recordings()]),
             children=ChildRegistry(),
             shutdown=ShutdownController(partial(write_notice, notices, APP_NAME)),
             search_path=self._search_path,

@@ -11,9 +11,16 @@ from functools import cached_property
 from typing import TYPE_CHECKING, BinaryIO, ClassVar, Protocol, override
 
 import numpy as np
-from music_manager_runtime.processes import CommandRunner, ToolSet, capture
+from music_manager_runtime.processes import (
+    CommandRunner,
+    CompletedCommand,
+    FileSlice,
+    ToolSet,
+    capture,
+)
 from pydantic import BaseModel, ConfigDict
 
+from beets_manager.checks.flacfile import UNSET_MD5, stream_bounds, streaminfo_md5
 from beets_manager.checks.measurements import (
     MALWARE_ANALYZER,
     AudioMeasurement,
@@ -52,13 +59,6 @@ CHUNKS_PER_SCAN = 16
 PCM_OUTPUT = ("-map", "0:a:0", "-ac", "1", "-f", "f32le", "-")
 HASH_OUTPUT = ("-map", "0:a", "-f", "hash", "-hash", "sha256", "-")
 HASH_LINE = re.compile(r"^SHA256=([0-9a-f]{64})$", re.MULTILINE)
-# A FLAC file starts with fLaC and its STREAMINFO block: a 4-byte block header,
-# then 34 bytes, of which the last 16 are the MD5 of the decoded samples.
-FLAC_MARKER = b"fLaC"
-STREAMINFO_END = 42
-STREAMINFO_MD5_START = 26
-STREAMINFO_TYPE_MASK = 0x7F
-UNSET_MD5 = bytes(16)
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,7 +265,7 @@ class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
     model: ClassVar[type[Measurement]] = AudioMeasurement
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FFMPEG})
     depends_on: ClassVar[tuple[type[Measurement], ...]] = (StreamMeasurement,)
-    revision: ClassVar[int] = 2
+    revision: ClassVar[int] = 3
     version_tool: ClassVar[Tool] = Tool.FFMPEG
 
     @override
@@ -301,8 +301,7 @@ class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
         else:
             hashed = capture(self._context.runner, [*decode, *HASH_OUTPUT])
             returncode, stderr = hashed.returncode, hashed.stderr
-            found = HASH_LINE.search(hashed.stdout.decode(errors="replace"))
-            pcm_sha256 = None if found is None or returncode else found.group(1)
+            pcm_sha256 = hashed_pcm_sha256(hashed)
         decodable = returncode == 0
         return AudioMeasurement(
             decodable=decodable,
@@ -313,19 +312,27 @@ class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
 
 
 class FlacAnalyzer(ToolAnalyzer[FlacMeasurement]):
+    """Tests the FLAC stream without the tags after it, in which flac loses sync.
+
+    flac reads the stream from a pipe, so that one run tests every file the same
+    way, with or without trailing tags.
+    """
+
     name: ClassVar[str] = "flac"
     model: ClassVar[type[Measurement]] = FlacMeasurement
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FLAC})
-    revision: ClassVar[int] = 1
+    revision: ClassVar[int] = 2
     version_tool: ClassVar[Tool] = Tool.FLAC
 
     @override
     def measure(
         self, subject: FileSubject, facts: MeasurementSource
     ) -> FlacMeasurement:
-        argv = [self._tool(Tool.FLAC), "-t", "-s", "--", str(subject.path)]
-        result = capture(self._context.runner, argv)
-        return FlacMeasurement(passed=result.returncode == 0)
+        bounds = stream_bounds(subject.path)
+        argv = [self._tool(Tool.FLAC), "-t", "-s", "-"]
+        stream = FileSlice(subject.path, bounds.end)
+        result = capture(self._context.runner, argv, stdin=stream)
+        return FlacMeasurement(passed=result.returncode == 0, trailers=bounds.trailers)
 
 
 class MalwareAnalyzer(BatchAnalyzer[MalwareMeasurement]):
@@ -470,21 +477,21 @@ def parse_clamav_findings(output: str, paths: Sequence[str]) -> dict[str, str]:
 def flac_streaminfo_md5(path: Path) -> bytes | None:
     """Return the STREAMINFO MD5 of a FLAC file; None when unset or not FLAC.
 
-    A file that cannot be read has none; the decode reports why.
+    The FLAC stream starts after any ID3v2 tags. A file that cannot be read has
+    none; the decode reports why.
     """
     try:
-        with path.open("rb") as handle:
-            head = handle.read(STREAMINFO_END)
+        start = stream_bounds(path).start
+        md5 = None if start is None else streaminfo_md5(path, start)
     except OSError:
         return None
-    if (
-        len(head) < STREAMINFO_END
-        or not head.startswith(FLAC_MARKER)
-        or head[len(FLAC_MARKER)] & STREAMINFO_TYPE_MASK != 0
-    ):
-        return None
-    md5 = head[STREAMINFO_MD5_START:STREAMINFO_END]
     return None if md5 == UNSET_MD5 else md5
+
+
+def hashed_pcm_sha256(hashed: CompletedCommand) -> str | None:
+    """Return the SHA-256 that ffmpeg's hash muxer printed; None when it failed."""
+    found = HASH_LINE.search(hashed.stdout.decode(errors="replace"))
+    return None if found is None or hashed.returncode else found.group(1)
 
 
 def audio_key(streaminfo_md5: bytes | None, pcm_sha256: str | None) -> str | None:

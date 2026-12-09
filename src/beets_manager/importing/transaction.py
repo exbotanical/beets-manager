@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING, ClassVar, override
 
 from music_manager_runtime.transaction import Phase, PhaseKind, Phases, Transaction
 
+from beets_manager.checks.checks import FLAC_EXTENSION
+from beets_manager.files import file_extension
 from beets_manager.importing.images import ImagesPhase
 from beets_manager.importing.leftovers import LeftoversPhase
 from beets_manager.importing.measurements import MeasurementsPhase
@@ -15,7 +17,15 @@ from beets_manager.importing.phase import (
     walk_files,
 )
 from beets_manager.importing.replacement import ReplacePhase
-from beets_manager.journal.events import Begin, Committed, ImageRenamed, Snapshot
+from beets_manager.importing.stripping import Kept, Stripped
+from beets_manager.journal.events import (
+    Begin,
+    Committed,
+    ImageRenamed,
+    Snapshot,
+    StripReplaced,
+    StripStarted,
+)
 from beets_manager.library.backend import (
     AlbumAdded,
     AlbumImported,
@@ -33,6 +43,7 @@ if TYPE_CHECKING:
 
     from beets_manager.importing.album import AlbumImport, Replacement
     from beets_manager.importing.phase import AlbumServices
+    from beets_manager.importing.stripping import FlacStripper
     from beets_manager.journal.events import JournalEvent
     from beets_manager.journal.journal import AlbumJournal
     from beets_manager.library.backend import (
@@ -97,7 +108,9 @@ class SnapshotPhase(Phase[AlbumRun, AlbumState]):
 class ImportPhase(Phase[AlbumRun, AlbumState]):
     """Adds the album to the library and copies, tags, and illustrates its files.
 
-    The backend does all of it in one run, so the journal records each event.
+    The backend does all of it in one run, so the journal records each event. Each
+    FLAC file loses the tags outside its FLAC stream once it is copied, before
+    its tags are written.
     """
 
     name: ClassVar[str] = "import"
@@ -113,7 +126,7 @@ class ImportPhase(Phase[AlbumRun, AlbumState]):
             fields=unit.fields,
             replacing=None if replacement is None else replacement.album_id,
         )
-        unit.importer.import_album(request, lambda event: _record(journal, event))
+        unit.importer.import_album(request, lambda event: _observe(unit, event))
         imported = journal.of_kind(AlbumImported)
         if not imported:
             raise not_as_planned(unit.planned, "not imported")
@@ -123,6 +136,10 @@ class ImportPhase(Phase[AlbumRun, AlbumState]):
     def recover(self, state: AlbumState) -> None:
         journal = state.journal
         library_dir = state.services.library.directory
+        for started in journal.of_kind(StripStarted):
+            if started.temporary.is_file():
+                log.info("rollback: deleting %s", started.temporary)
+                started.temporary.unlink()
         copied = [event.destination for event in journal.of_kind(ItemCopied)]
         for added in journal.of_kind(AlbumAdded):
             # Each of these paths had no file before the import; an art file that
@@ -242,6 +259,7 @@ class AlbumTransaction:
     services: AlbumServices
     journals: JournalStore[JournalEvent]
     importer: AlbumImporter
+    stripper: FlacStripper
     abort_checkpoint: Callable[[], None]
     metrics: MetricsRecorder
     fault: Callable[[], None] = _nothing
@@ -265,7 +283,9 @@ class AlbumTransaction:
 
         def start(journal: AlbumJournal) -> AlbumRun:
             state = AlbumState(self.services, journal)
-            return AlbumRun(state, album, self.importer, fields, replacement)
+            return AlbumRun(
+                state, album, self.importer, self.stripper, fields, replacement
+            )
 
         run = transaction.run(album.import_id, str(album.folder), start)
         # A replacement moves the album after the import phase read its record.
@@ -277,10 +297,34 @@ class AlbumTransaction:
         return record
 
 
-def _record(journal: AlbumJournal, event: ImportEvent) -> None:
+def _observe(unit: AlbumRun, event: ImportEvent) -> None:
+    journal = unit.state.journal
     # beets commits a transaction even when its body raises, so no signal may stop
     # the album_added record that is written inside one.
     journal.append(event, checkpoint=not isinstance(event, AlbumAdded))
+    if (
+        isinstance(event, ItemCopied)
+        and file_extension(event.destination) == FLAC_EXTENSION
+    ):
+        _strip(unit, event)
+
+
+def _strip(unit: AlbumRun, copied: ItemCopied) -> None:
+    journal = unit.state.journal
+    services = unit.state.services
+    path = copied.destination
+
+    def starting(temporary: Path) -> None:
+        journal.append(StripStarted(item_id=copied.item_id, temporary=temporary))
+
+    match unit.stripper.strip(path, starting):
+        case Stripped(removed=removed):
+            journal.append(StripReplaced(item_id=copied.item_id))
+            services.detail(f"removed {', '.join(removed)} from {path}")
+        case Kept(removed=removed, reason=reason):
+            services.notify(f"kept {', '.join(removed)} in {path}: {reason}")
+        case None:
+            pass
 
 
 def _remove_created(directories: Iterable[Path], library_dir: Path) -> None:

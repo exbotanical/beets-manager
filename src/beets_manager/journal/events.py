@@ -41,6 +41,24 @@ class Snapshot(FrozenModel):
     files: tuple[Path, ...]
 
 
+class StripStarted(FrozenModel):
+    """A copy of an item's file without the tags outside its FLAC stream is next.
+
+    ``temporary`` is the path of the copy, in the folder of the file.
+    """
+
+    kind: Literal["strip_started"] = "strip_started"
+    item_id: int
+    temporary: Path
+
+
+class StripReplaced(FrozenModel):
+    """The copy without the tags outside its FLAC stream replaced the item's file."""
+
+    kind: Literal["strip_replaced"] = "strip_replaced"
+    item_id: int
+
+
 class Committed(FrozenModel):
     """The album matches its plan; from here on, recovery completes the album."""
 
@@ -85,6 +103,8 @@ type JournalEvent = Annotated[
     | Snapshot
     | AlbumAdded
     | ItemCopied
+    | StripStarted
+    | StripReplaced
     | ItemWritten
     | ArtSet
     | AlbumImported

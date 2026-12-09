@@ -10,14 +10,14 @@ from music_manager_runtime.processes import ChildRegistry, StreamedCommand
 from music_manager_runtime.progress import ProgressSnapshot, ProgressState
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 from music_manager_runtime.signals import ShutdownController
-from music_manager_runtime.testing import RecordedRunner, Recording
+from music_manager_runtime.testing import Recording
 
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.checks.engine import SCANNING, CheckEngine, CheckReport
 from beets_manager.checks.facts import AnalyzerRegistry, analyzer_types
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.errors import ToolError
-from tests.fakes import analyzer_context, version_recordings
+from tests.fakes import PipedRunner, analyzer_context, piped, version_recordings
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from contextlib import ExitStack
     from pathlib import PurePath
     from typing import BinaryIO
+
+    from music_manager_runtime.processes import FileSlice
 
 type Recordings = list[tuple[tuple[str, ...], Recording]]
 
@@ -38,7 +40,7 @@ def _healthy(path: Path) -> Recordings:
         (("*/file", name), Recording(stdout=b"FLAC audio bitstream data\n")),
         (("*/ffprobe", name), Recording(stdout=PROBE_FLAC)),
         (("*/ffmpeg", name, "f32le"), Recording(stdout=PCM)),
-        (("*/flac", "-t", name), Recording()),
+        (("*/flac", "-t", piped(name)), Recording()),
     ]
 
 
@@ -46,7 +48,7 @@ def _corrupt(path: Path) -> Recordings:
     name = str(path)
     return [
         (("*/ffmpeg", name, "f32le"), Recording(returncode=234)),
-        (("*/flac", "-t", name), Recording(returncode=1)),
+        (("*/flac", "-t", piped(name)), Recording(returncode=1)),
         *_healthy(path),
     ]
 
@@ -81,7 +83,7 @@ class _FakeClamAV:
         self._infected: frozenset[str] = infected
         self._together: threading.Barrier = threading.Barrier(together)
         self._on_scan: Callable[[int], None] = on_scan
-        self._runner: RecordedRunner = RecordedRunner(
+        self._runner: PipedRunner = PipedRunner(
             [
                 (("*/clamdscan", "--ping"), Recording(returncode=int(not clamd))),
                 *version_recordings(),
@@ -93,11 +95,15 @@ class _FakeClamAV:
         self.most_running: int = 0
 
     def stream[T](
-        self, argv: Sequence[str], consume: Callable[[BinaryIO], T]
+        self,
+        argv: Sequence[str],
+        consume: Callable[[BinaryIO], T],
+        *,
+        stdin: FileSlice | None = None,
     ) -> StreamedCommand[T]:
         listing = next((a for a in argv if a.startswith("--file-list=")), None)
         if listing is None:
-            return self._runner.stream(argv, consume)
+            return self._runner.stream(argv, consume, stdin=stdin)
         with self._lock:
             index = self._scans
             self._scans += 1
@@ -162,7 +168,7 @@ def _engine(
     recordings: Recordings,
     ffmpeg: str = "ffmpeg version 8.0",
 ) -> CheckEngine:
-    runner = RecordedRunner([*version_recordings(ffmpeg=ffmpeg), *recordings])
+    runner = PipedRunner([*version_recordings(ffmpeg=ffmpeg), *recordings])
     check = isolated_settings(tmp_path).check
     suite = CheckSuite.from_settings(check)
     kinds = analyzer_types(suite.measurements())

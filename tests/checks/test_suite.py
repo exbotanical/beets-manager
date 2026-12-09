@@ -5,6 +5,7 @@ import pytest
 from music_manager_runtime.fs import Digest, FileStamp
 
 from beets_manager.checks.analyzers import FileSubject
+from beets_manager.checks.flacfile import Trailer
 from beets_manager.checks.measurements import (
     AudioMeasurement,
     ContentMeasurement,
@@ -52,7 +53,7 @@ FIXTURES: list[tuple[str, list[Measurement], list[str]]] = [
             FLAC_CONTENT,
             FLAC_STREAM,
             _audio(bands=GENUINE),
-            FlacMeasurement(passed=True),
+            FlacMeasurement(passed=True, trailers=()),
             CLEAN,
         ],
         [],
@@ -63,7 +64,7 @@ FIXTURES: list[tuple[str, list[Measurement], list[str]]] = [
             FLAC_CONTENT,
             FLAC_STREAM,
             _audio(decodable=False),
-            FlacMeasurement(passed=False),
+            FlacMeasurement(passed=False, trailers=()),
             CLEAN,
         ],
         ["decode: ffmpeg cannot decode the file", "flac: flac -t reports an error"],
@@ -74,10 +75,35 @@ FIXTURES: list[tuple[str, list[Measurement], list[str]]] = [
             FLAC_CONTENT,
             FLAC_STREAM,
             _audio(bands=TRANSCODED),
-            FlacMeasurement(passed=True),
+            FlacMeasurement(passed=True, trailers=()),
             CLEAN,
         ],
         ["transcode: 52 dB drop at 17 kHz"],
+    ),
+    (
+        "12.flac",
+        [
+            FLAC_CONTENT,
+            FLAC_STREAM,
+            _audio(bands=GENUINE),
+            FlacMeasurement(passed=True, trailers=(Trailer.APEV2, Trailer.ID3V1)),
+            CLEAN,
+        ],
+        ["flac: flac -t skips the tags after the FLAC stream: APEv2, ID3v1"],
+    ),
+    (
+        "13.flac",
+        [
+            FLAC_CONTENT,
+            FLAC_STREAM,
+            _audio(bands=GENUINE),
+            FlacMeasurement(passed=False, trailers=(Trailer.ID3V1,)),
+            CLEAN,
+        ],
+        [
+            "flac: flac -t skips the tags after the FLAC stream: ID3v1",
+            "flac: flac -t reports an error",
+        ],
     ),
     ("04.mp3", _mp3(_audio()), []),
     (

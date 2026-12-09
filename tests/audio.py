@@ -42,3 +42,37 @@ def write_flac(
 
 def _block(header: int, data: bytes) -> bytes:
     return bytes([header]) + len(data).to_bytes(3) + data
+
+
+def id3v1(title: str = "One") -> bytes:
+    """Return an ID3v1.1 tag, which ends a file."""
+    return b"TAG" + title.encode().ljust(124, b"\0") + b"\x0c"
+
+
+def lyrics3v2(lyrics: str = "la la") -> bytes:
+    """Return a Lyrics3v2 tag, which an ID3v1 tag follows."""
+    body = b"LYRICSBEGIN" + b"LYR" + f"{len(lyrics):05}".encode() + lyrics.encode()
+    return body + f"{len(body):06}".encode() + b"LYRICS200"
+
+
+def apev2(*, header: bool = True, title: str = "One") -> bytes:
+    """Return an APEv2 tag of one item, with or without its header."""
+    item = len(title).to_bytes(4, "little") + bytes(4) + b"Title\0" + title.encode()
+    size = len(item) + 32
+    has_header = 1 << 31
+    flags = has_header if header else 0
+
+    def frame(extra: int) -> bytes:
+        fields = (2000, size, 1, flags | extra)
+        numbers = b"".join(value.to_bytes(4, "little") for value in fields)
+        return b"APETAGEX" + numbers + bytes(8)
+
+    return (frame(1 << 29) if header else b"") + item + frame(0)
+
+
+def id3v2(padding: int = 20, *, footer: bool = False) -> bytes:
+    """Return an ID3v2.4 tag of only padding, which starts a file."""
+    size = bytes((padding >> shift) & 0x7F for shift in (21, 14, 7, 0))
+    flags = 0x10 if footer else 0
+    tail = b"3DI\x04\x00" + bytes([flags]) + size if footer else b""
+    return b"ID3\x04\x00" + bytes([flags]) + size + bytes(padding) + tail

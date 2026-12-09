@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from beets_manager.cache.store import MeasurementCache
     from beets_manager.importing.album import AlbumImport, Replacement
+    from beets_manager.importing.stripping import FlacStripper
     from beets_manager.journal.events import Begin
     from beets_manager.journal.journal import AlbumJournal
     from beets_manager.library.backend import (
@@ -83,6 +84,7 @@ class AlbumRun:
     state: AlbumState
     planned: AlbumImport
     importer: AlbumImporter
+    stripper: FlacStripper
     fields: Mapping[str, FieldValue]
     replacement: Replacement | None
     album: AlbumRecord | None = None

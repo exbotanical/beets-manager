@@ -17,6 +17,7 @@ from beets_manager.cli.commands.audit import audit
 from tests.audio import write_flac
 from tests.beets_env import AlbumSpec
 from tests.cli.harness import Harness
+from tests.fakes import piped
 
 if TYPE_CHECKING:
     from tests.beets_env import BeetsEnv
@@ -35,7 +36,7 @@ def _library(env: BeetsEnv) -> list[tuple[tuple[str, ...], Recording]]:
         recordings += [
             (("*/ffprobe", str(path)), Recording(stdout=PROBE)),
             (("*/ffmpeg", str(path)), Recording(returncode=0 if decodes else 1)),
-            (("*/flac", "-t", str(path)), Recording(returncode=0 if decodes else 1)),
+            (("*/flac", "-t", piped(path)), Recording(returncode=0 if decodes else 1)),
         ]
     return recordings
 

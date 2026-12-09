@@ -8,6 +8,7 @@ from music_manager_runtime.testing import Recording
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.check import check
 from tests.cli.harness import Harness
+from tests.fakes import piped
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,7 +34,7 @@ def _file(
         (("*/ffmpeg", name, "hash"), decode or Recording()),
     ]
     if flac is not None:
-        recordings.append((("*/flac", "-t", name), flac))
+        recordings.append((("*/flac", "-t", piped(name)), flac))
     return recordings
 
 

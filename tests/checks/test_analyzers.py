@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from music_manager_runtime.fs import Digest, FileStamp
+from music_manager_runtime.processes import FileSlice
 from music_manager_runtime.testing import RecordedRunner, Recording
 
 from beets_manager.checks.analyzers import (
@@ -27,6 +28,7 @@ from beets_manager.checks.analyzers import (
     old_signatures_notice,
     parse_clamav_findings,
 )
+from beets_manager.checks.flacfile import Trailer
 from beets_manager.checks.measurements import (
     AudioMeasurement,
     ContentMeasurement,
@@ -37,8 +39,8 @@ from beets_manager.checks.measurements import (
 )
 from beets_manager.errors import ToolError
 from beets_manager.tools import Tool
-from tests.audio import UNSET_MD5, write_flac
-from tests.fakes import StaticFacts, analyzer_context, version_recordings
+from tests.audio import UNSET_MD5, apev2, id3v1, id3v2, lyrics3v2, write_flac
+from tests.fakes import PipedRunner, StaticFacts, analyzer_context, version_recordings
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
@@ -195,34 +197,46 @@ STREAMINFO_MD5 = bytes(range(1, 17))
     ("source", "recording", "expected"),
     [
         (
-            (LOSSLESS, STREAMINFO_MD5),
+            (LOSSLESS, STREAMINFO_MD5, b""),
             Recording(),
             f"flac-md5 {STREAMINFO_MD5.hex()}",
         ),
         (
-            (LOSSLESS, UNSET_MD5),
+            (LOSSLESS, STREAMINFO_MD5, id3v2()),
+            Recording(),
+            f"flac-md5 {STREAMINFO_MD5.hex()}",
+        ),
+        (
+            (LOSSLESS, UNSET_MD5, b""),
             Recording(stdout=b"pcm!"),
             f"pcm-sha256 {hashlib.sha256(b'pcm!').hexdigest()}",
         ),
         (
-            (LOSSY, UNSET_MD5),
+            (LOSSY, UNSET_MD5, b""),
             Recording(stdout=f"SHA256={PCM_HASH}\n".encode()),
             f"pcm-sha256 {PCM_HASH}",
         ),
-        ((LOSSY, UNSET_MD5), Recording(returncode=69), None),
+        ((LOSSY, UNSET_MD5, b""), Recording(returncode=69), None),
     ],
-    ids=["streaminfo-md5", "unset-md5-hashes-the-pcm", "lossy-hash", "undecodable"],
+    ids=[
+        "streaminfo-md5",
+        "streaminfo-md5-after-id3v2",
+        "unset-md5-hashes-the-pcm",
+        "lossy-hash",
+        "undecodable",
+    ],
 )
 def test_the_audio_key_is_the_streaminfo_md5_else_the_decoded_pcm(
     settings: Settings,
     tmp_path: Path,
-    source: tuple[StreamMeasurement, bytes],
+    source: tuple[StreamMeasurement, bytes, bytes],
     recording: Recording,
     expected: str | None,
 ) -> None:
-    stream, md5 = source
+    stream, md5, prefix = source
     path = tmp_path / "01.flac"
     write_flac(path, {"TITLE": "One"}, md5=md5)
+    _ = path.write_bytes(prefix + path.read_bytes())
     runner = _runner((("*/ffmpeg", str(path)), recording))
     measured = AudioAnalyzer(analyzer_context(settings.check, runner)).measure(
         _subject(str(path)), StaticFacts((stream,))
@@ -230,13 +244,44 @@ def test_the_audio_key_is_the_streaminfo_md5_else_the_decoded_pcm(
     assert measured.audio_key == expected
 
 
-@pytest.mark.parametrize(("returncode", "expected"), [(0, True), (1, False)])
-def test_flac_analyzer(settings: Settings, *, returncode: int, expected: bool) -> None:
-    runner = _runner((("*/flac", "-t", "/a/01.flac"), Recording(returncode=returncode)))
+@pytest.mark.parametrize(
+    ("suffix", "returncode", "expected"),
+    [
+        (b"", 0, FlacMeasurement(passed=True, trailers=())),
+        (b"", 1, FlacMeasurement(passed=False, trailers=())),
+        (id3v1(), 0, FlacMeasurement(passed=True, trailers=(Trailer.ID3V1,))),
+        (
+            apev2() + lyrics3v2() + id3v1(),
+            1,
+            FlacMeasurement(
+                passed=False,
+                trailers=(Trailer.APEV2, Trailer.LYRICS3V2, Trailer.ID3V1),
+            ),
+        ),
+    ],
+    ids=["passes", "fails", "id3v1-passes", "three-trailers-fail"],
+)
+def test_flac_analyzer_pipes_the_stream_without_its_trailers_to_one_flac_test(
+    settings: Settings,
+    tmp_path: Path,
+    suffix: bytes,
+    returncode: int,
+    expected: FlacMeasurement,
+) -> None:
+    path = tmp_path / "01.flac"
+    write_flac(path, {"TITLE": "One"})
+    stream = len(path.read_bytes())
+    _ = path.write_bytes(path.read_bytes() + suffix)
+    test = Recording(returncode=returncode)
+    runner = PipedRunner([(("*/flac", "-t"), test), *version_recordings()])
     measured = FlacAnalyzer(analyzer_context(settings.check, runner)).measure(
-        _subject("/a/01.flac"), StaticFacts(())
+        _subject(str(path)), StaticFacts(())
     )
-    assert measured == FlacMeasurement(passed=expected)
+    tests = [(argv[1:], stdin) for argv, stdin in runner.commands if "-t" in argv]
+    assert (measured, tests) == (
+        expected,
+        [(("-t", "-s", "-"), FileSlice(path, stream))],
+    )
 
 
 def test_versions_follow_tool_versions_except_malware(settings: Settings) -> None:
@@ -281,11 +326,11 @@ RELEASED_VERSION_OUTPUT = [
     [
         (ContentAnalyzer, "1:15527ac92c99c45c"),
         (StreamAnalyzer, "1:0eae5a5cf8810c07"),
-        (AudioAnalyzer, "2:ce3792b5affe1577"),
-        (FlacAnalyzer, "1:5901835c45e1eda3"),
+        (AudioAnalyzer, "3:ce3792b5affe1577"),
+        (FlacAnalyzer, "2:5901835c45e1eda3"),
     ],
 )
-def test_versions_equal_those_that_1267dc1_computed(
+def test_version_digests_equal_those_that_1267dc1_computed(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     kind: type[ToolAnalyzer[Measurement]],

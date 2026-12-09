@@ -117,12 +117,24 @@ pass is blocked by that dependency. The components, in the order they run:
 | `malware`      | ClamAV finds no signature in any file                                                                                                   | no                      |
 | `content`      | `file` describes each audio file as audio and each image as an image                                                                    | no                      |
 | `decode`       | ffmpeg decodes each audio file with at most `check.max_damaged_frames` damaged frames                                                   | yes                     |
-| `flac`         | `flac -t` passes each FLAC file                                                                                                         | yes                     |
+| `flac`         | `flac -t` passes the FLAC stream of each FLAC file                                                                                      | yes                     |
 | `transcode`    | at most `check.transcode_max_share` of the lossless files that it measures have the spectral cutoff of a lossy source                   | yes                     |
 | `type`         | always; it counts the files that are neither audio nor artwork                                                                          | yes                     |
 | `match`        | a release of an enabled metadata source fits the files at the similarity threshold of beets; it runs after `malware` and `content` pass | no                      |
 | `completeness` | each track of the matched release, as its source lists them, has a file, and each audio file has a track; it runs after `match` passes  | yes                     |
 | `library`      | the release is outside the library folder, and no library album blocks it that the import cannot replace; it runs after `match` passes  | no                      |
+
+The `flac` check pipes each FLAC file to one `flac -t -s -` run without the tags
+that follow its FLAC stream: an ID3v1 or ID3v1.1 tag (the last 128 bytes, starting
+with `TAG`), a Lyrics3v2 tag before an ID3v1 tag (ending with its size and
+`LYRICS200`), and an APEv2 tag before either (a footer that starts with
+`APETAGEX`, with the size it declares, and the header that its flags announce).
+libFLAC finds no frame sync in such a tag and reports lost sync. The status of
+that run is the check's result, so damaged frames, an MD5 that differs from
+STREAMINFO, and a truncated stream still fail. Bytes of the stream that only look
+like a tag are left out too, so the shortened stream fails the test. A file that has such tags passes with
+the note `flac -t skips the tags after the FLAC stream: ID3v1`, which `-v` prints
+in its release; flac itself skips ID3v2 tags before the stream.
 
 The `transcode` check measures each lossless file, by `check.lossless_codecs`,
 that ffmpeg decodes to band levels. Of the N files that it measures in a release,
@@ -449,10 +461,25 @@ its questions is skipped with the reason `it no longer exists` or `its files cha
 `cache stats` reports the rows of an analyzer whose program is not installed as
 version unknown, and `cache prune` keeps those rows.
 
+Each imported FLAC file loses the bytes outside its FLAC stream, so that the
+library file is a pure FLAC file: the ID3v2 tags before the stream and the tags
+after it that the `flac` check skips. `import` does this to the library copy after
+beets copies it and before beets writes its tags. It writes the stream, with its
+metadata blocks and audio frames unchanged, to a new file in the album folder and
+replaces the library copy with it only when the new file's STREAMINFO block equals
+the original's, `flac -t` passes the new file, and, when the STREAMINFO MD5 is
+unset, ffmpeg decodes both files to PCM with the same SHA-256. Otherwise the copy
+keeps the tags, and `import` prints `kept TAGS in PATH: REASON`; with `-v`, it
+prints `removed TAGS from PATH` for each file that lost them. The import journal
+records the new file's path before the file exists, so the rollback of an
+interrupted import deletes it.
+
 Writing tags gives each imported file a new SHA-256, so `import` copies the
 `stream`, `audio`, and `flac` measurements of each source file to its imported
-file, and the next `check` or `share sync` does not decode the file again. That
-run measures the imported file's `content` and `malware` again, because the
+file, and the next `check` or `share sync` does not decode the file again. A file
+that lost the tags outside its FLAC stream gets only the `stream` measurement,
+because those tags can change what the decode and `flac -t` report. That run
+measures the imported file's `content` and `malware` again, because the
 description that `file` prints can name the ID3 version, and no malware scan has
 read the new bytes.
 
@@ -560,7 +587,7 @@ as another rip, does not:
 
 | Key              | When                                                                                                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flac-md5 HEX`   | a FLAC file whose STREAMINFO block sets the MD5 of its decoded samples                                                                                                                |
+| `flac-md5 HEX`   | a FLAC file whose STREAMINFO block, after any ID3v2 tags, sets the MD5 of its decoded samples                                                                                         |
 | `pcm-sha256 HEX` | any other file that ffmpeg decodes: the SHA-256 of the mono float32 PCM that the `transcode` check reads, or of every audio stream that ffmpeg's `hash` muxer reads for a lossy codec |
 | `sha256 HEX`     | a file without either, such as an image or a file that ffmpeg cannot decode: the SHA-256 of the file's content, which a rewrite of its tags changes                                   |
 

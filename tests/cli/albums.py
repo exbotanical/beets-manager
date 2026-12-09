@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.testing import Recording
 
 from tests.audio import write_flac
+from tests.fakes import piped
 from tests.plugins.fakesource import FakeRelease, FakeTrack
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ class AlbumFolder:
             (("*/file", str(path)), Recording(stdout=b"FLAC audio bitstream data\n")),
             (("*/ffprobe", str(path)), Recording(stdout=PROBE)),
             (("*/ffmpeg", str(path), "hash"), Recording()),
-            (("*/flac", "-t", str(path)), Recording()),
+            (("*/flac", "-t", piped(path)), Recording()),
         ]
 
 

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 import pytest
 from music_manager_runtime.processes import (
     ChildRegistry,
+    FileSlice,
     SubprocessRunner,
     ToolSet,
     capture,
@@ -11,11 +12,14 @@ from music_manager_runtime.processes import (
 from music_manager_runtime.scan import PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
+from beets_manager.checks.flacfile import UNSET_MD5, streaminfo_md5
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_engine
 from beets_manager.dirs import BeetsManagerDirs
+from beets_manager.importing.stripping import FAILED_TEST, Kept, Stripped, flac_stripper
 from beets_manager.tools import Tool
+from tests.audio import apev2, id3v1, id3v2
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -137,6 +141,108 @@ def test_flac_test_reports_damage(
     assert _check(settings, tmp_path, album, frozenset({"flac"})) == [
         "01.flac: flac: flac -t reports an error"
     ]
+
+
+def _tested_flac(tmp_path: Path) -> bytes:
+    source = tmp_path / "source.flac"
+    _ffmpeg("-f", "lavfi", "-i", NOISE, str(source))
+    return source.read_bytes()
+
+
+def _damaged(data: bytes) -> bytes:
+    damaged = bytearray(data)
+    damaged[len(data) // 2 : len(data) // 2 + 4096] = bytes(4096)
+    return bytes(damaged)
+
+
+@pytest.mark.parametrize(
+    ("tagged", "expected"),
+    [
+        (
+            (False, id3v1()),
+            ["01.flac: flac: flac -t skips the tags after the FLAC stream: ID3v1"],
+        ),
+        (
+            (True, id3v1()),
+            [
+                "01.flac: flac: flac -t reports an error",
+                "01.flac: flac: flac -t skips the tags after the FLAC stream: ID3v1",
+            ],
+        ),
+        (
+            (False, apev2()),
+            ["01.flac: flac: flac -t skips the tags after the FLAC stream: APEv2"],
+        ),
+    ],
+    ids=["undamaged-id3v1", "damaged-id3v1", "undamaged-apev2"],
+)
+def test_flac_test_skips_trailing_tags_and_reports_damage(
+    settings: Settings,
+    tmp_path: Path,
+    album: Path,
+    tagged: tuple[bool, bytes],
+    expected: list[str],
+) -> None:
+    _require("flac")
+    damage, suffix = tagged
+    data = _tested_flac(tmp_path)
+    _ = (album / "01.flac").write_bytes((_damaged(data) if damage else data) + suffix)
+    assert _check(settings, tmp_path, album, frozenset({"flac"})) == expected
+
+
+def test_a_stream_cut_short_by_a_false_trailer_fails_the_flac_test(
+    tmp_path: Path, album: Path
+) -> None:
+    _require("flac")
+    path = album / "01.flac"
+    _ = path.write_bytes(_tested_flac(tmp_path))
+    flac = ToolSet[Tool].resolve([Tool.FLAC]).path(Tool.FLAC)
+    cut = FileSlice(path, path.stat().st_size - len(id3v1()))
+    whole = FileSlice(path, path.stat().st_size)
+    runner = SubprocessRunner(ChildRegistry())
+    statuses = [
+        capture(runner, [flac, "-t", "-s", "-"], stdin=stream).returncode
+        for stream in (whole, cut)
+    ]
+    assert [status == 0 for status in statuses] == [True, False]
+
+
+def test_stripping_keeps_the_streaminfo_and_passes_the_flac_test(
+    tmp_path: Path, album: Path
+) -> None:
+    _require("flac")
+    stream = _tested_flac(tmp_path)
+    path = album / "01.flac"
+    _ = path.write_bytes(id3v2() + stream + apev2() + id3v1())
+    runner = SubprocessRunner(ChildRegistry())
+    outcome = flac_stripper(runner).strip(path, lambda _: None)
+    flac = ToolSet[Tool].resolve([Tool.FLAC]).path(Tool.FLAC)
+    tested = capture(runner, [flac, "-t", "-s", "--", str(path)]).returncode
+    md5 = streaminfo_md5(path)
+    assert (outcome, path.read_bytes() == stream, md5 != UNSET_MD5, tested) == (
+        Stripped(("ID3v2", "APEv2", "ID3v1")),
+        True,
+        True,
+        0,
+    )
+
+
+def test_a_copy_that_fails_the_flac_test_keeps_the_original(
+    tmp_path: Path, album: Path
+) -> None:
+    _require("flac")
+    data = bytearray(_tested_flac(tmp_path))
+    data[-len(id3v1()) : -len(id3v1()) + 3] = b"TAG"
+    path = album / "01.flac"
+    _ = path.write_bytes(data)
+    outcome = flac_stripper(SubprocessRunner(ChildRegistry())).strip(
+        path, lambda _: None
+    )
+    assert (outcome, path.read_bytes() == data, sorted(album.iterdir())) == (
+        Kept(("ID3v1",), FAILED_TEST),
+        True,
+        [path],
+    )
 
 
 def test_clean_file_passes_the_malware_scan(

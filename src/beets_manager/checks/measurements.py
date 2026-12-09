@@ -2,6 +2,8 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from beets_manager.checks.flacfile import Trailer
+
 
 class Measurement(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid")
@@ -32,7 +34,10 @@ class AudioMeasurement(Measurement):
 
 
 class FlacMeasurement(Measurement):
+    """Whether flac -t passed the FLAC stream, and the tags after the stream."""
+
     passed: bool
+    trailers: tuple[Trailer, ...]
 
 
 # The malware analyzer's name, and also its version, so that its results never expire.

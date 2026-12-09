@@ -51,6 +51,7 @@ from beets_manager.importing.overrides import justified
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
 from beets_manager.importing.scope import RunScope
+from beets_manager.importing.stripping import flac_stripper
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.importing.vocabulary import Vocabulary
 from beets_manager.journal.journal import album_journals
@@ -376,6 +377,7 @@ def _import(
         services=album_services(context, library),
         journals=album_journals(context.dirs.journals),
         importer=importer,
+        stripper=flac_stripper(context.runner, context.search_path),
         abort_checkpoint=context.shutdown.checkpoint,
         metrics=MetricsRecorder(1),
     )

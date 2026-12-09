@@ -15,10 +15,11 @@ from beets_manager.checks.measurements import (
 from beets_manager.checks.spectrum import CutoffThresholds, find_cutoff
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
     from beets_manager.checks.analyzers import FileSubject, MeasurementSource
+    from beets_manager.checks.flacfile import Trailer
     from beets_manager.config.model import CheckSettings
 
 WARNING_SUFFIX = " (warning)"
@@ -58,6 +59,11 @@ class Finding:
         return (
             f"{self.path}: {self.check}: {self.detail}{suffixes.get(self.severity, '')}"
         )
+
+
+def trailers_note(trailers: Iterable[Trailer]) -> str:
+    """Return the note that names the tags after a FLAC stream, which flac skips."""
+    return f"flac -t skips the tags after the FLAC stream: {', '.join(trailers)}"
 
 
 class FileKind(StrEnum):
@@ -175,6 +181,7 @@ class DecodeCheck(Check):
 
 class FlacCheck(Check):
     name: ClassVar[str] = "flac"
+    revision: ClassVar[int] = 2
     requires: ClassVar[frozenset[str]] = frozenset({ContentCheck.name})
     measurements: ClassVar[tuple[type[Measurement], ...]] = (FlacMeasurement,)
 
@@ -186,7 +193,12 @@ class FlacCheck(Check):
     def evaluate(
         self, subject: FileSubject, facts: MeasurementSource
     ) -> Iterator[Finding]:
-        if not facts.get(FlacMeasurement).passed:
+        measured = facts.get(FlacMeasurement)
+        if measured.trailers:
+            yield self._finding(
+                subject, trailers_note(measured.trailers), Severity.INFO
+            )
+        if not measured.passed:
             yield self._finding(subject, "flac -t reports an error")
 
 

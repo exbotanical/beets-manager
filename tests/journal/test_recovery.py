@@ -1,20 +1,26 @@
 import errno
 import os
 import shutil
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.errors import AbortedError, JournalError
+from music_manager_runtime.testing import Recording, fake_tools
 from music_manager_runtime.transaction import Outcome
 
 from beets_manager.errors import ImportVerificationError
 from beets_manager.importing.album import Replacement
+from beets_manager.importing.stripping import FAILED_TEST, flac_stripper
 from beets_manager.journal.recovery import settled_notice
 from beets_manager.library.backend import ImportRequest
+from beets_manager.tools import Tool
+from tests.audio import id3v1, write_flac
+from tests.fakes import PipedRunner, version_recordings
 from tests.journal.scenario import (
     FIELDS,
+    TAGGED,
     FaultAt,
     Scenario,
     ScriptedImporter,
@@ -22,9 +28,17 @@ from tests.journal.scenario import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from contextlib import ExitStack
+    from typing import BinaryIO
 
+    from music_manager_runtime.processes import (
+        CommandRunner,
+        FileSlice,
+        StreamedCommand,
+    )
+
+    from beets_manager.importing.stripping import FlacStripper
     from beets_manager.library.backend import ImportEvent
     from tests.beets_env import BeetsEnv
     from tests.journal.scenario import Snapshot
@@ -358,4 +372,110 @@ def test_a_failed_copy_keeps_the_old_folder_until_recovery_moves_it(
     assert (failed, _replaced_state(scenario)) == (
         ((["rel-1"], OLD_IN_PLACE), b"old", 1),
         (["rel-1"], OLD_REPLACED),
+    )
+
+
+# The strip of 01.flac adds strip_started and strip_replaced before the commit.
+STRIP_CHECKPOINTS = CHECKPOINTS + 2
+STRIP_COMMIT = COMMIT + 2
+
+
+@dataclass
+class CrashingRunner:
+    """Answers each command as ``PipedRunner`` does; flac -t crashes the process."""
+
+    runner: PipedRunner
+
+    def stream[T](
+        self,
+        argv: Sequence[str],
+        consume: Callable[[BinaryIO], T],
+        *,
+        stdin: FileSlice | None = None,
+    ) -> StreamedCommand[T]:
+        if "-t" in argv:
+            raise SimulatedCrash
+        return self.runner.stream(argv, consume, stdin=stdin)
+
+
+def _tagged_flac(scenario: Scenario) -> tuple[bytes, bytes]:
+    path = scenario.folder / "01.flac"
+    write_flac(path, {"TITLE": "One"}, md5=bytes(range(16)))
+    stream = path.read_bytes()
+    _ = path.write_bytes(stream + id3v1())
+    return stream, path.read_bytes()
+
+
+def _stripper(scenario: Scenario, runner: CommandRunner) -> FlacStripper:
+    return flac_stripper(runner, fake_tools(scenario.root / "bin", list(Tool)))
+
+
+def _strip_states(stream: bytes, source: bytes) -> tuple[Snapshot, Snapshot]:
+    before = {**DOWNLOADS, "downloads/album/01.flac": source}
+    rows, files = COMPLETED
+    completed = {**files, f"{ALBUM}/01 One.flac": stream + TAGGED}
+    return ([], before), (rows, completed)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+@pytest.mark.parametrize("checkpoint", [*range(STRIP_CHECKPOINTS), None])
+def test_a_crash_at_each_checkpoint_of_a_strip_leaves_no_partial_file(
+    checkpoint: int | None, scenario: Scenario
+) -> None:
+    stream, source = _tagged_flac(scenario)
+    before, completed = _strip_states(stream, source)
+    plan = scenario.plan()
+    runner = PipedRunner([(("*/flac", "-t"), Recording()), *version_recordings()])
+    fault = FaultAt(checkpoint)
+    transaction = scenario.transaction([], fault, stripper=_stripper(scenario, runner))
+    if checkpoint is None:
+        _ = transaction.run(plan, FIELDS)
+    else:
+        with pytest.raises(SimulatedCrash):
+            _ = transaction.run(plan, FIELDS)
+    _ = scenario.recovery([]).recover_all()
+    rolled_back = checkpoint is not None and checkpoint <= STRIP_COMMIT
+    assert (fault.reached, scenario.state(), scenario.plan_and_journals()) == (
+        STRIP_CHECKPOINTS if checkpoint is None else checkpoint + 1,
+        before if rolled_back else completed,
+        (rolled_back, []),
+    )
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_crash_while_the_copy_is_verified_leaves_no_copy(
+    scenario: Scenario,
+) -> None:
+    stream, source = _tagged_flac(scenario)
+    before, _ = _strip_states(stream, source)
+    plan = scenario.plan()
+    runner = CrashingRunner(PipedRunner(version_recordings()))
+    transaction = scenario.transaction(
+        [], FaultAt(None), stripper=_stripper(scenario, runner)
+    )
+    with pytest.raises(SimulatedCrash):
+        _ = transaction.run(plan, FIELDS)
+    _ = scenario.recovery([]).recover_all()
+    assert (scenario.state(), scenario.plan_and_journals()) == (before, (True, []))
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_copy_that_fails_its_test_keeps_the_file_and_is_reported(
+    scenario: Scenario,
+) -> None:
+    _, source = _tagged_flac(scenario)
+    plan = scenario.plan()
+    failing = Recording(returncode=1)
+    runner = PipedRunner([(("*/flac", "-t"), failing), *version_recordings()])
+    notices: list[str] = []
+    stripper = _stripper(scenario, runner)
+    _ = scenario.transaction(notices, FaultAt(None), stripper=stripper).run(
+        plan, FIELDS
+    )
+    _, files = scenario.state()
+    path = scenario.root / ALBUM / "01 One.flac"
+    assert (notices, files[f"{ALBUM}/01 One.flac"], len(files)) == (
+        [f"kept ID3v1 in {path}: {FAILED_TEST}"],
+        source + TAGGED,
+        len(COMPLETED[1]),
     )

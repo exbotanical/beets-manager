@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING
 
 from beets import __version__ as beets_version
 from music_manager_runtime.dependencies import inspect_programs
-from music_manager_runtime.testing import Recording, fake_tools
+from music_manager_runtime.processes import FileSlice, StreamedCommand
+from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 
 from beets_manager.checks.analyzers import AnalyzerContext
 from beets_manager.errors import EditorError, NoAnswerError, RuleError
@@ -21,6 +22,7 @@ from beets_manager.tools import Tool, programs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+    from typing import BinaryIO
 
     from music_manager_runtime.processes import CommandRunner
 
@@ -29,6 +31,42 @@ if TYPE_CHECKING:
     from beets_manager.library.backend import FieldValue
 
 ALL_TOOLS = frozenset(Tool)
+
+type Recordings = Sequence[tuple[tuple[str, ...], Recording]]
+
+
+def piped(path: object, length: object = "*") -> str:
+    """Return the argument that stands for a slice of ``path`` on standard input."""
+    return f"<{path}:{length}"
+
+
+@dataclass
+class PipedRunner:
+    """Answers as ``RecordedRunner`` does, matching standard input as well.
+
+    A command with ``stdin`` matches as if ``piped(path, length)`` followed its
+    last argument. ``commands`` records each command and its standard input.
+    """
+
+    recordings: Recordings
+    commands: list[tuple[tuple[str, ...], FileSlice | None]] = field(
+        default_factory=list[tuple[tuple[str, ...], FileSlice | None]]
+    )
+
+    def stream[T](
+        self,
+        argv: Sequence[str],
+        consume: Callable[[BinaryIO], T],
+        *,
+        stdin: FileSlice | None = None,
+    ) -> StreamedCommand[T]:
+        command = tuple(argv)
+        self.commands.append((command, stdin))
+        matched = (
+            command if stdin is None else (*command, piped(stdin.path, stdin.length))
+        )
+        answer = RecordedRunner(self.recordings).stream(matched, consume, stdin=stdin)
+        return StreamedCommand(command, answer.returncode, answer.stderr, answer.value)
 
 
 def version_recordings(

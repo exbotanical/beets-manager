@@ -8,10 +8,12 @@ from beets.library import Item, Library
 from music_manager_runtime.fs import FileStamp
 from music_manager_runtime.metrics import MetricsRecorder
 from music_manager_runtime.scan import ScannedFile
+from music_manager_runtime.testing import RecordedRunner
 
 from beets_manager.cache.store import MeasurementCache
 from beets_manager.importing.album import AlbumImport, Proposed, manifest
 from beets_manager.importing.phase import AlbumServices, FolderRules
+from beets_manager.importing.stripping import FlacStripper, flac_stripper
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
@@ -333,11 +335,13 @@ class Scenario:
         fault: Callable[[], None],
         abort: Callable[[], None] = lambda: None,
         importer: AlbumImporter | None = None,
+        stripper: FlacStripper | None = None,
     ) -> AlbumTransaction:
         return AlbumTransaction(
             services=self.services(notices),
             journals=self.journals,
             importer=importer or ScriptedImporter(self.writer, self.library.directory),
+            stripper=stripper or flac_stripper(RecordedRunner(())),
             abort_checkpoint=abort,
             metrics=MetricsRecorder(1),
             fault=fault,
