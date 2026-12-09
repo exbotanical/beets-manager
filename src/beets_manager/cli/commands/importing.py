@@ -12,6 +12,7 @@ from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
 from beets_manager.adapter.beets.sources import BeetsCatalog
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
+from beets_manager.cli.commands.share import sync_targets
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.editor import FileEditor, ensure_terminal
 from beets_manager.cli.identify import identify_releases
@@ -211,9 +212,9 @@ def import_releases(
     verdicts = _plan(ctx, session, selection.releases, planning, outcome)
     if lookup.identify:
         verdicts = _identify(ctx, session, verdicts, skip_check=skip_check)
-    if not ctx.shutdown.draining:
-        _apply(ctx, session, verdicts, outcome)
-    return _summarize(ctx, outcome, dry_run=dry_run)
+    if ctx.shutdown.draining:
+        return _summarize(ctx, outcome, dry_run=dry_run)
+    return _apply(ctx, session, verdicts, outcome)
 
 
 def _reject(lookup: LookupOptions, *, dry_run: bool) -> None:
@@ -318,8 +319,8 @@ def _apply(
     session: _Session,
     verdicts: Sequence[Verdict],
     outcome: _Outcome,
-) -> None:
-    """Import every accepted plan; a dry run previews them, holding no lock."""
+) -> ExitCode:
+    """Import every accepted plan and summarize; a dry run previews, holding no lock."""
     for verdict in verdicts:
         if not verdict.accepted:
             outcome.refused.append(Refused(verdict.plan.release.path, _why(verdict)))
@@ -328,12 +329,14 @@ def _apply(
     if session.live is None:
         if accepted:
             _preview(context, session, accepted, outcome)
-        return
+        return _summarize(context, outcome, dry_run=True)
     live = session.live
     # The lock comes first: recovery may import a release before it is admitted.
     with mutating(context, lambda: live[0], dry_run=False):
         if accepted:
             _import(context, session, live, accepted, outcome)
+        code = _summarize(context, outcome, dry_run=False)
+        return _share(context, live[0], outcome, code)
 
 
 def _import(
@@ -483,6 +486,22 @@ def _summarize(context: AppContext, outcome: _Outcome, *, dry_run: bool) -> Exit
     if (signal_code := stopped_code(context.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if failed else ExitCode.OK
+
+
+def _share(
+    context: AppContext, library: LibraryBackend, outcome: _Outcome, code: ExitCode
+) -> ExitCode:
+    """Sync every share target after an import of an album, if share_on_import.
+
+    An import that a signal stopped syncs no target. The result is ``code``, or a
+    failure when ``code`` is a success and a target failed.
+    """
+    imported = outcome.report is not None and outcome.report.imported > 0
+    sharing = context.settings.import_.share_on_import and imported
+    if not sharing or context.shutdown.draining:
+        return code
+    shared = sync_targets(context, library)
+    return shared if code is ExitCode.OK else code
 
 
 def _why(verdict: Verdict) -> str:

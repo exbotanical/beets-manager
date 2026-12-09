@@ -110,6 +110,10 @@ def share_start(plan: SyncPlan) -> str:
     )
 
 
+def share_target(name: str) -> str:
+    return f"share sync {name}"
+
+
 def share_stopped(rule: ShareRule) -> str:
     return f"the rule {rule.describe()} matches no album"
 

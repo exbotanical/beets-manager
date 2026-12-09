@@ -22,6 +22,9 @@ from beets_manager.errors import EditorError
 from beets_manager.importing.apply import ProgressImporter
 from beets_manager.library.backend import ImportRequest, ItemCopied, ItemWritten
 from beets_manager.plan.store import ResultStore
+from beets_manager.sharing.rules import ArtistRule
+from beets_manager.sharing.store import RuleStore
+from beets_manager.sharing.symlinks import SymlinkTree
 from tests.beets_env import AlbumSpec
 from tests.cli.albums import JPEG, PNG, AlbumFolder, release
 from tests.cli.harness import Harness
@@ -71,6 +74,10 @@ class World:
     @property
     def downloads(self) -> Path:
         return self.root / "downloads"
+
+    @property
+    def mirror(self) -> Path:
+        return self.root / "mirror"
 
     def folder(
         self,
@@ -718,6 +725,145 @@ def test_a_discogs_release_is_imported_with_its_release_id_as_text(
         [("Drumming", "440955")],
         False,
     )
+
+
+REICH = ArtistRule(artist="Steve Reich")
+TARGETS = ("soulseek", "mirror")
+SHARED = ["Steve Reich/Drumming"]
+# The content check of share sync describes each file at its library path.
+LIBRARY_FILES: Recordings = [
+    (("*/file", "*/music/*.flac"), Recording(stdout=b"FLAC audio bitstream data\n")),
+]
+
+
+def _sharing(world: World, *, share_on_import: bool = True) -> None:
+    """Configure the targets soulseek and mirror, each sharing Steve Reich."""
+    world.harness = Harness(
+        world.root,
+        f'beets.config_dir = "{world.env.root}"',
+        f'share.targets.mirror = {{ links = "hardlink", root = "{world.mirror}" }}',
+        share_on_import=share_on_import,
+    )
+    for target in TARGETS:
+        RuleStore(world.harness.dirs.share_rules(target)).add(REICH)
+    world.recordings = [*LIBRARY_FILES, *world.recordings]
+
+
+def _shared(world: World) -> tuple[list[str], list[str]]:
+    """Return the albums that soulseek links, and the files that mirror links."""
+    links = SymlinkTree(world.root / "share").links()
+    mirrored = world.mirror.rglob("*") if world.mirror.exists() else iter(())
+    return (
+        sorted(str(name) for name in links),
+        sorted(str(p.relative_to(world.mirror)) for p in mirrored if p.is_file()),
+    )
+
+
+MIRRORED = [
+    "Steve Reich/Drumming/01 Part I.flac",
+    "Steve Reich/Drumming/02 Part II.flac",
+    "Steve Reich/Drumming/cover.jpg",
+]
+
+
+def test_an_import_syncs_each_target_in_configuration_order(world: World) -> None:
+    one = world.folder("one", DRUMMING)
+    _sharing(world)
+    code = world.run([one], CONFIRMED, [_noise(one)])
+    notices = [
+        line
+        for line in _summary(world, len(world.harness.notice_lines()))
+        if not line.startswith("beets-manager: checking ")
+    ]
+    imported = notices.index("beets-manager: imported 1 album; skipped 0 in T s")
+    checked = "beets-manager: checked 3 files in T s; 0 failures, 0 warnings;"
+    # The import measured every file, and wrote new tags into the two FLAC files,
+    # whose content and malware results it cannot carry over.
+    assert (code, _shared(world), notices[imported + 1 :]) == (
+        ExitCode.OK,
+        (SHARED, MIRRORED),
+        [
+            "beets-manager: share sync soulseek",
+            "beets-manager: 1 rule select 1 album; 1 album not yet shared",
+            f"{checked} cache 8 hits, 4 misses",
+            "beets-manager: 1 album shared; 1 link changed; checked 1 album",
+            "beets-manager: share sync mirror",
+            "beets-manager: 1 rule select 1 album; 1 album not yet shared",
+            f"{checked} cache 12 hits, 0 misses",
+            "beets-manager: 1 album shared; 3 links changed; checked 1 album",
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("share_on_import", "options", "matched", "expected"),
+    [
+        (False, IMPORT, True, (ExitCode.OK, ["Drumming"])),
+        (True, DRY_RUN, True, (ExitCode.OK, list[str]())),
+        (True, IMPORT, False, (ExitCode.FAILURE, list[str]())),
+    ],
+    ids=["setting-false", "dry-run", "nothing-imported"],
+)
+def test_no_target_syncs_without_an_imported_album_and_the_setting(
+    world: World,
+    *,
+    share_on_import: bool,
+    options: ImportOptions,
+    matched: bool,
+    expected: tuple[ExitCode, list[str]],
+) -> None:
+    one = world.folder("one", DRUMMING)
+    _sharing(world, share_on_import=share_on_import)
+    if not matched:
+        world.env.write_releases(FakeCatalog())
+    code = world.run([one], CONFIRMED, [_noise(one)], options)
+    started = [line for line in world.harness.notice_lines() if "share sync" in line]
+    assert (code, _albums(world), _shared(world), started) == (
+        *expected,
+        ([], []),
+        [],
+    )
+
+
+def _no_rules(world: World) -> None:
+    world.harness.dirs.share_rules("soulseek").unlink()
+
+
+def _blocking_file(world: World) -> None:
+    blocking = world.root / "share/Steve Reich/Drumming"
+    blocking.parent.mkdir(parents=True)
+    _ = blocking.write_text("not a link\n")
+
+
+def _failing_content(world: World) -> None:
+    failing = (("*/file", "*/music/*/01 Part I.flac"), Recording(stdout=b"data\n"))
+    world.recordings = [failing, *world.recordings]
+
+
+@pytest.mark.parametrize(
+    ("break_share", "mirrored"),
+    [
+        (_no_rules, MIRRORED),
+        (_blocking_file, MIRRORED),
+        (_failing_content, list[str]()),
+    ],
+    ids=["missing-rules", "blocking-file", "failed-check"],
+)
+def test_a_failed_target_keeps_the_import_and_the_next_target_syncs(
+    world: World, break_share: Callable[[World], None], mirrored: list[str]
+) -> None:
+    one = world.folder("one", DRUMMING)
+    _sharing(world)
+    break_share(world)
+    code = world.run([one], CONFIRMED, [_noise(one)])
+    notices = _summary(world, len(world.harness.notice_lines()))
+    assert (
+        code,
+        _albums(world),
+        "beets-manager: imported 1 album; skipped 0 in T s" in notices,
+        "beets-manager: share sync mirror" in notices,
+        _shared(world)[1],
+    ) == (ExitCode.FAILURE, ["Drumming"], True, True, mirrored)
 
 
 @dataclass(frozen=True, slots=True)

@@ -15,6 +15,7 @@ from beets_manager.cli.engines import album_checker
 from beets_manager.cli.library import live_library, mutating
 from beets_manager.config.loader import load_chosen_settings
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
+from beets_manager.errors import LinkCollisionError, RuleError, ShareError
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
 
     from cyclopts.completion import CompletionContext
 
+    from beets_manager.config.model import ShareTarget
+    from beets_manager.library.backend import LibraryBackend
     from beets_manager.sharing.rules import ShareRule
 
 app = App(name="share", help="Share the albums that rules select, in each target.")
@@ -235,7 +238,32 @@ def share_service(context: AppContext, name: str, *, dry_run: bool) -> ShareServ
     if (target := targets.get(name)) is None:
         message = f"no share target {name}; the targets are {', '.join(targets)}"
         raise UsageError(message)
-    library = live_library(context)
+    return _service(context, name, target, live_library(context), dry_run=dry_run)
+
+
+def sync_targets(context: AppContext, library: LibraryBackend) -> ExitCode:
+    """Sync each share target of ``library`` in configuration order, as sync does.
+
+    The caller holds the mutation lock. A target that fails does not stop the
+    next one; the result is a failure when any target failed.
+    """
+    code = ExitCode.OK
+    for name, target in context.settings.share.targets.items():
+        context.notify(render.share_target(name))
+        service = _service(context, name, target, library, dry_run=False)
+        if _sync_target(context, service) is not ExitCode.OK:
+            code = ExitCode.FAILURE
+    return code
+
+
+def _service(
+    context: AppContext,
+    name: str,
+    target: ShareTarget,
+    library: LibraryBackend,
+    *,
+    dry_run: bool,
+) -> ShareService:
     return ShareService(
         library=library,
         store=RuleStore(context.dirs.share_rules(name)),
@@ -244,6 +272,14 @@ def share_service(context: AppContext, name: str, *, dry_run: bool) -> ShareServ
         runner=ActionRunner(dry_run=dry_run, emit=context.emit, echo=True),
         settings=ShareSettings(dry_run),
     )
+
+
+def _sync_target(context: AppContext, service: ShareService) -> ExitCode:
+    try:
+        return _sync(context, service, service.rules(), DEFAULT_SYNC)
+    except (RuleError, ShareError, LinkCollisionError) as error:
+        context.warn(str(error))
+        return ExitCode.FAILURE
 
 
 def _sync(

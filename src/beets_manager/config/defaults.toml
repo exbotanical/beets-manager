@@ -52,6 +52,9 @@ malware_parallel_scans = 8
 
 [import]
 image_types = { "image/jpeg" = "jpg", "image/png" = "png" }
+# After an import that imports at least one album, sync every share target in
+# configuration order, as "share sync TARGET" does.
+share_on_import = true
 
 # The genres that import never proposes: a list, or the absolute path of a UTF-8 file
 # with one genre per line, in which blank lines and lines starting with "#" are

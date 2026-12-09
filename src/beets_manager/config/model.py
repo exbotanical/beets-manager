@@ -123,6 +123,8 @@ class CheckSettings(FrozenModel):
 
 class ImportSettings(FrozenModel):
     image_types: dict[str, str]
+    # Sync every share target after an import that imports an album.
+    share_on_import: bool
 
 
 class VocabularySettings(FrozenModel):

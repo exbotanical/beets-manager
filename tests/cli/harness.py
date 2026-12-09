@@ -41,14 +41,16 @@ class Harness:
         quiet: bool = False,
         verbose: bool = False,
         tools: Iterable[Tool] = ALL_TOOLS,
+        share_on_import: bool = False,
     ) -> None:
         self.quiet: bool = quiet
         self.verbose: bool = verbose
         self.output: StringIO = StringIO()
         self.notices: StringIO = StringIO()
         state = tmp_path / "state"
+        sharing = f"import.share_on_import = {str(share_on_import).lower()}"
         self.settings: Settings = isolated_settings(
-            tmp_path, "resources.workers = 2", *config
+            tmp_path, "resources.workers = 2", sharing, *config
         )
         self.dirs: BeetsManagerDirs = BeetsManagerDirs(
             state, state, state, state, state

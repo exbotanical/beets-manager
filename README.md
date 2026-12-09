@@ -61,7 +61,7 @@ them. An invalid file stops every command with exit code 2.
 | `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                       |
 | `[lookup]`             | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                   |
 | `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
-| `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets)                                                                                                                                                                                                                                                                                                                   |
+| `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, sync every share target; the Commands section describes it)                                                                                                                                                       |
 | `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                  |
 | `[resources]`          | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                             |
 | `[logging]`            | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                      |
@@ -427,6 +427,15 @@ file, and the next `check` or `share sync` does not decode the file again. That
 run measures the imported file's `content` and `malware` again, because the
 description that `file` prints can name the ID3 version, and no malware scan has
 read the new bytes.
+
+When `import.share_on_import` is `true`, an `import` that imports at least one
+album syncs every share target after its summary, in configuration order, as
+`share sync TARGET` does, within the lock that the import takes. Each sync prints
+`share sync TARGET` and then the output of that command. A target whose sync fails,
+such as one without a rules file, one with a file that fails a check, or one with a
+file at the path of a wanted link, leaves the import in place; the next target
+syncs, and the command exits with code 1. `--dry-run`, an import of no album, and
+an import that Ctrl+C stopped sync no target.
 
 `import`, except with `--dry-run`, `share add|remove|sync`, and `cache prune|clear`
 take an exclusive lock, and first settle any import that a crash or a signal

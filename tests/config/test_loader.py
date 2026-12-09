@@ -32,6 +32,7 @@ def _bash_defaults(settings: Settings) -> dict[str, object]:
         "nice": settings.resources.nice,
         "io_class": settings.resources.io_class,
         "image_types": settings.import_.image_types,
+        "share_on_import": settings.import_.share_on_import,
         "category_names": settings.vocabulary.category_names,
         "denied_genres": settings.vocabulary.denied_genres,
     }
@@ -56,6 +57,7 @@ def test_defaults() -> None:
         "nice": 19,
         "io_class": "idle",
         "image_types": {"image/jpeg": "jpg", "image/png": "png"},
+        "share_on_import": True,
         "category_names": {
             "classical": "Western Art Music",
             "experimental": "Contemporary Experimental",
@@ -78,6 +80,15 @@ def test_user_values_replace_defaults_and_keep_the_rest(tmp_path: Path) -> None:
     check = settings.check
     observed = (check.max_damaged_frames, check.cutoff_drop_db, check.audio_extensions)
     assert observed == (10, 30, frozenset({"flac"}))
+
+
+def test_share_on_import_can_be_turned_off(tmp_path: Path) -> None:
+    text = "[import]\nshare_on_import = false\n"
+    settings = load_settings(_write(tmp_path, text)).import_
+    assert (settings.share_on_import, settings.image_types) == (
+        False,
+        {"image/jpeg": "jpg", "image/png": "png"},
+    )
 
 
 @pytest.mark.parametrize(
@@ -136,6 +147,7 @@ def test_ignore_entries_accept_globs_and_home_paths(
         "[check]\nband_edges_hz = [13000, 13000]\n",
         "[check]\nband_edges_hz = [13000]\n",
         "[resources]\nnice = 20\n",
+        "[import]\nshare_on_import = 2\n",
         '[resources]\nio_class = "realtime"\n',
         "[check\n",
     ],
