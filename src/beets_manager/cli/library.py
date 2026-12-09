@@ -41,7 +41,7 @@ def beets_runtime(
         {**overlay, **manual},
         Additions(
             plugins=(MANUAL.name,),
-            bare=tuple(s.label for s in context.sources if not s.musicbrainz_fields),
+            sources=context.sources,
         ),
     )
 

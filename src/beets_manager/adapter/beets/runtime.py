@@ -16,8 +16,9 @@ from music_manager_runtime.errors import ConfigError
 from beets_manager.adapter.beets.gateway import BeetsLibrary
 from beets_manager.adapter.beets.importer import BeetsAlbumImporter
 from beets_manager.adapter.beets.matcher import BeetsMatcher
+from beets_manager.adapter.beets.retag import BeetsRetagger
 from beets_manager.adapter.beets.scratch import copy_library
-from beets_manager.adapter.beets.tags import musicbrainz_tags
+from beets_manager.adapter.beets.tags import source_tags
 from beets_manager.adapter.beets.views import OverlayValue, config_view
 from beets_manager.errors import LibraryError
 
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
     from beets_manager.adapter.beets.compatibility import BeetsGuard
     from beets_manager.config.model import BeetsSettings
-    from beets_manager.lookup.sources import Sources
+    from beets_manager.lookup.sources import MetadataSource, Sources
 
 log = logging.getLogger(__name__)
 
@@ -42,12 +43,12 @@ NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
 class Additions:
     """What beets-manager adds to the beets configuration, for its own beets only.
 
-    ``plugins`` adds to the plugins that the configuration names; the items of the
-    data sources that ``bare`` names get no MusicBrainz ID tags.
+    ``plugins`` adds to the plugins that the configuration names; each item is
+    written with the tags that the source of its release in ``sources`` has.
     """
 
     plugins: tuple[str, ...] = ()
-    bare: tuple[str, ...] = ()
+    sources: tuple[MetadataSource, ...] = ()
 
 
 NO_ADDITIONS = Additions()
@@ -84,7 +85,7 @@ class BeetsRuntime:
             )
         # Plugins read their options when constructed, so the overlay comes first.
         plugins.load_plugins()
-        musicbrainz_tags().bare = frozenset(additions.bare)
+        source_tags().use(additions.sources)
         redactor.add(_redacted_values())
         return cls(guard)
 
@@ -106,6 +107,10 @@ class BeetsRuntime:
         """
         library = self._open_live()
         return BeetsLibrary(library), BeetsAlbumImporter(library)
+
+    def open_retagger(self, sources: Sources) -> tuple[BeetsLibrary, BeetsRetagger]:
+        library = self._open_live()
+        return BeetsLibrary(library), BeetsRetagger(library, sources)
 
     def loaded_plugins(self) -> frozenset[str]:
         return frozenset(plugin.name for plugin in plugins.find_plugins())

@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from beets_manager.cli.codes import ExitCode
     from beets_manager.config.model import Settings
+    from beets_manager.lookup.sources import MetadataSource
 
 type Recordings = Sequence[tuple[tuple[str, ...], Recording]]
 
@@ -45,6 +46,8 @@ class Harness:
         share_on_import: bool = False,
     ) -> None:
         self.quiet: bool = quiet
+        # The registry of the metadata sources.
+        self.sources: tuple[MetadataSource, ...] = TEST_SOURCES
         self.verbose: bool = verbose
         self.output: StringIO = StringIO()
         self.notices: StringIO = StringIO()
@@ -83,7 +86,7 @@ class Harness:
             children=ChildRegistry(),
             shutdown=ShutdownController(partial(write_notice, notices, APP_NAME)),
             search_path=self._search_path,
-            sources=TEST_SOURCES,
+            sources=self.sources,
             output=Console(file=self.output, soft_wrap=True),
             notices=notices,
             quiet=self.quiet,

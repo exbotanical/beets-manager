@@ -111,6 +111,7 @@ def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
             "year": 1974,
             "mb_albumid": "rel-1",
             "manual_id": "manual-1",
+            "discogs_albumid": 0,
             "path": folder,
             "artpath": None,
             "genres": ("Minimalism", "Classical"),

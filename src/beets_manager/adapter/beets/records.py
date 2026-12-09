@@ -2,12 +2,14 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from beets.library import Album, Item
+
 from beets_manager.library.records import AlbumRecord, ItemRecord
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from beets.library import Album, Item, LibModel
+    from beets.library import LibModel
 
     from beets_manager.library.backend import FieldValue
 
@@ -34,6 +36,7 @@ def album_record(album: Album) -> AlbumRecord:
             "year": album.year,
             "mb_albumid": album.mb_albumid,
             "manual_id": album.get("manual_id", ""),
+            "discogs_albumid": album.discogs_albumid,
             "path": _path(folder),
             "artpath": _path(album.artpath),
             "genres": album.genres,
@@ -61,6 +64,12 @@ def item_record(item: Item) -> ItemRecord:
 
 def _path(value: bytes | None) -> Path | None:
     return Path(os.fsdecode(value)) if value else None
+
+
+def album_fields(fields: Mapping[str, FieldValue]) -> dict[str, FieldValue]:
+    """Return the ``fields`` that are no fields of items alone."""
+    item_only = Item.all_keys() - Album.all_keys()
+    return {key: value for key, value in fields.items() if key not in item_only}
 
 
 def assign_fields(model: LibModel, fields: Mapping[str, FieldValue]) -> None:

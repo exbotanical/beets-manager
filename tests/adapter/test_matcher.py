@@ -16,11 +16,12 @@ from beets_manager.lookup.sources import SOURCES, Sources
 from tests.audio import write_flac
 from tests.beets_env import AlbumSpec
 from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack
-from tests.sources import TEST_SOURCES
+from tests.sources import DISCOGS_SOURCES, TEST_SOURCES
 
 if TYPE_CHECKING:
     from beets_manager.adapter.beets.matcher import BeetsMatcher
     from beets_manager.library.backend import LibraryBackend
+    from beets_manager.lookup.sources import MetadataSource
     from tests.beets_env import BeetsEnv
 
 DRUMMING = FakeRelease(
@@ -204,6 +205,33 @@ def test_library_albums_of_the_release_and_duplicates(
         [album.id for album in report.existing],
         [album.id for album in report.duplicates],
     ) == ([same], [duplicate])
+
+
+@pytest.mark.parametrize(
+    ("sources", "fields", "found"),
+    [
+        (DISCOGS_SOURCES, {"discogs_albumid": "123"}, True),
+        (DISCOGS_SOURCES, {"mb_albumid": "123"}, False),
+        (TEST_SOURCES, {"manual_id": "manual-123"}, False),
+    ],
+    ids=["discogs-id", "musicbrainz-field", "manual-id"],
+)
+def test_a_release_is_in_the_library_by_the_id_field_of_its_source(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    sources: tuple[MetadataSource, ...],
+    fields: dict[str, str],
+    *,
+    found: bool,
+) -> None:
+    release = DRUMMING.model_copy(update={"album_id": "123"})
+    beets_env.write_releases(FakeCatalog(releases=[release], integer_ids=True))
+    spec = AlbumSpec("Steve Reich", "Live", tmp_path / "a", flexible=fields)
+    album_id = beets_env.add_album(spec)
+    _, matcher = _scratch(beets_env, tmp_path, Sources.of(sources))
+    report = matcher.match(_folder(beets_env), "123")
+    assert isinstance(report, MatchReport)
+    assert ([album.id for album in report.existing] == [album_id]) is found
 
 
 def test_preview_of_a_replacement_drops_the_disambiguation(

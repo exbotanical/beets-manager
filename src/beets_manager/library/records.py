@@ -21,6 +21,8 @@ class AlbumRecord(FrozenModel):
     year: int
     mb_albumid: str
     manual_id: str
+    # 0 when unset.
+    discogs_albumid: int
     # The folder of the album's first item; None for an album without items.
     path: Path | None
     artpath: Path | None
@@ -34,4 +36,5 @@ class AlbumRecord(FrozenModel):
     @property
     def release_ids(self) -> frozenset[str]:
         """Return the release IDs that the album's ID fields store."""
-        return frozenset(i for i in (self.mb_albumid, self.manual_id) if i)
+        discogs = str(self.discogs_albumid) if self.discogs_albumid else ""
+        return frozenset(i for i in (self.mb_albumid, self.manual_id, discogs) if i)

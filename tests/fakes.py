@@ -129,6 +129,7 @@ def album_record(
         year=2000,
         mb_albumid=f"rel-{album_id}",
         manual_id="",
+        discogs_albumid=0,
         path=path,
         artpath=None,
         genres=(),

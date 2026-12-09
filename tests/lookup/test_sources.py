@@ -48,24 +48,18 @@ def test_the_manual_source_is_not_searched() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        (MusicBrainz(), {}),
-        (Discogs(), {}),
-        (
-            MANUAL,
-            {
-                **dict.fromkeys(MUSICBRAINZ_ID_FIELDS, ""),
-                **dict.fromkeys(MUSICBRAINZ_ID_LISTS, ()),
-            },
-        ),
-    ],
+    ("source", "emptied"),
+    [(MusicBrainz(), False), (Discogs(), True), (MANUAL, True)],
     ids=["musicbrainz", "discogs", "manual"],
 )
-def test_only_a_source_without_musicbrainz_ids_empties_their_fields(
-    source: MetadataSource, expected: dict[str, object]
+def test_only_a_source_other_than_musicbrainz_empties_the_musicbrainz_ids(
+    source: MetadataSource, *, emptied: bool
 ) -> None:
-    assert source.import_fields() == expected
+    empty = {
+        **dict.fromkeys(MUSICBRAINZ_ID_FIELDS, ""),
+        **dict.fromkeys(MUSICBRAINZ_ID_LISTS, ()),
+    }
+    assert source.import_fields() == (empty if emptied else {})
 
 
 def test_the_registry_holds_musicbrainz_discogs_and_the_manual_source() -> None:

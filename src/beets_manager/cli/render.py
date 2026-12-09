@@ -22,6 +22,8 @@ LABEL_WIDTH = 13
 FINDING_INDENT = " " * (LABEL_WIDTH + 4)
 SKIP_HINT = " (--skip-check skips it)"
 NO_RELEASE = "no release selected"
+EMPTY = "(empty)"
+ABSENT = "(absent)"
 SHARE_CHECK_FAILED = "a file failed a check, so it is not shared"
 
 if TYPE_CHECKING:
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
     from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
     from beets_manager.importing.leftovers import Leftovers
     from beets_manager.library.backend import FieldValue
+    from beets_manager.library.tagging import AlbumTags
     from beets_manager.plan.component import Spec
     from beets_manager.plan.components.checks import FileFinding
     from beets_manager.plan.plan import Plan, State, Verdict
@@ -467,3 +470,34 @@ def doctor_summary(results: Sequence[ProbeResult]) -> str:
         f"{counts[Status.OK]} ok, {plural(counts[Status.WARNING], 'warning')},"
         f" {plural(counts[Status.FAILURE], 'failure')}"
     )
+
+
+def album_tags(tags: AlbumTags) -> list[str]:
+    """Return the field and tag changes of an album, one file at a time."""
+    album = tags.album
+    lines = [f"{album.albumartist} - {album.album}: {album.path}"]
+    lines.extend(
+        f"  set {change.field}: {change.before or EMPTY} -> {change.after or EMPTY}"
+        for change in tags.fields
+    )
+    for file in tags.files:
+        if not file.changes and not file.error:
+            continue
+        lines.append(f"  {file.path.name}" + (f": {file.error}" if file.error else ""))
+        lines.extend(
+            f"    {c.tag}: {_tag_values(c.before)} -> {_tag_values(c.after)}"
+            for c in file.changes
+        )
+    return lines
+
+
+def write_summary(written: int, albums: int, unchanged: int, *, dry_run: bool) -> str:
+    verb = "would rewrite" if dry_run else "rewrote"
+    return (
+        f"{verb} {plural(written, 'file')} of {plural(albums, 'album')};"
+        f" {plural(unchanged, 'album')} unchanged"
+    )
+
+
+def _tag_values(values: tuple[str, ...]) -> str:
+    return " / ".join(values) if values else ABSENT

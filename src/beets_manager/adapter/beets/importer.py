@@ -8,12 +8,15 @@ from typing import TYPE_CHECKING, Protocol, override
 from beets import plugins
 from beets.autotag.match import AlbumMatch
 from beets.importer import Action, DuplicateAction, ImportSession, ImportTask
-from beets.library import Album, Item
 from beets.plugins import BeetsPlugin
 from beets.util import unique_path
 from beetsplug.fetchart import IMAGE_EXTENSIONS
 
-from beets_manager.adapter.beets.records import assign_fields, release_id_text
+from beets_manager.adapter.beets.records import (
+    album_fields,
+    assign_fields,
+    release_id_text,
+)
 from beets_manager.adapter.beets.views import config_view
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
@@ -29,7 +32,7 @@ if TYPE_CHECKING:
 
     from beets.autotag.match import TrackMatch
     from beets.importer import SingletonImportTask
-    from beets.library import AlbumOrItem, Library
+    from beets.library import AlbumOrItem, Item, Library
 
     from beets_manager.adapter.beets.views import OverlayValue
     from beets_manager.library.backend import FieldValue, ImportEvent, ImportRequest
@@ -107,7 +110,7 @@ class ManagedImportTask(ImportTask):
                 fields = self._observer.fields
                 for item in items:
                     assign_fields(item, fields)
-                assign_fields(self.album, _album_fields(fields))
+                assign_fields(self.album, album_fields(fields))
                 for item in items:
                     item.store()
                 self.album.store()
@@ -265,11 +268,6 @@ class BeetsAlbumImporter:
             )
         finally:
             relay.album = None
-
-
-def _album_fields(fields: Mapping[str, FieldValue]) -> dict[str, FieldValue]:
-    item_only = Item.all_keys() - Album.all_keys()
-    return {key: value for key, value in fields.items() if key not in item_only}
 
 
 def _identity(model: Row) -> int:

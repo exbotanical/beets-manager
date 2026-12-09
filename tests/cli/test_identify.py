@@ -169,17 +169,6 @@ EARLIER_IDS = {
     "MUSICBRAINZ_TRACKID": "00000000-0000-0000-0000-000000000002",
     "MUSICBRAINZ_ARTISTID": "00000000-0000-0000-0000-000000000003",
 }
-MUSICBRAINZ_ID_TAGS = frozenset(
-    {
-        "musicbrainz_albumid",
-        "musicbrainz_albumartistid",
-        "musicbrainz_artistid",
-        "musicbrainz_releasegroupid",
-        "musicbrainz_releasetrackid",
-        "musicbrainz_trackid",
-        "musicbrainz_workid",
-    }
-)
 
 
 def manual_sheet(source: str) -> str:
@@ -232,7 +221,8 @@ def test_m_describes_the_release_in_a_sheet_and_imports_that_description(
         (album.album, album.year, album.mb_albumid),
         album.manual_id.startswith("manual-"),
         [path.name for path in stored] == [f"{album.manual_id}.toml"],
-        [sorted(MUSICBRAINZ_ID_TAGS & tags.keys()) for tags in files],
+        [[key for key in tags if key.startswith("musicbrainz_")] for tags in files],
+        [tags["releasetype"] for tags in files],
         [(tags["source"], tags.get("url"), tags["title"]) for tags in files],
         [tags["artist"] for tags in files],
     ) == (
@@ -242,6 +232,7 @@ def test_m_describes_the_release_in_a_sheet_and_imports_that_description(
         True,
         True,
         [[], []],
+        [["album"], ["album"]],
         [([source], url, ["Part I"]), ([source], url, ["Part II"])],
         [["Steve Reich"], ["Steve Reich and Musicians"]],
     )

@@ -285,6 +285,10 @@ beets-manager share sync soulseek --dry-run
 # Share an album whose cover fails the content check, with the reason recorded.
 beets-manager share sync soulseek --skip-check '*/Drumming/cover.jpg' --reason 'scan of the sleeve'
 
+# Rewrite the tags of an artist's albums by the source of each release.
+beets-manager write albumartist:Reich --dry-run
+beets-manager write albumartist:Reich
+
 # Decode and test library files to find damage on disk.
 beets-manager audit 'albumartist:Godz'
 
@@ -553,14 +557,67 @@ matches the release against its description, at any similarity, as `import --id`
 does, and its completeness compares the files with the sheet's tracks.
 
 The album gets the album field `manual_id`, set to the ID, which finds a later
-import of the same release. The library keeps the ID in that field only: the
-import empties the MusicBrainz ID fields that beets fills from every candidate,
-`mb_albumid`, `mb_albumartistid`, `mb_albumartistids`, `mb_artistid`,
-`mb_artistids`, `mb_releasegroupid`, `mb_releasetrackid`, `mb_trackid`, and
-`mb_workid`, so that the files have none of their MusicBrainz ID tags, such as
-MUSICBRAINZ_ALBUMID and MUSICBRAINZ_TRACKID. Each file gets the sheet's `source`
+import of the same release; the library keeps the ID in that field only, and
+[Tags](#tags) describes the tags of its files. Each file gets the sheet's `source`
 as the tag SOURCE, and a source that is an http or https URL also as the tag URL.
 `--id manual-HEX` matches a release against its stored sheet.
+
+### Tags
+
+beets fills its MusicBrainz ID fields from the IDs of every candidate, whatever its
+source: a Discogs release ID is stored as `mb_albumid` and written as
+MUSICBRAINZ_ALBUMID. Only a release from MusicBrainz keeps them. An import of a
+release from Discogs or the manual source empties the MusicBrainz ID fields of
+the album and its items, `mb_albumid`, `mb_albumartistid`, `mb_albumartistids`,
+`mb_artistid`, `mb_artistids`, `mb_releasegroupid`, `mb_releasetrackid`,
+`mb_trackid`, and `mb_workid`, and its files get no MUSICBRAINZ\_ tag: beets-manager
+deletes each such tag when it writes the file, MUSICBRAINZ_ALBUMTYPE,
+MUSICBRAINZ_ALBUMSTATUS, and MUSICBRAINZ_ALBUMCOMMENT included. Their files get
+the album type as RELEASETYPE and the release status as RELEASESTATUS alone.
+
+A Discogs release keeps its IDs in the fields that beets' Discogs source fills,
+which the files get as tags:
+
+| Field              | Tag                |
+| ------------------ | ------------------ |
+| `discogs_albumid`  | DISCOGS_RELEASE_ID |
+| `discogs_artistid` | DISCOGS_ARTIST_ID  |
+| `discogs_labelid`  | DISCOGS_LABEL_ID   |
+
+An import that finds the library album of a release reads the field of the
+release's source: `mb_albumid`, `discogs_albumid`, or `manual_id`. `beet mbsync`
+skips an album whose `mb_albumid` is empty, so it refreshes no Discogs or manual
+album. The system `beet` writes the fields without these rules: `beet write` writes
+the MusicBrainz ID tags of a non-MusicBrainz album again, empty, and
+MUSICBRAINZ_ALBUMTYPE, MUSICBRAINZ_ALBUMSTATUS, and MUSICBRAINZ_ALBUMCOMMENT with
+their values, and leaves the DISCOGS, SOURCE, and URL tags as they are.
+
+`beets-manager write [QUERY] [--dry-run]` applies these rules to the library albums
+that the beets query QUERY selects, every album without one. A Discogs album
+first gets each empty Discogs ID field from the MusicBrainz field that beets
+filled, `discogs_albumid` from `mb_albumid` and `discogs_artistid` from
+`mb_albumartistid`; then an album of a source other than MusicBrainz gets empty
+MusicBrainz ID fields. An album's source is its `data_source` field, MusicBrainz
+when unset, as `beet mbsync` reads it; an album of an unregistered source stays as
+it is. Then each
+file whose tags would change is written; its audio stays as it is. `--dry-run`
+prints each album that would change, with each field change and the tag changes
+of each file, and changes nothing. Its lines read, in part:
+
+```text
+Steve Reich - Drumming: /home/me/music/Steve Reich/Drumming
+  set discogs_albumid: (empty) -> 123
+  set mb_albumid: 123 -> (empty)
+  01 Part I.flac
+    DISCOGS_RELEASE_ID: (absent) -> 123
+    MUSICBRAINZ_ALBUMID: 123 -> (absent)
+```
+
+The dry run reads the tags that beets and beets-manager write; the write listeners
+of other beets plugins run only when a file is written. A run that writes takes the
+exclusive lock, prints those lines under `-v`, and prints the number of files
+written and of albums unchanged; a second run writes nothing. A file that it
+cannot read or write is named in a warning, and the command exits with code 1.
 
 ## Sharing
 

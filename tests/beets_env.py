@@ -13,6 +13,7 @@ from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import Additions, BeetsRuntime
 from beets_manager.config.model import BeetsSettings
 from beets_manager.lookup.sources import MANUAL
+from tests.sources import TEST_SOURCES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -92,7 +93,7 @@ class BeetsEnv:
             RedactingFilter(),
             BUNDLED_ONLY,
             manual,
-            Additions(plugins=(MANUAL.name,), bare=(MANUAL.label,)),
+            Additions(plugins=(MANUAL.name,), sources=TEST_SOURCES),
         )
         # A new database commits each schema migration with its own fsync.
         if not template.exists():

@@ -154,6 +154,13 @@ def is_url(text: str) -> bool:
     return parts.scheme in URL_SCHEMES and bool(parts.netloc)
 
 
+def add_url(tags: dict[str, object]) -> None:
+    """Add the URL tag to ``tags``, which beets writes, when the source is a URL."""
+    source = tags.get(SOURCE_FIELD)
+    if isinstance(source, str) and is_url(source):
+        tags[URL_FIELD] = source
+
+
 class ManualPlugin(MetadataSourcePlugin):
     def __init__(self) -> None:
         super().__init__()
@@ -167,7 +174,7 @@ class ManualPlugin(MetadataSourcePlugin):
                 ASFStorageStyle("SOURCE"),
             ),
         )
-        self.register_listener("write", self._write)
+        self.register_listener("write", add_url)
 
     @override
     def album_for_id(self, album_id: str) -> AlbumInfo | None:
@@ -195,8 +202,3 @@ class ManualPlugin(MetadataSourcePlugin):
         self, item: Item, artist: str, title: str
     ) -> Iterable[TrackInfo]:
         return ()
-
-    def _write(self, tags: dict[str, object]) -> None:
-        source = tags.get(SOURCE_FIELD)
-        if isinstance(source, str) and is_url(source):
-            tags[URL_FIELD] = source

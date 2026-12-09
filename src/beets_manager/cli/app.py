@@ -29,6 +29,11 @@ COMMANDS: tuple[CommandEntry, ...] = (
         "Share the albums that rules select, as symlinks.",
     ),
     (
+        "write",
+        "beets_manager.cli.commands.write:app",
+        "Rewrite the tags of library albums as the source of each release has them.",
+    ),
+    (
         "audit",
         "beets_manager.cli.commands.audit:app",
         "Decode and test the library's files to find damage on disk.",

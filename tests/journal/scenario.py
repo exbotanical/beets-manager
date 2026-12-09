@@ -102,6 +102,7 @@ class FakeWriter:
             year=2000,
             mb_albumid=request.release_id,
             manual_id="",
+            discogs_albumid=0,
             path=request.folder,
             artpath=None,
             genres=(),

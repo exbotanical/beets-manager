@@ -1,8 +1,9 @@
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, override
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Mapping
 
     from beets_manager.config.model import LookupSettings
     from beets_manager.library.backend import FieldValue
@@ -21,6 +22,7 @@ MUSICBRAINZ_ID_FIELDS = (
     "mb_workid",
 )
 MUSICBRAINZ_ID_LISTS = ("mb_albumartistids", "mb_artistids")
+NOTHING: Mapping[str, str] = MappingProxyType({})
 
 # The most sources that "or" alone joins.
 PAIR = 2
@@ -44,10 +46,15 @@ class MetadataSource:
     # Whether beets finds the source's releases by a search; one that does not
     # finds them by ID alone.
     searches: ClassVar[bool] = True
-    # Whether the source's releases keep the MusicBrainz ID fields that beets fills
-    # from every candidate's IDs; when not, an import empties those fields and
-    # writes no MusicBrainz ID tags.
+    # Whether the source's releases keep the MusicBrainz fields that beets fills from
+    # every candidate's IDs, and the MusicBrainz tags; when not, an import empties
+    # those fields, and the files get no MUSICBRAINZ_ tag.
     musicbrainz_fields: ClassVar[bool] = True
+    # The tag that each ID field of the source's albums is written to.
+    id_tags: ClassVar[Mapping[str, str]] = NOTHING
+    # The ID field that each ID field of the source's albums is filled from when
+    # empty, among the MusicBrainz fields that beets filled.
+    id_sources: ClassVar[Mapping[str, str]] = NOTHING
 
     def options(self, settings: LookupSettings) -> dict[str, SourceOption]:
         """Return the beets options that ``settings`` set for this source."""
@@ -86,6 +93,21 @@ class Discogs(MetadataSource):
     id_field: ClassVar[str] = "discogs_albumid"
     # beets stores the integer Discogs release ID (beetsplug/discogs/__init__.py:464).
     integer_ids: ClassVar[bool] = True
+    musicbrainz_fields: ClassVar[bool] = False
+    # beets' Discogs source fills the three ID fields
+    # (beetsplug/discogs/__init__.py:487-489), and also stores the release ID as
+    # mb_albumid and the album artist's ID as mb_albumartistid
+    # (beets/autotag/hooks.py:225-238).
+    id_tags: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "discogs_albumid": "DISCOGS_RELEASE_ID",
+            "discogs_artistid": "DISCOGS_ARTIST_ID",
+            "discogs_labelid": "DISCOGS_LABEL_ID",
+        }
+    )
+    id_sources: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"discogs_albumid": "mb_albumid", "discogs_artistid": "mb_albumartistid"}
+    )
 
     @override
     def options(self, settings: LookupSettings) -> dict[str, SourceOption]:
