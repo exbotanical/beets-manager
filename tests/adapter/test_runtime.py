@@ -4,12 +4,12 @@ from typing import TYPE_CHECKING
 import pytest
 from beets import config
 from music_manager_runtime.logs import RedactingFilter
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
-from beets_manager.adapter.beets.runtime import BeetsRuntime
+from beets_manager.adapter.beets.runtime import NO_OVERLAY, Additions, BeetsRuntime
 from beets_manager.config.model import BeetsSettings, LookupSettings
-from beets_manager.lookup.sources import SOURCES, Sources
+from beets_manager.lookup.sources import MANUAL, SOURCES, Sources
 from tests.beets_env import BUNDLED_ONLY
 
 if TYPE_CHECKING:
@@ -42,15 +42,38 @@ def test_the_options_of_the_sources_set_each_search_limit_and_genres(
     beets_env: BeetsEnv, discogs: int | None, expected: int
 ) -> None:
     lookup = LookupSettings(
-        disabled_sources=(),
         musicbrainz_search_limit=3,
         discogs_search_limit=discogs,
         stop_after_source_errors=2,
     )
     options = {"musicbrainz": {"search_limit": 9}, "discogs": {"search_limit": 7}}
-    _restart(beets_env, options, Sources.of(SOURCES, ()).options(lookup))
+    _restart(beets_env, options, Sources.of(SOURCES).options(lookup))
     assert (
         config["musicbrainz"]["search_limit"].get(int),
         config["discogs"]["search_limit"].get(int),
         config["musicbrainz"]["genres"].get(bool),
     ) == (3, expected, True)
+
+
+class _UserPlugins(BaseModel):
+    plugins: list[str]
+
+
+def test_only_beets_manager_loads_the_manual_plugin(beets_env: BeetsEnv) -> None:
+    beets_config = beets_env.root / "config.yaml"
+    before = beets_config.read_bytes()
+    settings = BeetsSettings(config_dir=beets_env.root, disabled_plugins=())
+    runtime = BeetsRuntime.start(
+        settings,
+        RedactingFilter(),
+        BUNDLED_ONLY,
+        NO_OVERLAY,
+        Additions(plugins=(MANUAL.name,)),
+    )
+    user = _UserPlugins.model_validate_json(before)
+    assert (
+        MANUAL.name in user.plugins,
+        beets_config.read_bytes() == before,
+        config["plugins"].as_str_seq(),
+        MANUAL.name in runtime.loaded_plugins(),
+    ) == (False, True, [*user.plugins, MANUAL.name], True)

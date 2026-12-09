@@ -238,11 +238,11 @@ def checks_summary(verdicts: Sequence[Verdict], skipped: int) -> str:
     return f"{counted}: {passing} passed, {failing} failed, {skipped} skipped"
 
 
-def source_stopped(label: str, name: str, errors: int, remaining: int) -> str:
+def source_stopped(label: str, errors: int, remaining: int) -> str:
     return (
         f"{label} failed on {plural(errors, 'release')} in a row, so the lookups"
-        f" stopped before {plural(remaining, 'release')}; look each release below up"
-        f" with beets-manager import --no-source {name}:"
+        f" stopped before {plural(remaining, 'release')}; import each release below"
+        f" again once {label} answers:"
     )
 
 

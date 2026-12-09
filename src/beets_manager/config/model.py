@@ -97,8 +97,6 @@ class BeetsSettings(FrozenModel):
 
 
 class LookupSettings(FrozenModel):
-    # The metadata sources that no lookup uses, by beets plugin name.
-    disabled_sources: tuple[str, ...]
     musicbrainz_search_limit: Annotated[int, Field(ge=1)]
     # None keeps the discogs.search_limit of the beets configuration.
     discogs_search_limit: Annotated[int, Field(ge=1)] | None = None

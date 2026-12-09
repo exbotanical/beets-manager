@@ -36,6 +36,10 @@ dev = [
 requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+# beets loads a plugin only as a module of the beetsplug namespace package.
+module-name = ["beets_manager", "beetsplug.manualrelease"]
+
 [tool.ruff]
 src = ["src", "tests"]
 
@@ -101,8 +105,21 @@ executionEnvironments = [
 
 [tool.importlinter]
 # The runtime is a root package so that a contract can name its testing module.
-root_packages = ["beets_manager", "music_manager_runtime"]
+root_packages = ["beets_manager", "beetsplug.manualrelease", "music_manager_runtime"]
 include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "the manualrelease plugin imports nothing of beets-manager"
+type = "forbidden"
+source_modules = ["beetsplug.manualrelease"]
+forbidden_modules = ["beets_manager", "music_manager_runtime"]
+
+[[tool.importlinter.contracts]]
+# Importing the plugin imports beets.
+name = "only the beets adapter imports the manualrelease plugin"
+type = "protected"
+protected_modules = ["beetsplug.manualrelease"]
+allowed_importers = ["beets_manager.adapter.beets"]
 
 [[tool.importlinter.contracts]]
 name = "beets_manager imports no test helper of the runtime"
@@ -111,10 +128,10 @@ source_modules = ["beets_manager"]
 forbidden_modules = ["music_manager_runtime.testing"]
 
 [[tool.importlinter.contracts]]
-name = "only the beets adapter imports beets and confuse"
+name = "only the beets adapter and the manualrelease plugin import beets and confuse"
 type = "protected"
 protected_modules = ["beets", "confuse"]
-allowed_importers = ["beets_manager.adapter.beets"]
+allowed_importers = ["beets_manager.adapter.beets", "beetsplug.manualrelease"]
 
 [tool.pytest]
 minversion = "9.0"
@@ -130,7 +147,7 @@ markers = ["integration: runs the real ffmpeg, ffprobe, flac, file, and clamscan
 
 [tool.coverage.run]
 branch = true
-source = ["beets_manager"]
+source = ["beets_manager", "beetsplug.manualrelease"]
 patch = ["subprocess"]
 
 [tool.coverage.report]

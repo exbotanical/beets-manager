@@ -20,6 +20,7 @@ class AlbumRecord(FrozenModel):
     album: str
     year: int
     mb_albumid: str
+    manual_id: str
     # The folder of the album's first item; None for an album without items.
     path: Path | None
     artpath: Path | None
@@ -29,3 +30,8 @@ class AlbumRecord(FrozenModel):
     missing_note: str
     # The lines of the check_overrides field, one per accepted check failure.
     check_overrides: str
+
+    @property
+    def release_ids(self) -> frozenset[str]:
+        """Return the release IDs that the album's ID fields store."""
+        return frozenset(i for i in (self.mb_albumid, self.manual_id) if i)

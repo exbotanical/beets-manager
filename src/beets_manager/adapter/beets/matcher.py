@@ -129,7 +129,13 @@ class BeetsMatcher:
             unassigned=tuple(_path(item) for item in best.extra_items),
             tag_genres=tag_genres,
             release_genres=tuple(info.genres or ()),
-            existing=self._albums(MatchQuery(source.id_field, stored_id)),
+            existing=self._albums(
+                MatchQuery(
+                    source.id_field,
+                    stored_id,
+                    fast=source.id_field in Album.all_db_fields,
+                )
+            ),
             duplicates=self._albums(release_album.duplicates_query(keys)),
             duplicate_key=tuple(str(release_album.get(key)) for key in keys),
             minimum_similarity=1 - float(threshold),

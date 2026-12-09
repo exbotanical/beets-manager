@@ -33,6 +33,8 @@ class AlbumFolder:
     release: FakeRelease
     images: Mapping[str, bytes] = field(default_factory=lambda: {"cover.jpg": JPEG})
     others: Sequence[str] = ()
+    # Tags that each audio file has besides those of its track.
+    tags: Mapping[str, str] = field(default_factory=dict[str, str])
 
     def write(self) -> Recordings:
         """Write the files and return the recordings of every tool run on them."""
@@ -72,6 +74,7 @@ class AlbumFolder:
                 "ARTIST": self.release.artist,
                 "ALBUM": self.release.album,
                 "DATE": str(self.release.year),
+                **self.tags,
             },
         )
         return [

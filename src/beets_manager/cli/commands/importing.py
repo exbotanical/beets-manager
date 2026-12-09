@@ -9,13 +9,14 @@ from music_manager_runtime.errors import UsageError
 from music_manager_runtime.metrics import MetricsRecorder
 
 from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
+from beets_manager.adapter.beets.manual import BeetsManualSheets
 from beets_manager.adapter.beets.sources import BeetsCatalog
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.commands.share import share_imported
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.editor import FileEditor, ensure_terminal
-from beets_manager.cli.identify import identify_releases
+from beets_manager.cli.identify import Replanner, identify_releases
 from beets_manager.cli.justify import Justifier, justifier
 from beets_manager.cli.library import (
     album_services,
@@ -47,6 +48,7 @@ from beets_manager.importing.apply import (
     album_changes,
     values_in_use,
 )
+from beets_manager.importing.manual import ManualDescriber
 from beets_manager.importing.overrides import justified
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
@@ -55,7 +57,7 @@ from beets_manager.importing.stripping import flac_stripper
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.importing.vocabulary import Vocabulary
 from beets_manager.journal.journal import album_journals
-from beets_manager.lookup.sources import Sources
+from beets_manager.lookup.sources import MANUAL, Sources
 from beets_manager.plan.components.lookups import MATCH, Lookup
 from beets_manager.plan.plan import Blocked, NotRun, Plan, judge
 from beets_manager.plan.plan import Skipped as Unplanned
@@ -88,18 +90,13 @@ class LookupOptions:
     identify
         Ask for the release ID of each release that no release fits, and match
         it with each ID given, as --id does, until its plan is accepted or Enter
-        skips it; q stops asking. Needs a terminal.
-    no_source
-        Match without this metadata source, such as musicbrainz or discogs, as
-        lookup.disabled_sources does; repeatable.
+        skips it; m describes the release in a sheet instead, and q stops asking.
+        Needs a terminal.
 
     """
 
     release_id: Annotated[str | None, Parameter(name=["--id", "-i"])] = None
     identify: Flag = False
-    no_source: Annotated[
-        tuple[str, ...], Parameter(name="--no-source", negative=())
-    ] = ()
 
 
 @Parameter(name="*")
@@ -210,8 +207,7 @@ def import_releases(
     dry_run, skip_check = options.dry_run, options.skip_check
     _reject(lookup, dry_run=dry_run)
     ensure_terminal(ctx.stdin)
-    disabled = {*ctx.settings.lookup.disabled_sources, *lookup.no_source}
-    sources = Sources.of(ctx.sources, disabled)
+    sources = Sources.of(ctx.sources)
     selection = select_releases(ctx, paths or [], exclude)
     if lookup.release_id is not None and len(selection.releases) != 1:
         message = "--id takes exactly one release"
@@ -244,7 +240,7 @@ def _start(
     context: AppContext, sources: Sources, justifier: Justifier, *, dry_run: bool
 ) -> _Session:
     overlay = {**IMPORT_OVERLAY, **sources.options(context.settings.lookup)}
-    runtime = beets_runtime(context, overlay, sources.disabled)
+    runtime = beets_runtime(context, overlay)
     loaded = sources.loaded(runtime.loaded_plugins())
     # The live library opens first: the scratch copy turns off the backup that
     # beets makes before it migrates a library.
@@ -286,26 +282,19 @@ def _plan(
         emit_release(context, verdict)
         verdicts.append(verdict)
     if (stopped := errors.stopped) is not None:
-        count = errors.counts[stopped]
-        _warn_stopped(context, session.sources, stopped, count, verdicts)
+        _warn_stopped(context, stopped, errors.counts[stopped], verdicts)
     return verdicts
 
 
 def _warn_stopped(
-    context: AppContext,
-    sources: Sources,
-    label: str,
-    count: int,
-    verdicts: Sequence[Verdict],
+    context: AppContext, label: str, count: int, verdicts: Sequence[Verdict]
 ) -> None:
-    source = sources.by_label(label)
-    name = label if source is None else source.name
     remaining = [
         verdict.plan.release.path
         for verdict in verdicts
         if isinstance(verdict.plan.states[MATCH], NotRun)
     ]
-    context.warn(render.source_stopped(label, name, count, len(remaining)))
+    context.warn(render.source_stopped(label, count, len(remaining)))
     for path in remaining:
         context.notify_detail(f"  {path}")
 
@@ -327,8 +316,21 @@ def _identify(
         runner = component_runner(context, components)
         return next(iter(runner.run([release], (MATCH,))))
 
+    def describe(release: Release) -> str:
+        editor = FileEditor(
+            context.dirs.sheets, context.prompter(), context.notify_detail, keep=False
+        )
+        sheets = BeetsManualSheets(context.dirs.manual_releases)
+        audio = release.audio(context.settings.check.audio_extensions)
+        return ManualDescriber(sheets, editor).describe(audio)
+
+    manual = describe if MANUAL in session.sources.enabled else None
     return identify_releases(
-        context, verdicts, rerun, session.sources, skip_check=skip_check
+        context,
+        verdicts,
+        Replanner(rerun, manual),
+        session.sources,
+        skip_check=skip_check,
     )
 
 
@@ -412,7 +414,9 @@ def _albums(
     albums: list[AlbumImport] = []
     for plan in admitted:
         try:
-            album = album_import(plan, library.backend, library.vocabulary)
+            album = album_import(
+                plan, library.backend, library.vocabulary, session.sources
+            )
         except OSError:
             reason = unchanged(scanner, plan.release) or "its files cannot be read"
             context.warn(render.skipped_release(plan.release.path, reason))

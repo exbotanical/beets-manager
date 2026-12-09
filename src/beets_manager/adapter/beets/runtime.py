@@ -2,6 +2,7 @@ import logging
 import os
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from types import MappingProxyType
@@ -16,11 +17,12 @@ from beets_manager.adapter.beets.gateway import BeetsLibrary
 from beets_manager.adapter.beets.importer import BeetsAlbumImporter
 from beets_manager.adapter.beets.matcher import BeetsMatcher
 from beets_manager.adapter.beets.scratch import copy_library
+from beets_manager.adapter.beets.tags import musicbrainz_tags
 from beets_manager.adapter.beets.views import OverlayValue, config_view
 from beets_manager.errors import LibraryError
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator, Iterator, Mapping
+    from collections.abc import Generator, Iterator, Mapping
 
     from music_manager_runtime.logs import RedactingFilter
 
@@ -34,6 +36,21 @@ BEETS_DIR_VARIABLE = "BEETSDIR"
 SCRATCH_DATABASE = "scratch.db"
 FORK_DATABASE = "fork.db"
 NO_OVERLAY: Mapping[str, OverlayValue] = MappingProxyType({})
+
+
+@dataclass(frozen=True, slots=True)
+class Additions:
+    """What beets-manager adds to the beets configuration, for its own beets only.
+
+    ``plugins`` adds to the plugins that the configuration names; the items of the
+    data sources that ``bare`` names get no MusicBrainz ID tags.
+    """
+
+    plugins: tuple[str, ...] = ()
+    bare: tuple[str, ...] = ()
+
+
+NO_ADDITIONS = Additions()
 
 
 class BeetsRuntime:
@@ -50,22 +67,24 @@ class BeetsRuntime:
         redactor: RedactingFilter,
         guard: BeetsGuard,
         overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
-        disabled: Collection[str] = (),
+        additions: Additions = NO_ADDITIONS,
     ) -> Self:
-        """Set up beets; ``disabled`` adds to the plugins that ``settings`` disables."""
+        """Set up beets with the plugins that ``settings`` does not disable."""
         # The order of beet's own setup: config, overlay, plugins, then the library.
         if settings.config_dir is not None:
             os.environ[BEETS_DIR_VARIABLE] = str(settings.config_dir)
         config.clear()
         config.read()
-        plugins_off = [*settings.disabled_plugins, *disabled]
-        config_view(("disabled_plugins",)).set(plugins_off)
+        plugins_on = config_view(("plugins",)).as_str_seq()
+        config_view(("plugins",)).set([*plugins_on, *additions.plugins])
+        config_view(("disabled_plugins",)).set(list(settings.disabled_plugins))
         for key, value in overlay.items():
             config_view(tuple(key.split("."))).set(
                 list(value) if isinstance(value, tuple) else value
             )
         # Plugins read their options when constructed, so the overlay comes first.
         plugins.load_plugins()
+        musicbrainz_tags().bare = frozenset(additions.bare)
         redactor.add(_redacted_values())
         return cls(guard)
 

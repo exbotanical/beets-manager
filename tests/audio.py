@@ -76,3 +76,36 @@ def id3v2(padding: int = 20, *, footer: bool = False) -> bytes:
     flags = 0x10 if footer else 0
     tail = b"3DI\x04\x00" + bytes([flags]) + size if footer else b""
     return b"ID3\x04\x00" + bytes([flags]) + size + bytes(padding) + tail
+
+
+def vorbis_comments(path: Path) -> dict[str, list[str]]:
+    """Return the Vorbis comments of a FLAC file by lowercase name, in file order."""
+    data = path.read_bytes()
+    offset = len(b"fLaC")
+    comments: dict[str, list[str]] = {}
+    last = False
+    while not last:
+        header = data[offset]
+        last = bool(header & LAST_BLOCK)
+        size = int.from_bytes(data[offset + 1 : offset + 4])
+        body = data[offset + 4 : offset + 4 + size]
+        offset += 4 + size
+        if header & ~LAST_BLOCK == VORBIS_COMMENT:
+            comments = _comments(body)
+    return comments
+
+
+def _comments(body: bytes) -> dict[str, list[str]]:
+    (vendor,) = struct.unpack_from("<I", body)
+    position = 4 + vendor
+    (count,) = struct.unpack_from("<I", body, position)
+    position += 4
+    comments: dict[str, list[str]] = {}
+    for _ in range(count):
+        (length,) = struct.unpack_from("<I", body, position)
+        key, _, value = (
+            body[position + 4 : position + 4 + length].decode().partition("=")
+        )
+        comments.setdefault(key.lower(), []).append(value)
+        position += 4 + length
+    return comments

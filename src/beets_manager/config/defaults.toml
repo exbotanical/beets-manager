@@ -14,7 +14,6 @@ root = "~/soulseek/share"
 disabled_plugins = ["chroma"]
 
 [lookup]
-disabled_sources = []
 musicbrainz_search_limit = 3
 stop_after_source_errors = 2
 

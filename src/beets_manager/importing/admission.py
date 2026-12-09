@@ -80,11 +80,12 @@ class Admission:
 
 
 def album_import(
-    plan: Plan, library: LibraryBackend, vocabulary: Vocabulary
+    plan: Plan, library: LibraryBackend, vocabulary: Vocabulary, sources: Sources
 ) -> AlbumImport:
     """Return what importing ``plan``'s release does, hashing each of its files."""
     match = _match(plan)
     best = _best(match)
+    source = sources.by_label(best.source)
     completeness = plan.result(CompletenessResult)
     placed = plan.result(LibraryResult)
     proposals = album_proposals(
@@ -108,6 +109,7 @@ def album_import(
         missing_note="" if completeness is None else completeness.missing_note,
         replacement=None if placed is None else placed.replacement,
         denied_genres=proposals.denied,
+        source_fields={} if source is None else source.import_fields(),
     )
 
 

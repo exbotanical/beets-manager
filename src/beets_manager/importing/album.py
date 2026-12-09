@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
@@ -7,12 +7,12 @@ from music_manager_runtime.config import FrozenModel
 from music_manager_runtime.fs import sha256_file
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from music_manager_runtime.scan import ScannedFile
 
     from beets_manager.checks.overrides import Justified
-    from beets_manager.library.backend import Candidate, PlannedFile
+    from beets_manager.library.backend import Candidate, FieldValue, PlannedFile
 
 
 class ManifestEntry(FrozenModel):
@@ -48,7 +48,8 @@ class AlbumImport:
     ``manifest`` records each file's SHA-256 when the import began,
     ``denied_genres`` the genres that the vocabulary kept out of ``genres``, and
     ``overrides`` each check failure that --skip-check accepted, by the file's path
-    in ``folder``.
+    in ``folder``. ``source_fields`` are the fields that the source of the release
+    sets.
     """
 
     import_id: str
@@ -64,6 +65,9 @@ class AlbumImport:
     replacement: Replacement | None = None
     denied_genres: tuple[str, ...] = ()
     overrides: tuple[Justified, ...] = ()
+    source_fields: Mapping[str, FieldValue] = field(
+        default_factory=dict[str, "FieldValue"]
+    )
 
     @property
     def destination(self) -> Path:

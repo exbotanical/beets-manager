@@ -59,7 +59,7 @@ them. An invalid file stops every command with exit code 2.
 | `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                                         |
 | `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in); the Sharing section describes targets                                                                                                                                                                                                                                                                                               |
 | `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                                                          |
-| `[lookup]`             | `disabled_sources` (the metadata sources that no lookup uses, by plugin name, as `import --no-source` does), `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                                                      |
+| `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                                                                                                                                                                   |
 | `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
 | `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, sync every share target; the Commands section describes it)                                                                                                                                                                                          |
 | `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                                                     |
@@ -176,10 +176,14 @@ plans the release again.
 
 beets searches the metadata sources, scores the candidates, and tags the files.
 beets-manager matches with each registered source whose beets plugin the beets
-configuration loads: MusicBrainz and Discogs. `import --no-source NAME`, which is
-repeatable, and `lookup.disabled_sources` add the plugin `NAME` to the beets
-option `disabled_plugins`, so that the run matches without it. A candidate of a
-loaded source that is not registered does not count.
+configuration loads: MusicBrainz and Discogs, and the manual source. A candidate of
+a loaded source that is not registered does not count.
+
+The manual source is the beets plugin `manualrelease`, which beets-manager installs
+as the module `beetsplug.manualrelease` and adds to the plugins of its own beets at
+the start of each command. The beets configuration does not name it, so the system
+`beet` never loads it. It searches nothing: it finds a release only by its ID, which
+[Manual releases](#manual-releases) describes.
 
 Each source declares what beets does not unify across sources: its plugin's name, the
 data source name of its candidates, the library field that stores its release
@@ -197,7 +201,7 @@ To add a source, enable its beets plugin, add a subclass of `MetadataSource` to
 
 ```python
 class FakeSource(MetadataSource):
-    name: ClassVar[str] = "fakesource"  # the beets plugin, and --no-source NAME
+    name: ClassVar[str] = "fakesource"  # the beets plugin
     label: ClassVar[str] = "FakeSource"  # the data source of its candidates
     id_field: ClassVar[str] = "mb_albumid"  # the album field of its release IDs
 
@@ -211,7 +215,7 @@ settings set beets options overrides `options`, as `MusicBrainz` and `Discogs` d
 beets matches a release whose search or lookup fails at one source against the
 other sources. When one source fails on `lookup.stop_after_source_errors` releases
 in a row, `import` looks up no further release, prints one notice that names the
-source and `import --no-source`, and lists the releases not looked up; it imports
+source, and lists the releases not looked up; it imports
 the accepted plans of the other releases. A release that the source answers resets
 its count.
 
@@ -327,12 +331,13 @@ import.
 similarity, and the cache keeps that match until the release changes.
 
 `import --identify` asks about each release whose plan fails only because no
-release fits it, as every enabled source answered: beets found no candidate, or the
+release fits it, as every source answered: beets found no candidate, or the
 best candidate is below the similarity threshold. It prints the release with its
-reason and best candidate, and asks `MusicBrainz or Discogs release ID (Enter skips, q quits):`, which names the enabled sources. An ID matches the release
-against that release, as `import --id` does, and prints its new plan; when the plan
-is accepted, the release is imported with the others, and otherwise the command
-asks again. Enter moves to the next release; `q`, the end of standard input, or
+reason and best candidate, and asks `MusicBrainz or Discogs release ID, or m to describe it (Enter skips, q quits):`, which names the searched sources. An ID matches the release
+against that release, as `import --id` does, and prints its new plan; `m`
+describes the release in a sheet, as [Manual releases](#manual-releases) describes.
+When the plan is accepted, the release is imported with the others, and otherwise
+the command asks again. Enter moves to the next release; `q`, the end of standard input, or
 Ctrl+C and then Enter stops asking. The command then prints the counts of releases
 identified, skipped, and still unmatched, and imports every accepted plan. It
 rejects `--dry-run` and `--id`.
@@ -503,6 +508,60 @@ interrupted; `import` takes it after its plans and before its questions. A first
 Ctrl+C finishes the release or the album in progress and imports nothing more; a
 second one rolls the album in progress back.
 
+### Manual releases
+
+A release that no source has is described by hand. The answer `m` to the question of
+`import --identify` writes a TOML sheet for the release to a new file in
+`~/.local/state/beets-manager/import/`, prints its path, and waits for Enter, as the
+import sheet does. The first sheet of a release is filled in from the tags of its
+audio files, with each file's name as the title of a file without one; a release
+described before starts from its stored sheet. After Enter, the command reads the
+sheet; when it is not valid, the command writes one `# ERROR:` comment per problem
+at the top and waits for Enter again, and `q` then Enter imports nothing. A valid
+sheet has every key below except `original_year` and a track's `artist`, a text
+that is not empty for each text key, years from 1860 to the next year, each disc
+and number once, and one track per audio file of the release:
+
+```toml
+albumartist = "Steve Reich"
+album = "Drumming"
+year = 1987
+original_year = 1971 # optional
+label = "Nonesuch"
+catalognum = "79170-2"
+albumtype = "album"
+media = "CD"
+source = "https://example.org/drumming" # a link to the release, or a note
+
+[[tracks]]
+disc = 1
+number = 1 # the track's number on its disc
+title = "Part I"
+
+[[tracks]]
+disc = 1
+number = 2
+title = "Part II"
+artist = "Steve Reich and Musicians" # optional; albumartist when unset
+```
+
+The command stores the valid sheet in `~/.local/state/beets-manager/manual/ID.toml`
+and keeps it there after the import. `ID` is `manual-` and the SHA-256, in hex, of
+the sorted SHA-256 digests of the release's audio files, so that it depends on the
+audio alone: describing the release again rewrites the same file. The command then
+matches the release against its description, at any similarity, as `import --id`
+does, and its completeness compares the files with the sheet's tracks.
+
+The album gets the album field `manual_id`, set to the ID, which finds a later
+import of the same release. The library keeps the ID in that field only: the
+import empties the MusicBrainz ID fields that beets fills from every candidate,
+`mb_albumid`, `mb_albumartistid`, `mb_albumartistids`, `mb_artistid`,
+`mb_artistids`, `mb_releasegroupid`, `mb_releasetrackid`, `mb_trackid`, and
+`mb_workid`, so that the files have none of their MusicBrainz ID tags, such as
+MUSICBRAINZ_ALBUMID and MUSICBRAINZ_TRACKID. Each file gets the sheet's `source`
+as the tag SOURCE, and a source that is an http or https URL also as the tag URL.
+`--id manual-HEX` matches a release against its stored sheet.
+
 ## Sharing
 
 A share target is a named folder that receives the albums its rules select. The
@@ -612,6 +671,7 @@ overrides that it recorded.
 | Check results, per release       | `~/.cache/beets-manager/plans/checks/`               |
 | Lookup results, per release      | `~/.cache/beets-manager/plans/lookups/`              |
 | Import sheets                    | `~/.local/state/beets-manager/import/`               |
+| Manual release sheets            | `~/.local/state/beets-manager/manual/`               |
 | Journals of imports in progress  | `~/.local/state/beets-manager/journal/`              |
 | Lock                             | `~/.local/state/beets-manager/mutate.lock`           |
 | Measurement cache                | `~/.cache/beets-manager/checks.sqlite3`              |

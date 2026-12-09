@@ -10,13 +10,14 @@ from beets_manager.cli.commands.importing import (
     LookupOptions,
     import_releases,
 )
+from tests.audio import vorbis_comments
 from tests.cli.albums import AlbumFolder, release
 from tests.cli.harness import Harness
 from tests.editor import SHEET_PROMPT, sheet
 from tests.plugins.fakesource import FakeCatalog
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from tests.beets_env import BeetsEnv
@@ -26,20 +27,22 @@ DRUMMING = release("rel-drumming", "Steve Reich", "Drumming", ["Part I", "Part I
 EIGHTEEN = release("rel-18", "Steve Reich", "Music for 18 Musicians", ["Pulses"])
 IDENTIFY = LookupOptions(identify=True)
 # The test registry's one source that beets loads.
-PROMPT = "FakeSource release ID (Enter skips, q quits): "
+PROMPT = "FakeSource release ID, or m to describe it (Enter skips, q quits): "
 NEW_VALUES = "use them? [y/N]: "
 
 
 class Unmatched:
     """Two release folders that no release fitted when they were first planned."""
 
-    def __init__(self, env: BeetsEnv, root: Path) -> None:
+    def __init__(
+        self, env: BeetsEnv, root: Path, tags: Mapping[str, str] | None = None
+    ) -> None:
         self.env: BeetsEnv = env
         self.downloads: Path = root / "downloads"
         self.one: Path = self.downloads / "one"
         self.two: Path = self.downloads / "two"
         self.recordings: Recordings = [
-            *AlbumFolder(self.one, DRUMMING).write(),
+            *AlbumFolder(self.one, DRUMMING, tags=tags or {}).write(),
             *AlbumFolder(self.two, EIGHTEEN).write(),
         ]
         self.harness: Harness = Harness(root, f'beets.config_dir = "{env.root}"')
@@ -158,3 +161,87 @@ def test_identify_with_a_dry_run_is_a_usage_error(
     unmatched = Unmatched(beets_env, tmp_path)
     with pytest.raises(UsageError):
         _ = unmatched.identify([], options=ImportOptions(dry_run=True))
+
+
+# Tags that an earlier tagger wrote, which the manual release replaces.
+EARLIER_IDS = {
+    "MUSICBRAINZ_ALBUMID": "00000000-0000-0000-0000-000000000001",
+    "MUSICBRAINZ_TRACKID": "00000000-0000-0000-0000-000000000002",
+    "MUSICBRAINZ_ARTISTID": "00000000-0000-0000-0000-000000000003",
+}
+MUSICBRAINZ_ID_TAGS = frozenset(
+    {
+        "musicbrainz_albumid",
+        "musicbrainz_albumartistid",
+        "musicbrainz_artistid",
+        "musicbrainz_releasegroupid",
+        "musicbrainz_releasetrackid",
+        "musicbrainz_trackid",
+        "musicbrainz_workid",
+    }
+)
+
+
+def manual_sheet(source: str) -> str:
+    return f"""albumartist = "Steve Reich"
+album = "Drumming"
+year = 1987
+original_year = 1971
+label = "Nonesuch"
+catalognum = "79170-2"
+albumtype = "album"
+media = "CD"
+source = "{source}"
+
+[[tracks]]
+disc = 1
+number = 1
+title = "Part I"
+
+[[tracks]]
+disc = 1
+number = 2
+title = "Part II"
+artist = "Steve Reich and Musicians"
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "url"),
+    [
+        ("https://example.org/drumming", ["https://example.org/drumming"]),
+        ("bought on cassette", None),
+    ],
+    ids=["link", "note"],
+)
+def test_m_describes_the_release_in_a_sheet_and_imports_that_description(
+    beets_env: BeetsEnv, tmp_path: Path, source: str, url: list[str] | None
+) -> None:
+    unmatched = Unmatched(beets_env, tmp_path, EARLIER_IDS)
+    code = unmatched.identify(
+        ["m", "", "y"],
+        [manual_sheet(source), sheet((unmatched.one, "noise", "-"))],
+    )
+    library = beets_env.open()
+    album = library.albums()[0]
+    stored = list((unmatched.harness.dirs.manual_releases).iterdir())
+    files = [vorbis_comments(item.path) for item in library.album_items(album.id)]
+    assert (
+        code,
+        unmatched.prompts()[:2],
+        (album.album, album.year, album.mb_albumid),
+        album.manual_id.startswith("manual-"),
+        [path.name for path in stored] == [f"{album.manual_id}.toml"],
+        [sorted(MUSICBRAINZ_ID_TAGS & tags.keys()) for tags in files],
+        [(tags["source"], tags.get("url"), tags["title"]) for tags in files],
+        [tags["artist"] for tags in files],
+    ) == (
+        ExitCode.FAILURE,
+        [PROMPT, SHEET_PROMPT],
+        ("Drumming", 1987, ""),
+        True,
+        True,
+        [[], []],
+        [([source], url, ["Part I"]), ([source], url, ["Part II"])],
+        [["Steve Reich"], ["Steve Reich and Musicians"]],
+    )

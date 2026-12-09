@@ -69,7 +69,7 @@ def _scratch(
 ) -> tuple[LibraryBackend, BeetsMatcher]:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    return env.runtime.open_scratch(scratch, sources or Sources.of(TEST_SOURCES, ()))
+    return env.runtime.open_scratch(scratch, sources or Sources.of(TEST_SOURCES))
 
 
 def test_match_by_id_reports_the_release_and_previews_paths(
@@ -173,7 +173,7 @@ def test_candidates_of_a_source_that_is_not_registered_do_not_count(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[DRUMMING]))
-    _, matcher = _scratch(beets_env, tmp_path, Sources.of(SOURCES, ()))
+    _, matcher = _scratch(beets_env, tmp_path, Sources.of(SOURCES))
     assert matcher.match(_folder(beets_env), "rel-drumming") == NoMatch("no candidates")
 
 

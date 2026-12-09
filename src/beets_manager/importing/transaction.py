@@ -161,7 +161,7 @@ class ImportPhase(Phase[AlbumRun, AlbumState]):
         allowed = {*added.planned_destinations, *added.sources}
         items = library.album_items(added.album_id)
         if (
-            record.mb_albumid == album.begin.release_id
+            album.begin.release_id in record.release_ids
             and {item.id for item in items} <= set(added.item_ids)
             and all(item.path in allowed for item in items)
         ):
@@ -197,8 +197,8 @@ class CommitPhase(Phase[AlbumRun, AlbumState]):
         written = {event.item_id for event in unit.state.journal.of_kind(ItemWritten)}
         checks: Sequence[tuple[bool, str]] = (
             (
-                record.mb_albumid == unit.planned.release_id,
-                f"release {record.mb_albumid}",
+                unit.planned.release_id in record.release_ids,
+                f"release {', '.join(sorted(record.release_ids)) or 'without an ID'}",
             ),
             (
                 record.path is not None

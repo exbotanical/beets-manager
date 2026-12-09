@@ -40,6 +40,10 @@ class BeetsManagerDirs(AppDirs):
         return self.state / "import"
 
     @property
+    def manual_releases(self) -> Path:
+        return self.state / "manual"
+
+    @property
     def journals(self) -> Path:
         return self.state / "journal"
 

@@ -55,6 +55,7 @@ class Decision:
     def fields(self) -> dict[str, FieldValue]:
         """Return the fields that the album and its items get, as literal values."""
         fields: dict[str, FieldValue] = {
+            **self.album.source_fields,
             "category": self.category,
             "missing": self.album.missing,
             "genres": self.genres,

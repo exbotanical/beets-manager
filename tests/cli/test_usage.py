@@ -261,7 +261,6 @@ def test_beets_secrets_never_reach_the_log(environment: Path) -> None:
         ["import", "one/01.mp3"],
         ["import", "--identify", "--id", "x", "one"],
         ["import", "--identify", "--dry-run", "one"],
-        ["import", "--no-source", "spotify", "one"],
     ],
 )
 def test_import_usage_errors_exit_2(

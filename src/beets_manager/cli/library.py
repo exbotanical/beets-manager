@@ -4,17 +4,18 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.lock import Flock
 
 from beets_manager.adapter.beets.compatibility import BeetsGuard
-from beets_manager.adapter.beets.runtime import NO_OVERLAY, BeetsRuntime
+from beets_manager.adapter.beets.runtime import NO_OVERLAY, Additions, BeetsRuntime
 from beets_manager.cli import render
 from beets_manager.importing.mime import mime_type_reader
 from beets_manager.importing.phase import AlbumServices, FolderRules
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
+from beets_manager.lookup.sources import MANUAL
 from beets_manager.plan.component import Store
 from beets_manager.plan.store import ResultStore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
     from beets_manager.adapter.beets.views import OverlayValue
@@ -29,11 +30,20 @@ RUN_STAMP = "%Y%m%dT%H%M%S"
 def beets_runtime(
     context: AppContext,
     overlay: Mapping[str, OverlayValue] = NO_OVERLAY,
-    disabled: Collection[str] = (),
 ) -> BeetsRuntime:
     guard = BeetsGuard(context.runner, context.search_path, context.warn)
     beets = context.settings.beets
-    return BeetsRuntime.start(beets, context.redactor, guard, overlay, disabled)
+    manual = {f"{MANUAL.name}.directory": str(context.dirs.manual_releases)}
+    return BeetsRuntime.start(
+        beets,
+        context.redactor,
+        guard,
+        {**overlay, **manual},
+        Additions(
+            plugins=(MANUAL.name,),
+            bare=tuple(s.label for s in context.sources if not s.musicbrainz_fields),
+        ),
+    )
 
 
 def live_library(context: AppContext) -> LibraryBackend:

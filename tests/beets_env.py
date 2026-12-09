@@ -10,8 +10,9 @@ from music_manager_runtime.logs import RedactingFilter
 from music_manager_runtime.testing import RecordedRunner
 
 from beets_manager.adapter.beets.compatibility import BeetsGuard
-from beets_manager.adapter.beets.runtime import BeetsRuntime
+from beets_manager.adapter.beets.runtime import Additions, BeetsRuntime
 from beets_manager.config.model import BeetsSettings
+from beets_manager.lookup.sources import MANUAL
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -78,13 +79,21 @@ class BeetsEnv:
                 "search_limit": 5,
                 "search_query_ascii": False,
             },
+            MANUAL.name: {"data_source_mismatch_penalty": 0.5},
             "paths": {"default": DEFAULT_FORMAT},
             "create_backup_before_migrations": False,
         }
         # JSON is valid YAML.
         _ = (root / "config.yaml").write_text(json.dumps(config))
         settings = BeetsSettings(config_dir=root, disabled_plugins=())
-        runtime = BeetsRuntime.start(settings, RedactingFilter(), BUNDLED_ONLY)
+        manual = {f"{MANUAL.name}.directory": str(root / "manual")}
+        runtime = BeetsRuntime.start(
+            settings,
+            RedactingFilter(),
+            BUNDLED_ONLY,
+            manual,
+            Additions(plugins=(MANUAL.name,), bare=(MANUAL.label,)),
+        )
         # A new database commits each schema migration with its own fsync.
         if not template.exists():
             _ = Library(template, str(music))

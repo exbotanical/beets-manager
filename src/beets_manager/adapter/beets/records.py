@@ -33,6 +33,7 @@ def album_record(album: Album) -> AlbumRecord:
             "album": album.album,
             "year": album.year,
             "mb_albumid": album.mb_albumid,
+            "manual_id": album.get("manual_id", ""),
             "path": _path(folder),
             "artpath": _path(album.artpath),
             "genres": album.genres,

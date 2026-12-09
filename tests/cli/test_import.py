@@ -117,7 +117,7 @@ def test_import_prints_each_release_s_plan(beets_env: BeetsEnv, tmp_path: Path) 
         [
             f"PASS {folder}",
             (
-                "  release       100.0%  Steve Reich - Drumming (1974), 2 tracks,"
+                "  release       92.3%  Steve Reich - Drumming (1974), 2 tracks,"
                 " FakeSource rel-drumming"
             ),
             "  folder        Steve Reich/Drumming",
@@ -232,42 +232,12 @@ def test_import_sets_the_options_of_each_source(
 
 
 @pytest.mark.parametrize(
-    ("setting", "flag", "disabled"),
-    [
-        ("[]", (), ["chroma"]),
-        ("[]", ("musicbrainz", "discogs"), ["chroma", "musicbrainz", "discogs"]),
-        ('["discogs"]', (), ["chroma", "discogs"]),
-    ],
-    ids=["default", "flag", "setting"],
-)
-def test_a_disabled_source_disables_its_plugin(
-    beets_env: BeetsEnv,
-    tmp_path: Path,
-    setting: str,
-    flag: tuple[str, ...],
-    disabled: list[str],
-) -> None:
-    beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
-    folder = tmp_path / "downloads/drumming"
-    recordings = _album(folder)
-    harness = Harness(
-        tmp_path,
-        f'beets.config_dir = "{beets_env.root}"',
-        'beets.disabled_plugins = ["chroma"]',
-        f"lookup.disabled_sources = {setting}",
-    )
-    code = _run(harness, [folder], recordings, LookupOptions(no_source=flag))
-    assert (code, config["disabled_plugins"].as_str_seq()) == (ExitCode.OK, disabled)
-
-
-@pytest.mark.parametrize(
     "lookup",
     [
-        LookupOptions(no_source=("spotify",)),
         LookupOptions(release_id="rel-drumming"),
         LookupOptions(identify=True, release_id="rel-drumming"),
     ],
-    ids=["unknown-source", "id-of-two-releases", "identify-with-id"],
+    ids=["id-of-two-releases", "identify-with-id"],
 )
 def test_import_usage_errors(
     beets_env: BeetsEnv, tmp_path: Path, lookup: LookupOptions
@@ -354,8 +324,8 @@ def _unreachable(tmp_path: Path, names: list[str]) -> list[Path]:
 
 STOPPED = (
     "beets-manager: FakeSource failed on 2 releases in a row, so the lookups"
-    " stopped before 1 release; look each release below up with"
-    " beets-manager import --no-source fakesource:"
+    " stopped before 1 release; import each release below again once FakeSource"
+    " answers:"
 )
 
 

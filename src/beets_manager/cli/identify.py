@@ -20,10 +20,24 @@ if TYPE_CHECKING:
     from beets_manager.releases.release import Release
 
 QUIT = "q"
+MANUAL = "m"
 DRAIN_NOTICE = "stopping after the release in progress; at a prompt, press Enter"
 
 # Plans a release again, matching it against the release that the ID names.
 type Rerun = Callable[[Release, str], Plan | Skipped]
+# Has a release described by hand and returns the ID of its description.
+type Describe = Callable[[Release], str]
+
+
+@dataclass(frozen=True, slots=True)
+class Replanner:
+    """Plans a release again, against a release ID or against its description.
+
+    ``describe`` is None when beets did not load the manual source.
+    """
+
+    rerun: Rerun
+    describe: Describe | None
 
 
 class _Answer(Enum):
@@ -37,16 +51,18 @@ class _Asker:
     context: AppContext
     prompter: Prompter
     sources: Sources
-    rerun: Rerun
+    replanner: Replanner
     skip_check: bool
 
     @property
     def prompt(self) -> str:
-        return f"{self.sources.describe()} release ID (Enter skips, q quits): "
+        manual = "" if self.replanner.describe is None else ", or m to describe it"
+        return f"{self.sources.describe()} release ID{manual} (Enter skips, q quits): "
 
     def ask(self, verdict: Verdict) -> tuple[_Answer, Verdict]:
         """Match the release with each ID given until its plan is accepted.
 
+        m describes the release in a sheet and matches it with that description.
         Enter skips the release; q, the end of standard input, or a signal stops.
         Each answer comes with the release's latest plan.
         """
@@ -65,11 +81,10 @@ class _Asker:
                 return _Answer.QUIT, latest
             if not answer:
                 return _Answer.SKIPPED, latest
-            if not any(parse_release_id(s, answer) for s in self.sources.enabled):
-                described = self.sources.describe()
-                self.context.warn(f"{answer} is no {described} release ID")
+            release_id = self._release_id(plan.release, answer)
+            if release_id is None:
                 continue
-            replanned = self.rerun(plan.release, answer)
+            replanned = self.replanner.rerun(plan.release, release_id)
             if isinstance(replanned, Skipped):
                 reason = replanned.reason
                 self.context.warn(render.skipped_release(replanned.path, reason))
@@ -80,11 +95,21 @@ class _Asker:
                 return _Answer.IDENTIFIED, latest
         return _Answer.QUIT, latest
 
+    def _release_id(self, release: Release, answer: str) -> str | None:
+        """Return the release ID that ``answer`` gives, or None, warning, if none."""
+        describe = self.replanner.describe
+        if describe is not None and answer.lower() == MANUAL:
+            return describe(release)
+        if any(parse_release_id(s, answer) for s in self.sources.searched):
+            return answer
+        self.context.warn(f"{answer} is no {self.sources.describe()} release ID")
+        return None
+
 
 def identify_releases(
     context: AppContext,
     verdicts: Sequence[Verdict],
-    rerun: Rerun,
+    replanner: Replanner,
     sources: Sources,
     *,
     skip_check: bool,
@@ -98,7 +123,7 @@ def identify_releases(
     if not unmatched:
         return list(verdicts)
     context.shutdown.drain_notice = DRAIN_NOTICE
-    asker = _Asker(context, context.prompter(), sources, rerun, skip_check)
+    asker = _Asker(context, context.prompter(), sources, replanner, skip_check)
     latest: dict[Path, Verdict] = {}
     skipped = 0
     for verdict in unmatched:
