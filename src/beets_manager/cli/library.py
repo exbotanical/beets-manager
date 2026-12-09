@@ -5,6 +5,7 @@ from music_manager_runtime.lock import Flock
 
 from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import NO_OVERLAY, BeetsRuntime
+from beets_manager.cli import render
 from beets_manager.importing.mime import mime_type_reader
 from beets_manager.importing.phase import AlbumServices, FolderRules
 from beets_manager.journal.journal import album_journals
@@ -114,7 +115,8 @@ def mutating(
         return
     with Flock(context.dirs.lock_file, shared=False):
         journals = album_journals(context.dirs.journals)
-        if journals.pending():
+        if pending := journals.pending():
+            context.notify(render.settling(len(pending)))
             services = album_services(context, library())
             _ = AlbumRecovery(journals, services).recover_all()
         yield

@@ -8,7 +8,7 @@ from music_manager_runtime.scan import PathPatterns
 from beets_manager.config.model import LinkKind
 from beets_manager.errors import LinkCollisionError, RuleError, RulesMissingError
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
-from tests.sharing.scenario import TRACK, FakeChecker, Scenario
+from tests.sharing.scenario import ALBUMS, TRACK, FakeChecker, Scenario
 
 if TYPE_CHECKING:
     from beets_manager.sharing.rules import ShareRule
@@ -43,9 +43,9 @@ def test_dry_run_changes_nothing_and_checks_nothing(
     assert (
         scenario.share.exists(),
         report.checked,
-        report.blocked,
+        report.skipped,
         scenario.emitted,
-    ) == (False, 0, False, expected)
+    ) == (False, 0, (), expected)
 
 
 def test_missing_rules_file(tmp_path: Path) -> None:
@@ -60,31 +60,119 @@ def test_rejected_query(tmp_path: Path) -> None:
         _ = Scenario(tmp_path).service().plan([QueryRule(query="bad query")])
 
 
+REICH = ArtistRule(artist="Steve Reich")
+DRUMMING = "Steve Reich/Drumming (1974)"
+VIDEO = "Flagged/Video (2001)"
+CONTACT = "The Godz/Contact High (1966)"
+
+
 @pytest.mark.parametrize("kind", LinkKind)
 @pytest.mark.parametrize(
-    ("existing", "skip", "expected"),
+    ("existing", "sync", "expected"),
     [
-        # An album to add fails a check: nothing changes, the shared album stays.
-        ((5,), (), (["Steve Reich/Drumming (1974)"], 2, True)),
+        # The album that fails is skipped; the other links, and the unwanted goes.
+        ((5,), ((GODZ, FLAGGED), ()), ([CONTACT], 2, (4,))),
         # A skip glob that matches each failing file lets the album through.
-        ((), ("*/Video (2001)/*.mp4",), (["Flagged/Video (2001)"], 1, False)),
+        ((), ((FLAGGED,), ("*/Video (2001)/*.mp4",)), ([VIDEO], 1, ())),
         # An album already shared is not checked again.
-        ((4,), (), (["Flagged/Video (2001)"], 0, False)),
+        ((4,), ((FLAGGED,), ()), ([VIDEO], 0, ())),
     ],
+    ids=["failing", "skip-glob", "shared"],
 )
-def test_sync_checks(
+def test_a_full_sync_skips_only_the_album_that_fails(
     tmp_path: Path,
     kind: LinkKind,
     existing: tuple[int, ...],
-    skip: tuple[str, ...],
-    expected: tuple[list[str], int, bool],
+    sync: tuple[tuple[ShareRule, ...], tuple[str, ...]],
+    expected: tuple[list[str], int, tuple[int, ...]],
 ) -> None:
     scenario = Scenario(tmp_path, kind)
     scenario.share_albums(*existing)
-    rules: list[ShareRule] = [GODZ, FLAGGED] if expected[2] else [FLAGGED]
     service = scenario.service()
+    rules, skip = sync
     report = service.apply(service.plan(rules), PathPatterns(skip))
-    assert (scenario.shared(), report.checked, report.blocked) == expected
+    shared, checked, skipped = expected
+    assert (scenario.shared(), report.checked, report.skipped) == (
+        shared,
+        checked,
+        tuple(scenario.album(i) for i in skipped),
+    )
+
+
+def test_an_album_that_fails_keeps_the_links_it_has(tmp_path: Path) -> None:
+    scenario = Scenario(tmp_path, LinkKind.HARDLINK)
+    scenario.share_albums(4)
+    _ = (scenario.album(4) / "video.mp4").write_bytes(b"video")
+    service = scenario.service()
+    report = service.apply(service.plan([FLAGGED, GODZ]), NO_SKIP)
+    files = sorted(
+        str(p.relative_to(scenario.share)) for p in scenario.share.rglob("*.*")
+    )
+    assert (report.skipped, files) == (
+        (scenario.album(4),),
+        [f"{VIDEO}/{TRACK}", f"{CONTACT}/{TRACK}"],
+    )
+
+
+@pytest.mark.parametrize("kind", LinkKind)
+@pytest.mark.parametrize(
+    ("scope", "expected"),
+    [
+        # Only the album in scope is checked and linked; no link goes.
+        ((5,), ([1, 5], [5], 2, ())),
+        # The album in scope fails: it is skipped, and nothing changes.
+        ((4,), ([1], [4], 2, (4,))),
+        # An album outside the rules is in no plan.
+        ((2,), ([1], list[int](), 3, ())),
+    ],
+    ids=["shares", "fails", "unselected"],
+)
+def test_a_scoped_sync_checks_and_links_only_its_albums(
+    tmp_path: Path,
+    kind: LinkKind,
+    scope: tuple[int, ...],
+    expected: tuple[list[int], list[int], int, tuple[int, ...]],
+) -> None:
+    scenario = Scenario(tmp_path, kind)
+    scenario.share_albums(1)
+    checker = FakeChecker([scenario.album(4) / "video.mp4"])
+    service = scenario.service(checker)
+    plan = service.plan_scoped(
+        [REICH, FLAGGED, GODZ], [scenario.album(i) for i in scope]
+    )
+    report = service.apply(plan, NO_SKIP)
+    shared, checked, others, skipped = expected
+    assert (
+        scenario.shared(),
+        checker.checked,
+        plan.others,
+        report.skipped,
+    ) == (
+        [ALBUMS[i - 1][3] for i in shared],
+        [scenario.album(i) for i in checked],
+        others,
+        tuple(scenario.album(i) for i in skipped),
+    )
+
+
+@pytest.mark.parametrize("kind", LinkKind)
+def test_a_scoped_sync_ignores_the_state_of_other_albums(
+    tmp_path: Path, kind: LinkKind
+) -> None:
+    scenario = Scenario(tmp_path, kind)
+    blocking = scenario.share / ALBUMS[3][3]
+    blocking.parent.mkdir(parents=True)
+    _ = blocking.write_text("not a link\n")
+    service = scenario.service()
+    # The albums 3 and 6 would share as one link, and album 4 fails a check.
+    rules = [REICH, FLAGGED, QueryRule(query="album:Contact")]
+    plan = service.plan_scoped(rules, [scenario.album(5)])
+    report = service.apply(plan, NO_SKIP)
+    assert (scenario.shared(), plan.others, report.skipped) == (
+        [DRUMMING],
+        2,
+        (),
+    )
 
 
 @pytest.mark.parametrize("kind", LinkKind)

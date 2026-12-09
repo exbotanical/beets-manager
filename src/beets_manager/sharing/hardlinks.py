@@ -5,10 +5,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beets_manager.errors import ShareError
-from beets_manager.sharing.links import remove_emptied_folders
+from beets_manager.sharing.links import remove_emptied_folders, under_any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping
 
     from music_manager_runtime.actions import Action
 
@@ -98,14 +98,47 @@ class HardlinkTree:
             )
         )
 
-    def reconcile(self, wanted: Mapping[Path, Path]) -> list[Action]:
+    def reconcile(
+        self, wanted: Mapping[Path, Path], kept: Collection[Path] = ()
+    ) -> list[Action]:
         self._require_one_file_system()
-        files = {
-            link: file
-            for name, album in sorted(wanted.items())
-            for link, file in _album_files(name, album)
-        }
+        files = _wanted_files(wanted)
         managed = self._managed()
+        self._refuse_blocked(files, managed)
+        current = {link: file.stat().st_ino for link, file in files.items()}
+        # A link whose library file has a new inode is removed, then added.
+        removals: list[Action] = [
+            RemoveHardlink(self.root, link, self.record)
+            for link, inode in sorted(managed.items())
+            if current.get(link) != inode and not under_any(link, kept)
+        ]
+        forgotten: list[Action] = [
+            ForgetLink(link, self.record)
+            for link in sorted(self.record.links())
+            if link not in files
+            and not under_any(link, kept)
+            and _status(self.root / link) is None
+        ]
+        additions = self._additions(files, managed, current)
+        return [*removals, *forgotten, *additions]
+
+    def link(self, wanted: Mapping[Path, Path]) -> list[Action]:
+        self._require_one_file_system()
+        files = _wanted_files(wanted)
+        managed = self._managed()
+        self._refuse_blocked(files, managed)
+        current = {link: file.stat().st_ino for link, file in files.items()}
+        # A link of a wanted file whose library file has a new inode is replaced.
+        removals: list[Action] = [
+            RemoveHardlink(self.root, link, self.record)
+            for link, inode in sorted(managed.items())
+            if link in current and current[link] != inode
+        ]
+        return [*removals, *self._additions(files, managed, current)]
+
+    def _refuse_blocked(
+        self, files: Mapping[Path, Path], managed: Mapping[Path, int]
+    ) -> None:
         if blocked := sorted(
             link
             for link in files
@@ -113,24 +146,18 @@ class HardlinkTree:
         ):
             message = f"not a managed link, so left as it is: {self.root / blocked[0]}"
             raise ShareError(message)
-        current = {link: file.stat().st_ino for link, file in files.items()}
-        # A link whose library file has a new inode is removed, then added.
-        removals: list[Action] = [
-            RemoveHardlink(self.root, link, self.record)
-            for link, inode in sorted(managed.items())
-            if current.get(link) != inode
-        ]
-        forgotten: list[Action] = [
-            ForgetLink(link, self.record)
-            for link in sorted(self.record.links())
-            if link not in files and _status(self.root / link) is None
-        ]
-        additions: list[Action] = [
+
+    def _additions(
+        self,
+        files: Mapping[Path, Path],
+        managed: Mapping[Path, int],
+        current: Mapping[Path, int],
+    ) -> list[Action]:
+        return [
             CreateHardlink(self.root, link, file, self.record)
             for link, file in sorted(files.items())
             if managed.get(link) != current[link]
         ]
-        return [*removals, *forgotten, *additions]
 
     def _managed(self) -> dict[Path, int]:
         device = self.device(self.library)
@@ -160,6 +187,15 @@ class HardlinkTree:
                 " file systems, and a hard link cannot join them"
             )
             raise ShareError(message)
+
+
+def _wanted_files(wanted: Mapping[Path, Path]) -> dict[Path, Path]:
+    """Map the path in the root of each file of the albums of ``wanted`` to it."""
+    return {
+        link: file
+        for name, album in sorted(wanted.items())
+        for link, file in _album_files(name, album)
+    }
 
 
 def _album_files(name: Path, album: Path) -> Iterator[tuple[Path, Path]]:

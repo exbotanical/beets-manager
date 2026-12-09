@@ -53,7 +53,11 @@ class AlbumRecovery:
         ]
 
     def _notify(self, settled: Recovered[AlbumState]) -> None:
-        self.services.notify(f"{settled.outcome} {settled.state.folder}")
+        self.services.notify(settled_notice(settled.outcome, settled.state.folder))
+
+
+def settled_notice(outcome: Outcome, folder: Path) -> str:
+    return f"{outcome} the interrupted earlier import of {folder}"
 
 
 def _restore(services: AlbumServices, journal: AlbumJournal) -> AlbumState | None:

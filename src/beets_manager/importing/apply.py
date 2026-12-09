@@ -136,6 +136,8 @@ class ApplyReport:
     interrupted: bool
     failed: tuple[FailedAlbum, ...]
     vanished: tuple[Vanished, ...] = ()
+    # The library folder of each imported album.
+    albums: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +159,7 @@ class ApplyService:
         chosen = [d for d in decisions if isinstance(d, Decision)]
         importer = ProgressImporter(self.transaction.importer, self.progress)
         transaction = replace(self.transaction, importer=importer)
-        imported = 0
+        imported: list[Path] = []
         failed: list[FailedAlbum] = []
         vanished: list[Vanished] = []
         for number, decision in enumerate(chosen, start=1):
@@ -170,21 +172,23 @@ class ApplyService:
             phase = f"album {number}/{len(chosen)}: copying and tagging"
             self.progress.begin(phase, album.tracks, _audio_bytes(album), unit="files")
             try:
-                _ = transaction.run(album, decision.fields(), album.replacement)
+                record = transaction.run(album, decision.fields(), album.replacement)
             except Exception as error:
                 log.exception("importing %s failed", album.folder)
                 failed.append(FailedAlbum(album.folder, error))
                 continue
             finally:
                 self.progress.end()
-            imported += 1
+            if record.path is not None:
+                imported.append(record.path)
         return ApplyReport(
-            imported=imported,
+            imported=len(imported),
             declined=sum(isinstance(d, Skipped) for d in decisions),
             duration_seconds=time.perf_counter() - started,
             interrupted=self.shutdown.draining,
             failed=tuple(failed),
             vanished=tuple(vanished),
+            albums=tuple(imported),
         )
 
 

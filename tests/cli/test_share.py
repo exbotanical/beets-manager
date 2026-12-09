@@ -180,7 +180,7 @@ def test_sync_reports_a_rule_that_stopped_matching(
     ],
     ids=["no-media", "failing"],
 )
-def test_only_a_failing_file_blocks_the_sync(
+def test_only_a_failing_file_keeps_its_album_out_of_the_share(
     beets_env: BeetsEnv,
     tmp_path: Path,
     name: str,
@@ -208,6 +208,44 @@ def test_only_a_failing_file_blocks_the_sync(
         summary.split("; ")[1],
         _links(tmp_path),
     ) == (expected_code, [line.format(album=album) for line in lines], counts, links)
+
+
+CLAMD = [
+    (("*/clamdscan", "--ping"), Recording()),
+    (("*/clamdscan", "--file-list=*"), Recording(returncode=0)),
+]
+
+
+def test_a_sync_skips_only_the_album_that_fails(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    _seed(beets_env)
+    album = beets_env.music / "The Godz/Contact High"
+    (album / "01.mp3").touch()
+    harness = _harness(tmp_path, beets_env)
+    rules = RuleStore(harness.dirs.share_rules(TARGET))
+    rules.add(ArtistRule(artist="Nurse With Wound"))
+    rules.add(ArtistRule(artist="The Godz"))
+    failing = (("*/file", "*01.mp3"), Recording(stdout=b"data\n"))
+    code = harness.run(lambda ctx: sync_share(TARGET, ctx=ctx), [*CLAMD, failing])
+    assert (code, _links(tmp_path), harness.notice_lines()[-3:]) == (
+        ExitCode.FAILURE,
+        ["Nurse With Wound/Chance", "Nurse With Wound/Live"],
+        [
+            (
+                f"beets-manager: skipped {album}: a file failed a check, so it is"
+                " not shared"
+            ),
+            (
+                "beets-manager: fix the files above, or run beets-manager share sync"
+                f" {TARGET} --skip-check GLOB to share them as they are"
+            ),
+            (
+                "beets-manager: 2 albums shared; 2 links changed; checked 3 albums;"
+                " skipped 1"
+            ),
+        ],
+    )
 
 
 @pytest.mark.parametrize(

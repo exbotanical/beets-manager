@@ -5,10 +5,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beets_manager.errors import ShareError
-from beets_manager.sharing.links import remove_emptied_folders
+from beets_manager.sharing.links import remove_emptied_folders, under_any
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from music_manager_runtime.actions import Action
 
@@ -72,8 +72,28 @@ class SymlinkTree:
             if existing.get(name) != target
         )
 
-    def reconcile(self, wanted: Mapping[Path, Path]) -> list[Action]:
+    def reconcile(
+        self, wanted: Mapping[Path, Path], kept: Collection[Path] = ()
+    ) -> list[Action]:
         existing = self.links()
+        self._refuse_blocked(wanted, existing)
+        # A link whose target changed is removed, then added.
+        removals: list[Action] = [
+            RemoveLink(self.root, name)
+            for name, target in sorted(existing.items())
+            if wanted.get(name) != target and not under_any(name, kept)
+        ]
+        return [*removals, *self._additions(wanted, existing)]
+
+    def link(self, wanted: Mapping[Path, Path]) -> list[Action]:
+        existing = self.links()
+        self._refuse_blocked(wanted, existing)
+        # A new link replaces the old link of its name in one step.
+        return self._additions(wanted, existing)
+
+    def _refuse_blocked(
+        self, wanted: Mapping[Path, Path], existing: Mapping[Path, Path]
+    ) -> None:
         if blocked := sorted(
             name
             for name in wanted
@@ -81,15 +101,12 @@ class SymlinkTree:
         ):
             message = f"not a link, so left as it is: {self.root / blocked[0]}"
             raise ShareError(message)
-        # A link whose target changed is removed, then added.
-        removals: list[Action] = [
-            RemoveLink(self.root, name)
-            for name, target in sorted(existing.items())
-            if wanted.get(name) != target
-        ]
-        additions: list[Action] = [
+
+    def _additions(
+        self, wanted: Mapping[Path, Path], existing: Mapping[Path, Path]
+    ) -> list[Action]:
+        return [
             CreateLink(self.root, name, target)
             for name, target in sorted(wanted.items())
             if existing.get(name) != target
         ]
-        return [*removals, *additions]

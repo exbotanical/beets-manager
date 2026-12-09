@@ -12,7 +12,7 @@ from beets_manager.adapter.beets.importer import IMPORT_OVERLAY
 from beets_manager.adapter.beets.sources import BeetsCatalog
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
-from beets_manager.cli.commands.share import sync_targets
+from beets_manager.cli.commands.share import share_imported
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.editor import FileEditor, ensure_terminal
 from beets_manager.cli.identify import identify_releases
@@ -48,6 +48,7 @@ from beets_manager.importing.apply import (
 )
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
+from beets_manager.importing.scope import RunScope
 from beets_manager.importing.transaction import AlbumTransaction
 from beets_manager.importing.vocabulary import Vocabulary
 from beets_manager.journal.journal import album_journals
@@ -207,14 +208,15 @@ def import_releases(
         message = "--id takes exactly one release"
         raise UsageError(message)
     session = _start(ctx, sources, dry_run=dry_run)
+    scope = RunScope(tuple(selection.releases))
     outcome = _Outcome([Refused(r.path, r.reason) for r in selection.rejected])
     planning = _Planning(lookup.release_id, skip_check=skip_check)
-    verdicts = _plan(ctx, session, selection.releases, planning, outcome)
+    verdicts = _plan(ctx, session, scope, planning, outcome)
     if lookup.identify:
         verdicts = _identify(ctx, session, verdicts, skip_check=skip_check)
     if ctx.shutdown.draining:
         return _summarize(ctx, outcome, dry_run=dry_run)
-    return _apply(ctx, session, verdicts, outcome)
+    return _apply(ctx, session, scope, verdicts, outcome)
 
 
 def _reject(lookup: LookupOptions, *, dry_run: bool) -> None:
@@ -246,11 +248,11 @@ def _start(context: AppContext, sources: Sources, *, dry_run: bool) -> _Session:
 def _plan(
     context: AppContext,
     session: _Session,
-    releases: Sequence[Release],
+    scope: RunScope,
     planning: _Planning,
     outcome: _Outcome,
 ) -> list[Verdict]:
-    """Run the components of every release, and print each release's plan."""
+    """Run the components of each release of ``scope``, and print its plan."""
     errors = source_errors(context)
     components = [
         *check_components(context),
@@ -259,7 +261,7 @@ def _plan(
     runner = component_runner(context, components)
     verdicts: list[Verdict] = []
     rerun = (MATCH,) if planning.release_id is not None else ()
-    for planned in runner.run(releases, rerun):
+    for planned in runner.run(scope.releases, rerun):
         if isinstance(planned, Unplanned):
             context.warn(render.skipped_release(planned.path, planned.reason))
             outcome.refused.append(Refused(planned.path, planned.reason))
@@ -317,10 +319,14 @@ def _identify(
 def _apply(
     context: AppContext,
     session: _Session,
+    scope: RunScope,
     verdicts: Sequence[Verdict],
     outcome: _Outcome,
 ) -> ExitCode:
-    """Import every accepted plan and summarize; a dry run previews, holding no lock."""
+    """Import every accepted plan and summarize; a dry run previews, holding no lock.
+
+    The share step then shares only the albums of ``scope`` that this run imported.
+    """
     for verdict in verdicts:
         if not verdict.accepted:
             outcome.refused.append(Refused(verdict.plan.release.path, _why(verdict)))
@@ -336,7 +342,8 @@ def _apply(
         if accepted:
             _import(context, session, live, accepted, outcome)
         code = _summarize(context, outcome, dry_run=False)
-        return _share(context, live[0], outcome, code)
+        albums = () if outcome.report is None else outcome.report.albums
+        return _share(context, live[0], scope.imported(albums), code)
 
 
 def _import(
@@ -489,18 +496,17 @@ def _summarize(context: AppContext, outcome: _Outcome, *, dry_run: bool) -> Exit
 
 
 def _share(
-    context: AppContext, library: LibraryBackend, outcome: _Outcome, code: ExitCode
+    context: AppContext, library: LibraryBackend, scope: RunScope, code: ExitCode
 ) -> ExitCode:
-    """Sync every share target after an import of an album, if share_on_import.
+    """Share the albums of ``scope`` in each share target, if share_on_import.
 
-    An import that a signal stopped syncs no target. The result is ``code``, or a
+    An import that a signal stopped shares nothing. The result is ``code``, or a
     failure when ``code`` is a success and a target failed.
     """
-    imported = outcome.report is not None and outcome.report.imported > 0
-    sharing = context.settings.import_.share_on_import and imported
+    sharing = context.settings.import_.share_on_import and scope.albums
     if not sharing or context.shutdown.draining:
         return code
-    shared = sync_targets(context, library)
+    shared = share_imported(context, library, scope.albums)
     return shared if code is ExitCode.OK else code
 
 

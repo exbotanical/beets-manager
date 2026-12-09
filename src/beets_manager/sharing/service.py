@@ -1,12 +1,12 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.checks.checks import Severity
 from beets_manager.errors import LinkCollisionError, RuleError
-from beets_manager.sharing.links import link_name
+from beets_manager.sharing.links import in_library, link_name
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
     from pathlib import Path
 
     from music_manager_runtime.actions import ActionRunner
@@ -30,10 +30,19 @@ class Selection:
 
 @dataclass(frozen=True, slots=True)
 class SyncPlan:
+    """The albums that a sync shares, and those of them not yet shared.
+
+    A scoped plan covers only the albums of ``scope``, a set of album folders;
+    ``others`` counts the albums that the rules select outside it and that the
+    share lacks.
+    """
+
     selections: tuple[Selection, ...]
     # The path of each album in the share, mapped to its album folder.
     wanted: Mapping[Path, Path]
     unshared: tuple[Path, ...]
+    scope: frozenset[Path] | None = None
+    others: int = 0
 
     @property
     def stopped(self) -> tuple[ShareRule, ...]:
@@ -42,15 +51,14 @@ class SyncPlan:
 
 @dataclass(frozen=True, slots=True)
 class SyncReport:
+    """What a sync did; ``skipped`` lists each album folder that failed a check."""
+
     shared: int
     checked: int
     findings: tuple[Finding, ...]
     changes: int
     dry_run: bool
-
-    @property
-    def blocked(self) -> bool:
-        return any(f.severity is Severity.FAILURE for f in self.findings)
+    skipped: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,29 +109,57 @@ class ShareService:
         return remaining
 
     def plan(self, rules: Sequence[ShareRule]) -> SyncPlan:
+        """Plan the share of every album that ``rules`` select."""
         selections = self.select(rules)
-        included = {a.id: a for s in selections if not s.rule.exclude for a in s.albums}
-        excluded = {a.id for s in selections if s.rule.exclude for a in s.albums}
-        wanted = self._wanted(
-            [album for album_id, album in included.items() if album_id not in excluded]
-        )
+        wanted = self._wanted(_selected(selections))
         return SyncPlan(selections, wanted, self.links.unshared(wanted))
 
+    def plan_scoped(
+        self, rules: Sequence[ShareRule], scope: Collection[Path]
+    ) -> SyncPlan:
+        """Plan the share of the albums in ``scope`` that ``rules`` select."""
+        selections = self.select(rules)
+        folders = frozenset(scope)
+        selected = _selected(selections)
+        wanted = self._wanted([a for a in selected if a.path in folders])
+        library = self.library.directory
+        backlog = {
+            album.path.relative_to(library): album.path
+            for album in selected
+            if album.path is not None
+            and album.path not in folders
+            and in_library(album.path, library)
+        }
+        return SyncPlan(
+            selections,
+            wanted,
+            self.links.unshared(wanted),
+            folders,
+            len(self.links.unshared(backlog)),
+        )
+
     def apply(self, plan: SyncPlan, skip: PathPatterns) -> SyncReport:
-        """Check the albums not yet shared, then change the links unless one failed."""
+        """Check the albums not yet shared, then link each album that passed.
+
+        A full plan removes every other link but those of the albums that failed;
+        a scoped plan removes none.
+        """
         checking = bool(plan.unshared) and not self.settings.dry_run
         findings = tuple(self.checker(plan.unshared, skip)) if checking else ()
-        report = SyncReport(
-            shared=len(plan.wanted),
+        failed = _failed(plan.unshared, findings)
+        passed = {n: a for n, a in plan.wanted.items() if a not in failed}
+        if plan.scope is None:
+            kept = [name for name, album in plan.wanted.items() if album in failed]
+            actions = self.links.reconcile(passed, kept)
+        else:
+            actions = self.links.link(passed)
+        return SyncReport(
+            shared=len(passed),
             checked=len(plan.unshared) if checking else 0,
             findings=findings,
-            changes=0,
+            changes=self.runner.run(actions),
             dry_run=self.settings.dry_run,
-        )
-        if report.blocked:
-            return report
-        return replace(
-            report, changes=self.runner.run(self.links.reconcile(plan.wanted))
+            skipped=failed,
         )
 
     def _wanted(self, albums: Sequence[AlbumRecord]) -> dict[Path, Path]:
@@ -137,3 +173,18 @@ class ShareService:
                 raise LinkCollisionError(message)
             wanted[name] = album.path
         return wanted
+
+
+def _selected(selections: Sequence[Selection]) -> list[AlbumRecord]:
+    """Return the albums that an including rule selects and no excluding rule does."""
+    included = {a.id: a for s in selections if not s.rule.exclude for a in s.albums}
+    excluded = {a.id for s in selections if s.rule.exclude for a in s.albums}
+    return [album for album_id, album in included.items() if album_id not in excluded]
+
+
+def _failed(albums: Sequence[Path], findings: Sequence[Finding]) -> tuple[Path, ...]:
+    """Return each album folder of ``albums`` that holds a failing file."""
+    failing = [f.path for f in findings if f.severity is Severity.FAILURE]
+    return tuple(
+        album for album in albums if any(path.is_relative_to(album) for path in failing)
+    )

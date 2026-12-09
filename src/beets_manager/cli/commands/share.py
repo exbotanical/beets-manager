@@ -22,13 +22,14 @@ from beets_manager.sharing.store import RuleStore
 from beets_manager.sharing.trees import link_tree
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from cyclopts.completion import CompletionContext
 
     from beets_manager.config.model import ShareTarget
     from beets_manager.library.backend import LibraryBackend
     from beets_manager.sharing.rules import ShareRule
+    from beets_manager.sharing.service import SyncReport
 
 app = App(name="share", help="Share the albums that rules select, in each target.")
 
@@ -44,10 +45,6 @@ def configured_targets(context: CompletionContext) -> list[str]:
 type Context = Annotated[AppContext, Parameter(parse=False)]
 type Target = Annotated[str, Parameter(completer=configured_targets)]
 SPECIFIER_USAGE = "give --artist, --album with an optional --artist, --path, or --query"
-CHECK_FAILURE = (
-    "the files above failed the checks, so nothing changed; fix them,"
-    " or rerun with --skip-check GLOB to share them as they are"
-)
 
 
 @Parameter(name="*")
@@ -151,7 +148,7 @@ def add(
         selection, rules = service.add(specified)
         for line in render.share_selection(selection):
             ctx.emit(line)
-        return _sync(ctx, service, rules, options) if sync else ExitCode.OK
+        return _sync(ctx, target, service, rules, options) if sync else ExitCode.OK
 
 
 @app.command(name="remove")
@@ -185,7 +182,7 @@ def remove(
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         rules = service.remove(specified)
         ctx.notify(render.share_removed(specified))
-        return _sync(ctx, service, rules, options) if sync else ExitCode.OK
+        return _sync(ctx, target, service, rules, options) if sync else ExitCode.OK
 
 
 @app.command(name="list")
@@ -229,7 +226,7 @@ def sync_share(
     """
     service = share_service(ctx, target, dry_run=options.dry_run)
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
-        return _sync(ctx, service, service.rules(), options)
+        return _sync(ctx, target, service, service.rules(), options)
 
 
 def share_service(context: AppContext, name: str, *, dry_run: bool) -> ShareService:
@@ -241,17 +238,21 @@ def share_service(context: AppContext, name: str, *, dry_run: bool) -> ShareServ
     return _service(context, name, target, live_library(context), dry_run=dry_run)
 
 
-def sync_targets(context: AppContext, library: LibraryBackend) -> ExitCode:
-    """Sync each share target of ``library`` in configuration order, as sync does.
+def share_imported(
+    context: AppContext, library: LibraryBackend, albums: Collection[Path]
+) -> ExitCode:
+    """Share ``albums``, the folders of imported albums, in each share target.
 
-    The caller holds the mutation lock. A target that fails does not stop the
-    next one; the result is a failure when any target failed.
+    Each target, in configuration order, checks and links the albums of
+    ``albums`` that its rules select, and removes no link. The caller holds the
+    mutation lock. A target that fails does not stop the next one; the result is
+    a failure when any target failed or skipped an album.
     """
     code = ExitCode.OK
     for name, target in context.settings.share.targets.items():
-        context.notify(render.share_target(name))
+        context.notify(render.share_imported_target(name))
         service = _service(context, name, target, library, dry_run=False)
-        if _sync_target(context, service) is not ExitCode.OK:
+        if _share_scoped(context, name, service, albums) is not ExitCode.OK:
             code = ExitCode.FAILURE
     return code
 
@@ -274,16 +275,25 @@ def _service(
     )
 
 
-def _sync_target(context: AppContext, service: ShareService) -> ExitCode:
+def _share_scoped(
+    context: AppContext, name: str, service: ShareService, albums: Collection[Path]
+) -> ExitCode:
     try:
-        return _sync(context, service, service.rules(), DEFAULT_SYNC)
+        plan = service.plan_scoped(service.rules(), albums)
+        context.notify(render.share_imported_start(plan))
+        report = service.apply(plan, PathPatterns(()))
     except (RuleError, ShareError, LinkCollisionError) as error:
         context.warn(str(error))
         return ExitCode.FAILURE
+    code = _report(context, name, report)
+    if plan.others:
+        context.notify(render.share_backlog(name, plan.others))
+    return code
 
 
 def _sync(
     context: AppContext,
+    name: str,
     service: ShareService,
     rules: Sequence[ShareRule],
     options: SyncOptions,
@@ -292,9 +302,13 @@ def _sync(
     context.notify(render.share_start(plan))
     for rule in plan.stopped:
         context.warn(render.share_stopped(rule))
-    report = service.apply(plan, PathPatterns(options.skip_check))
-    if report.blocked:
-        context.warn(CHECK_FAILURE)
-        return ExitCode.FAILURE
+    return _report(context, name, service.apply(plan, PathPatterns(options.skip_check)))
+
+
+def _report(context: AppContext, name: str, report: SyncReport) -> ExitCode:
+    for album in report.skipped:
+        context.warn(render.skipped_release(album, render.SHARE_CHECK_FAILED))
+    if report.skipped:
+        context.warn(render.share_check_hint(name))
     context.notify(render.share_summary(report))
-    return ExitCode.OK
+    return ExitCode.FAILURE if report.skipped else ExitCode.OK

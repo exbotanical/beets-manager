@@ -22,6 +22,7 @@ LABEL_WIDTH = 13
 FINDING_INDENT = " " * (LABEL_WIDTH + 4)
 SKIP_HINT = " (--skip-check skips it)"
 NO_RELEASE = "no release selected"
+SHARE_CHECK_FAILED = "a file failed a check, so it is not shared"
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -110,8 +111,29 @@ def share_start(plan: SyncPlan) -> str:
     )
 
 
-def share_target(name: str) -> str:
-    return f"share sync {name}"
+def share_imported_target(name: str) -> str:
+    return f"share {name}: the imported albums"
+
+
+def share_imported_start(plan: SyncPlan) -> str:
+    rules = plural(len(plan.selections), "rule")
+    imported = plural(len(plan.wanted), "imported album")
+    return f"{rules} select {imported}; {len(plan.unshared)} not yet shared"
+
+
+def share_backlog(name: str, others: int) -> str:
+    them = "it" if others == 1 else "them"
+    return (
+        f"{plural(others, 'other album')} of the rules not yet shared;"
+        f" beets-manager share sync {name} shares {them}"
+    )
+
+
+def share_check_hint(name: str) -> str:
+    return (
+        "fix the files above, or run beets-manager share sync"
+        f" {name} --skip-check GLOB to share them as they are"
+    )
 
 
 def share_stopped(rule: ShareRule) -> str:
@@ -121,11 +143,14 @@ def share_stopped(rule: ShareRule) -> str:
 def share_summary(report: SyncReport) -> str:
     shared = "would be shared" if report.dry_run else "shared"
     changed = "would change" if report.dry_run else "changed"
-    return (
+    summary = (
         f"{plural(report.shared, 'album')} {shared};"
         f" {plural(report.changes, 'link')} {changed};"
         f" checked {plural(report.checked, 'album')}"
     )
+    if report.skipped:
+        summary += f"; skipped {len(report.skipped)}"
+    return summary
 
 
 def outcome(*, passed: bool, subject: str) -> Text:
@@ -411,6 +436,10 @@ def cache_stats(stats: CacheStats) -> list[str]:
 def cache_summary(stats: CacheStats, path: Path) -> str:
     total = sum(rows.current + rows.stale + rows.unknown for rows in stats.analyzers)
     return f"{plural(total, 'row')} in {path} ({decimal(stats.file_bytes)})"
+
+
+def settling(journals: int) -> str:
+    return f"settling {plural(journals, 'import')} that an earlier run interrupted"
 
 
 def audit_start(albums: int, files: int) -> str:

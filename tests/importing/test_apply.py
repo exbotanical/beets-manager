@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -33,7 +34,6 @@ from tests.plugins.fakesource import FakeCatalog, FakeRelease
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
 
     from beets_manager.library.backend import ImportEvent
     from tests.beets_env import BeetsEnv
@@ -766,7 +766,9 @@ MIRRORED = [
 ]
 
 
-def test_an_import_syncs_each_target_in_configuration_order(world: World) -> None:
+def test_an_import_shares_its_album_in_each_target_in_configuration_order(
+    world: World,
+) -> None:
     one = world.folder("one", DRUMMING)
     _sharing(world)
     code = world.run([one], CONFIRMED, [_noise(one)])
@@ -783,12 +785,12 @@ def test_an_import_syncs_each_target_in_configuration_order(world: World) -> Non
         ExitCode.OK,
         (SHARED, MIRRORED),
         [
-            "beets-manager: share sync soulseek",
-            "beets-manager: 1 rule select 1 album; 1 album not yet shared",
+            "beets-manager: share soulseek: the imported albums",
+            "beets-manager: 1 rule select 1 imported album; 1 not yet shared",
             f"{checked} cache 8 hits, 4 misses",
             "beets-manager: 1 album shared; 1 link changed; checked 1 album",
-            "beets-manager: share sync mirror",
-            "beets-manager: 1 rule select 1 album; 1 album not yet shared",
+            "beets-manager: share mirror: the imported albums",
+            "beets-manager: 1 rule select 1 imported album; 1 not yet shared",
             f"{checked} cache 12 hits, 0 misses",
             "beets-manager: 1 album shared; 3 links changed; checked 1 album",
         ],
@@ -817,7 +819,7 @@ def test_no_target_syncs_without_an_imported_album_and_the_setting(
     if not matched:
         world.env.write_releases(FakeCatalog())
     code = world.run([one], CONFIRMED, [_noise(one)], options)
-    started = [line for line in world.harness.notice_lines() if "share sync" in line]
+    started = [line for line in world.harness.notice_lines() if "share " in line]
     assert (code, _albums(world), _shared(world), started) == (
         *expected,
         ([], []),
@@ -861,7 +863,7 @@ def test_a_failed_target_keeps_the_import_and_the_next_target_syncs(
         code,
         _albums(world),
         "beets-manager: imported 1 album; skipped 0 in T s" in notices,
-        "beets-manager: share sync mirror" in notices,
+        "beets-manager: share mirror: the imported albums" in notices,
         _shared(world)[1],
     ) == (ExitCode.FAILURE, ["Drumming"], True, True, mirrored)
 
@@ -896,3 +898,93 @@ def test_progress_counts_each_file_copied_and_tagged(tmp_path: Path) -> None:
         2,
         30,
     )
+
+
+EIGHTEEN_FOLDER = "Steve Reich/Music for 18 Musicians"
+CHECKED_TWO = "beets-manager: checked 2 files in T s; 0 failures, 0 warnings;"
+
+
+def _later_import(world: World) -> tuple[ExitCode, list[str], list[str]]:
+    """Import Music for 18 Musicians; return the code, notices, and output."""
+    two = world.folder("two", EIGHTEEN)
+    before = len(world.harness.notice_lines())
+    code = world.run([two], [], [_noise(two)])
+    notices = world.harness.notice_lines()[before:]
+    return code, notices, world.harness.output_lines()
+
+
+def test_a_later_import_shares_and_reports_only_its_own_album(world: World) -> None:
+    one = world.folder("one", DRUMMING)
+    _sharing(world)
+    _failing_content(world)
+    first = world.run([one], CONFIRMED, [_noise(one)])
+    code, notices, output = _later_import(world)
+    imported = next(i for i, line in enumerate(notices) if " imported " in line)
+    shared = [line for line in notices[imported + 1 :] if " checking " not in line]
+    backlog = str(world.env.music / "Steve Reich/Drumming")
+    named = [line for line in [*notices, *output] if backlog in line]
+    assert (first, code, _shared(world), shared, named) == (
+        ExitCode.FAILURE,
+        ExitCode.OK,
+        (
+            [EIGHTEEN_FOLDER],
+            [f"{EIGHTEEN_FOLDER}/01 Pulses.flac", f"{EIGHTEEN_FOLDER}/cover.jpg"],
+        ),
+        [
+            "beets-manager: share soulseek: the imported albums",
+            "beets-manager: 1 rule select 1 imported album; 1 not yet shared",
+            f"{CHECKED_TWO} cache 5 hits, 2 misses",
+            "beets-manager: 1 album shared; 1 link changed; checked 1 album",
+            (
+                "beets-manager: 1 other album of the rules not yet shared;"
+                " beets-manager share sync soulseek shares it"
+            ),
+            "beets-manager: share mirror: the imported albums",
+            "beets-manager: 1 rule select 1 imported album; 1 not yet shared",
+            f"{CHECKED_TWO} cache 7 hits, 0 misses",
+            "beets-manager: 1 album shared; 2 links changed; checked 1 album",
+            (
+                "beets-manager: 1 other album of the rules not yet shared;"
+                " beets-manager share sync mirror shares it"
+            ),
+        ],
+        [],
+    )
+
+
+def _empty_rule(world: World) -> None:
+    RuleStore(world.harness.dirs.share_rules("soulseek")).add(
+        ArtistRule(artist="Nobody")
+    )
+
+
+@pytest.mark.parametrize(
+    "earlier", [_failing_content, _blocking_file, _empty_rule], ids=str
+)
+def test_a_later_import_names_no_path_outside_its_own_albums(
+    world: World, earlier: Callable[[World], None]
+) -> None:
+    one = world.folder("one", DRUMMING)
+    _sharing(world)
+    earlier(world)
+    _ = world.run([one], CONFIRMED, [_noise(one)])
+    code, notices, output = _later_import(world)
+    trees = [world.root / top for top in ("downloads", "music", "share", "mirror")]
+    own = [world.downloads / "two", world.env.music / EIGHTEEN_FOLDER]
+    root = str(world.root)
+    named = [
+        Path(root + part.split(":")[0])
+        for line in [*notices, *output]
+        for part in line.split(root)[1:]
+    ]
+    links = [Path(line[2:]) for line in output if line.startswith(("+ ", "- "))]
+    assert (
+        code,
+        [p for p in named if _under(p, trees) and not _under(p, own)],
+        [link for link in links if not link.is_relative_to(EIGHTEEN_FOLDER)],
+        [line for line in notices if "Nobody" in line],
+    ) == (ExitCode.OK, [], [], [])
+
+
+def _under(path: Path, roots: Sequence[Path]) -> bool:
+    return any(path.is_relative_to(root) for root in roots)

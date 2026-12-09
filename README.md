@@ -90,6 +90,15 @@ such as one without audio files or one whose audio files are in folders not name
 as discs, is skipped with a warning that states the reason. A release inside
 another selected release is skipped in the same way.
 
+A command reports on and changes only the releases that its PATHs select. A
+release's plan stays in the cache until the release's files change or its cache
+file is removed, and a command reads only the plans of the releases that it
+selected. The one exception is an import that a crash or a signal interrupted:
+the next command that takes the lock settles it first, after the notice
+`settling N imports that an earlier run interrupted`, and names each settled
+import as `completed the interrupted earlier import of FOLDER` or
+`rolled back the interrupted earlier import of FOLDER`.
+
 `--exclude GLOB` leaves out each candidate folder that the glob matches, whether
 the PATH named it or a PATH stands for it; it is repeatable. A glob without a `/`
 matches the folder's name, and any other glob its absolute path, in which `*` also
@@ -429,13 +438,18 @@ description that `file` prints can name the ID3 version, and no malware scan has
 read the new bytes.
 
 When `import.share_on_import` is `true`, an `import` that imports at least one
-album syncs every share target after its summary, in configuration order, as
-`share sync TARGET` does, within the lock that the import takes. Each sync prints
-`share sync TARGET` and then the output of that command. A target whose sync fails,
-such as one without a rules file, one with a file that fails a check, or one with a
-file at the path of a wanted link, leaves the import in place; the next target
-syncs, and the command exits with code 1. `--dry-run`, an import of no album, and
-an import that Ctrl+C stopped sync no target.
+album shares the albums that it imported in every share target after its
+summary, in configuration order, within the lock that the import takes. Each
+target prints `share TARGET: the imported albums`, then checks and links each
+imported album that its rules select, and removes no link. The step reports
+nothing about the target's other albums or about its rules that select no album,
+except one line that counts the other albums of the rules that the target does
+not share yet and names `share sync TARGET`, which shares them. An imported album
+that fails a check is skipped with a warning; a target without a rules file, or
+with a file at the path of an imported album's link, fails. Either leaves the
+import in place; the next target is shared, and the command exits with code 1.
+`--dry-run`, an import of no album, and an import that Ctrl+C stopped share
+nothing.
 
 `import`, except with `--dry-run`, `share add|remove|sync`, and `cache prune|clear`
 take an exclusive lock, and first settle any import that a crash or a signal
@@ -460,9 +474,11 @@ subcommand takes the options that `beets-manager share COMMAND --help` lists. A
 target that the configuration does not define stops the command with exit code 2,
 and the completion script completes the names of the configured targets.
 
-A sync first runs every check on the albums that the target does not yet share,
-and changes nothing when a file fails a check. Each album appears in the root at its
-path in the library directory. `--dry-run` prints the changes and runs no checks.
+A sync first runs every check on the albums that the target does not yet share.
+An album with a file that fails a check is skipped with a warning and keeps the
+links it has; every other album is shared, and the sync exits with code 1 when it
+skipped an album. Each album appears in the root at its path in the library
+directory. `--dry-run` prints the changes and runs no checks.
 A `symlink` target holds one symlink per album folder. A `hardlink` target holds
 folders that mirror each album's folders, with one hard link per regular file:
 

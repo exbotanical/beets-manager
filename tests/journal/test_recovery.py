@@ -11,6 +11,7 @@ from music_manager_runtime.transaction import Outcome
 
 from beets_manager.errors import ImportVerificationError
 from beets_manager.importing.album import Replacement
+from beets_manager.journal.recovery import settled_notice
 from beets_manager.library.backend import ImportRequest
 from tests.journal.scenario import (
     FIELDS,
@@ -118,7 +119,7 @@ def test_recovery_after_a_crash_at_each_checkpoint(
     outcomes = [outcome] if checkpoint else []
     assert (recovered, notices, scenario.state(), scenario.plan_and_journals()) == (
         outcomes,
-        [f"{outcome} {scenario.folder}" for outcome in outcomes],
+        [settled_notice(outcome, scenario.folder) for outcome in outcomes],
         BEFORE if rolled_back else COMPLETED,
         (rolled_back, []),
     )
@@ -195,7 +196,7 @@ def test_each_album_is_reported_as_it_settles(
     notices: list[str] = []
     with pytest.raises(JournalError):
         _ = scenario.recovery(notices).recover_all()
-    assert notices == [f"{Outcome.ROLLED_BACK} {scenario.folder}"]
+    assert notices == [settled_notice(Outcome.ROLLED_BACK, scenario.folder)]
 
 
 class SilentImporter:
@@ -239,7 +240,7 @@ def test_recovery_leaves_an_album_that_differs_from_the_journal(
     assert (notices, [album.id for album in library.albums()]) == (
         [
             f"left album 1 in the library; it differs from {journal}",
-            f"rolled back {scenario.folder}",
+            settled_notice(Outcome.ROLLED_BACK, scenario.folder),
         ],
         [1],
     )

@@ -265,9 +265,13 @@ class AlbumTransaction:
             return AlbumRun(state, album, self.importer, fields, replacement)
 
         run = transaction.run(album.import_id, str(album.folder), start)
-        if run.album is None:
+        # A replacement moves the album after the import phase read its record.
+        record = (
+            None if run.album is None else self.services.library.album(run.album.id)
+        )
+        if record is None:
             raise not_as_planned(album, "not imported")
-        return run.album
+        return record
 
 
 def _record(journal: AlbumJournal, event: ImportEvent) -> None:
