@@ -115,6 +115,7 @@ def test_each_check_is_a_component_with_its_own_findings(tmp_path: Path) -> None
                     path=f.path.relative_to(one.path),
                     detail=f.detail,
                     severity=f.severity,
+                    key=f.key,
                 )
                 for f in findings
             ),

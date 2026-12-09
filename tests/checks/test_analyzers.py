@@ -1,3 +1,4 @@
+import hashlib
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -36,6 +37,7 @@ from beets_manager.checks.measurements import (
 )
 from beets_manager.errors import ToolError
 from beets_manager.tools import Tool
+from tests.audio import UNSET_MD5, write_flac
 from tests.fakes import StaticFacts, analyzer_context, version_recordings
 from tests.settings import isolated_settings
 
@@ -165,8 +167,8 @@ LOSSY = StreamMeasurement(codec="mp3", sample_rate=44100, audio_streams=1)
     [
         (LOSSLESS, ("f32le", Recording(stdout=_pcm())), (True, 0, 7)),
         (LOSSLESS, ("f32le", Recording(returncode=234)), (False, 0, None)),
-        (LOSSY, ("null", Recording(stderr=f"{DAMAGED}\n".encode())), (True, 1, None)),
-        (LOSSY, ("null", Recording(returncode=69, stderr=b"x\n")), (False, 0, None)),
+        (LOSSY, ("hash", Recording(stderr=f"{DAMAGED}\n".encode())), (True, 1, None)),
+        (LOSSY, ("hash", Recording(returncode=69, stderr=b"x\n")), (False, 0, None)),
     ],
 )
 def test_audio_analyzer(
@@ -183,6 +185,49 @@ def test_audio_analyzer(
     bands = measured.band_levels_dbfs
     observed = (measured.decodable, measured.damaged_frames, bands and len(bands))
     assert observed == expected
+
+
+PCM_HASH = "ab" * 32
+STREAMINFO_MD5 = bytes(range(1, 17))
+
+
+@pytest.mark.parametrize(
+    ("source", "recording", "expected"),
+    [
+        (
+            (LOSSLESS, STREAMINFO_MD5),
+            Recording(),
+            f"flac-md5 {STREAMINFO_MD5.hex()}",
+        ),
+        (
+            (LOSSLESS, UNSET_MD5),
+            Recording(stdout=b"pcm!"),
+            f"pcm-sha256 {hashlib.sha256(b'pcm!').hexdigest()}",
+        ),
+        (
+            (LOSSY, UNSET_MD5),
+            Recording(stdout=f"SHA256={PCM_HASH}\n".encode()),
+            f"pcm-sha256 {PCM_HASH}",
+        ),
+        ((LOSSY, UNSET_MD5), Recording(returncode=69), None),
+    ],
+    ids=["streaminfo-md5", "unset-md5-hashes-the-pcm", "lossy-hash", "undecodable"],
+)
+def test_the_audio_key_is_the_streaminfo_md5_else_the_decoded_pcm(
+    settings: Settings,
+    tmp_path: Path,
+    source: tuple[StreamMeasurement, bytes],
+    recording: Recording,
+    expected: str | None,
+) -> None:
+    stream, md5 = source
+    path = tmp_path / "01.flac"
+    write_flac(path, {"TITLE": "One"}, md5=md5)
+    runner = _runner((("*/ffmpeg", str(path)), recording))
+    measured = AudioAnalyzer(analyzer_context(settings.check, runner)).measure(
+        _subject(str(path)), StaticFacts((stream,))
+    )
+    assert measured.audio_key == expected
 
 
 @pytest.mark.parametrize(("returncode", "expected"), [(0, True), (1, False)])
@@ -236,7 +281,7 @@ RELEASED_VERSION_OUTPUT = [
     [
         (ContentAnalyzer, "1:15527ac92c99c45c"),
         (StreamAnalyzer, "1:0eae5a5cf8810c07"),
-        (AudioAnalyzer, "1:ce3792b5affe1577"),
+        (AudioAnalyzer, "2:ce3792b5affe1577"),
         (FlacAnalyzer, "1:5901835c45e1eda3"),
     ],
 )
@@ -447,7 +492,10 @@ def test_parse_clamav_findings(
 
 def test_audio_measurement_survives_the_cache_roundtrip() -> None:
     measurement = AudioMeasurement(
-        decodable=True, damaged_frames=0, band_levels_dbfs=(-200.0, -45.5)
+        decodable=True,
+        damaged_frames=0,
+        band_levels_dbfs=(-200.0, -45.5),
+        audio_key=f"flac-md5 {STREAMINFO_MD5.hex()}",
     )
     reloaded = AudioMeasurement.model_validate_json(measurement.model_dump_json())
     assert reloaded == measurement

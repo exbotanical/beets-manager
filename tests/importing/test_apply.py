@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from music_manager_runtime.progress import ProgressState
 from music_manager_runtime.testing import Recording
 from pydantic import TypeAdapter
 
+from beets_manager.checks.overrides import DAY_LENGTH
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.importing import (
     ImportOptions,
@@ -461,13 +463,11 @@ def test_a_release_that_fails_a_check_is_imported_only_with_skip_check(
 ) -> None:
     one = world.folder("one", DRUMMING)
     two = world.folder("two", EIGHTEEN)
-    damaged = two / "01.flac"
-    world.recordings = [
-        (("*/ffmpeg", str(damaged), "null"), Recording(stderr=FAILING_DECODE)),
-        *world.recordings,
-    ]
+    _damage(world, two)
     edited = _noise(one, two) if options.skip_check else _noise(one)
-    code = world.run([one, two], CONFIRMED, [edited], options)
+    # Enter accepts the suggested justification of the decode override.
+    answers = ["", *CONFIRMED] if options.skip_check else CONFIRMED
+    code = world.run([one, two], answers, [edited], options)
     decode = [line for line in world.harness.output_lines() if "  decode " in line]
     verdict = "overridden" if options.skip_check else "fail"
     expected_code = ExitCode.OK if options.skip_check else ExitCode.FAILURE
@@ -480,6 +480,19 @@ def test_a_release_that_fails_a_check_is_imported_only_with_skip_check(
             + ("" if options.skip_check else " (--skip-check skips it)")
         ],
     )
+
+
+def _damage(world: World, folder: Path, pcm_sha256: str = "") -> None:
+    """Damage 51 frames of the folder's first file, whose PCM hashes as given."""
+    damaged = folder / "01.flac"
+    hashed = f"SHA256={pcm_sha256}\n".encode() if pcm_sha256 else b""
+    world.recordings = [
+        (
+            ("*/ffmpeg", str(damaged), "hash"),
+            Recording(stdout=hashed, stderr=FAILING_DECODE),
+        ),
+        *world.recordings,
+    ]
 
 
 def test_skip_check_never_accepts_malware(world: World) -> None:
@@ -988,3 +1001,58 @@ def test_a_later_import_names_no_path_outside_its_own_albums(
 
 def _under(path: Path, roots: Sequence[Path]) -> bool:
     return any(path.is_relative_to(root) for root in roots)
+
+
+def _overrides(world: World) -> list[str]:
+    return [album.check_overrides for album in world.env.open().albums()]
+
+
+PCM_SHA256 = "ab" * 32
+
+
+def test_an_import_records_each_override_and_shares_the_album(world: World) -> None:
+    two = world.folder("two", EIGHTEEN)
+    _damage(world, two, PCM_SHA256)
+    _sharing(world)
+    reason = "exact CD rip; the damage is on the disc"
+    code = world.run([two], [reason, *CONFIRMED], [_noise(two)], SKIP_CHECK)
+    imported = world.env.music / EIGHTEEN_FOLDER / "01 Pulses.flac"
+    (record,) = _overrides(world)
+    overridden = [
+        line for line in world.harness.output_lines() if "(overridden)" in line
+    ]
+    assert (
+        code,
+        world.harness.prompter.prompts[0],
+        date.fromisoformat(record[:DAY_LENGTH]) == world.harness.started.date(),
+        record[DAY_LENGTH:],
+        overridden,
+        _shared(world)[0],
+    ) == (
+        ExitCode.OK,
+        "  justification [decode: 51 damaged frames on 1 of 2 files]: ",
+        True,
+        (
+            " decode 01 Pulses.flac: 51 damaged frames. Justification:"
+            f" {reason} [pcm-sha256 {PCM_SHA256}]"
+        ),
+        [f"{imported}: decode: 51 damaged frames (overridden)"] * 2,
+        [EIGHTEEN_FOLDER],
+    )
+
+
+def test_a_given_reason_justifies_every_override_without_asking(
+    world: World,
+) -> None:
+    two = world.folder("two", EIGHTEEN)
+    _damage(world, two)
+    options = ImportOptions(skip_check=True, reason="  the  tape is damaged ")
+    code = world.run([two], CONFIRMED, [_noise(two)], options)
+    (record,) = _overrides(world)
+    imported = world.env.music / EIGHTEEN_FOLDER / "01 Pulses.flac"
+    asked = [p for p in world.harness.prompter.prompts if "justification" in p]
+    assert (code, asked, record.split("Justification: ")[1]) == (
+        ExitCode.OK,
+        [],
+        f"the tape is damaged [sha256 {sha256_file(imported).hex()}]",
+    )

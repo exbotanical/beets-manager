@@ -48,9 +48,17 @@ SECONDS_PER_DAY = 86_400
 # this many chunks per process, the progress advances as each chunk finishes.
 CHUNKS_PER_SCAN = 16
 # The output options of the decode: mono float32 PCM on stdout, or every audio stream
-# decoded and discarded.
+# decoded and hashed, which prints SHA256=HEX on stdout.
 PCM_OUTPUT = ("-map", "0:a:0", "-ac", "1", "-f", "f32le", "-")
-NULL_OUTPUT = ("-map", "0:a", "-f", "null", "-")
+HASH_OUTPUT = ("-map", "0:a", "-f", "hash", "-hash", "sha256", "-")
+HASH_LINE = re.compile(r"^SHA256=([0-9a-f]{64})$", re.MULTILINE)
+# A FLAC file starts with fLaC and its STREAMINFO block: a 4-byte block header,
+# then 34 bytes, of which the last 16 are the MD5 of the decoded samples.
+FLAC_MARKER = b"fLaC"
+STREAMINFO_END = 42
+STREAMINFO_MD5_START = 26
+STREAMINFO_TYPE_MASK = 0x7F
+UNSET_MD5 = bytes(16)
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,13 +254,18 @@ class StreamAnalyzer(ToolAnalyzer[StreamMeasurement]):
 
 
 class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
-    """Decodes the audio once: to PCM for band levels when lossless, else to null."""
+    """Decodes the audio once: to PCM for band levels when lossless, else to a hash.
+
+    The audio key is the FLAC STREAMINFO MD5 when the file sets one; otherwise
+    the SHA-256 of the decoded PCM: of the mono float32 samples that the band
+    levels read, or of every stream that ffmpeg's hash muxer read.
+    """
 
     name: ClassVar[str] = "audio"
     model: ClassVar[type[Measurement]] = AudioMeasurement
     tools: ClassVar[frozenset[Tool]] = frozenset({Tool.FFMPEG})
     depends_on: ClassVar[tuple[type[Measurement], ...]] = (StreamMeasurement,)
-    revision: ClassVar[int] = 1
+    revision: ClassVar[int] = 2
     version_tool: ClassVar[Tool] = Tool.FFMPEG
 
     @override
@@ -273,6 +286,7 @@ class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
         settings = self._context.settings
         decode = decode_argv(self._tool(Tool.FFMPEG), subject.path)
         bands: tuple[float, ...] | None = None
+        pcm_sha256: str | None = None
         if (
             stream.audio_streams == 1
             and stream.sample_rate is not None
@@ -282,15 +296,19 @@ class AudioAnalyzer(ToolAnalyzer[AudioMeasurement]):
             returncode, stderr = pcm.returncode, pcm.stderr
             if returncode == 0:
                 edges = settings.band_edges_hz
-                bands = pcm.value.band_levels_dbfs(stream.sample_rate, edges)
+                bands = pcm.value.bands.band_levels_dbfs(stream.sample_rate, edges)
+                pcm_sha256 = pcm.value.sha256
         else:
-            null = capture(self._context.runner, [*decode, *NULL_OUTPUT])
-            returncode, stderr = null.returncode, null.stderr
+            hashed = capture(self._context.runner, [*decode, *HASH_OUTPUT])
+            returncode, stderr = hashed.returncode, hashed.stderr
+            found = HASH_LINE.search(hashed.stdout.decode(errors="replace"))
+            pcm_sha256 = None if found is None or returncode else found.group(1)
         decodable = returncode == 0
         return AudioMeasurement(
             decodable=decodable,
             damaged_frames=count_damaged_frames(stderr) if decodable else 0,
             band_levels_dbfs=bands,
+            audio_key=audio_key(flac_streaminfo_md5(subject.path), pcm_sha256),
         )
 
 
@@ -449,11 +467,45 @@ def parse_clamav_findings(output: str, paths: Sequence[str]) -> dict[str, str]:
     return found
 
 
-def _accumulate(output: BinaryIO) -> BandAccumulator:
-    accumulator = BandAccumulator()
+def flac_streaminfo_md5(path: Path) -> bytes | None:
+    """Return the STREAMINFO MD5 of a FLAC file; None when unset or not FLAC.
+
+    A file that cannot be read has none; the decode reports why.
+    """
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(STREAMINFO_END)
+    except OSError:
+        return None
+    if (
+        len(head) < STREAMINFO_END
+        or not head.startswith(FLAC_MARKER)
+        or head[len(FLAC_MARKER)] & STREAMINFO_TYPE_MASK != 0
+    ):
+        return None
+    md5 = head[STREAMINFO_MD5_START:STREAMINFO_END]
+    return None if md5 == UNSET_MD5 else md5
+
+
+def audio_key(streaminfo_md5: bytes | None, pcm_sha256: str | None) -> str | None:
+    if streaminfo_md5 is not None:
+        return f"flac-md5 {streaminfo_md5.hex()}"
+    return None if pcm_sha256 is None else f"pcm-sha256 {pcm_sha256}"
+
+
+@dataclass(frozen=True, slots=True)
+class _Decoded:
+    bands: BandAccumulator
+    sha256: str
+
+
+def _accumulate(output: BinaryIO) -> _Decoded:
+    bands = BandAccumulator()
+    digest = hashlib.sha256()
     while chunk := output.read(CHUNK_BYTES):
-        accumulator.add(np.frombuffer(chunk, dtype=np.float32))
-    return accumulator
+        digest.update(chunk)
+        bands.add(np.frombuffer(chunk, dtype=np.float32))
+    return _Decoded(bands, digest.hexdigest())
 
 
 ANALYZER_TYPES: tuple[type[Analyzer[Measurement]], ...] = (

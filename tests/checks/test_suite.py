@@ -32,7 +32,10 @@ def _audio(
     *, decodable: bool = True, damaged: int = 0, bands: tuple[float, ...] | None = None
 ) -> AudioMeasurement:
     return AudioMeasurement(
-        decodable=decodable, damaged_frames=damaged, band_levels_dbfs=bands
+        decodable=decodable,
+        damaged_frames=damaged,
+        band_levels_dbfs=bands,
+        audio_key=None,
     )
 
 

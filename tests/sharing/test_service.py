@@ -3,17 +3,25 @@ from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.errors import MissingToolError
-from music_manager_runtime.scan import PathPatterns
+from music_manager_runtime.fs import sha256_file
 
 from beets_manager.config.model import LinkKind
 from beets_manager.errors import LinkCollisionError, RuleError, RulesMissingError
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
-from tests.sharing.scenario import ALBUMS, TRACK, FakeChecker, Scenario
+from tests.sharing.scenario import (
+    ALBUMS,
+    TRACK,
+    FakeChecker,
+    Justifications,
+    Scenario,
+    overriding,
+)
 
 if TYPE_CHECKING:
     from beets_manager.sharing.rules import ShareRule
+    from tests.fakes import FakeLibrary
 
-NO_SKIP = PathPatterns(())
+NO_SKIP = overriding()
 GODZ = QueryRule(query="albumartist:Godz album::^Contact")
 FLAGGED = ArtistRule(artist="Flagged")
 
@@ -90,7 +98,7 @@ def test_a_full_sync_skips_only_the_album_that_fails(
     scenario.share_albums(*existing)
     service = scenario.service()
     rules, skip = sync
-    report = service.apply(service.plan(rules), PathPatterns(skip))
+    report = service.apply(service.plan(rules), overriding(*skip))
     shared, checked, skipped = expected
     assert (scenario.shared(), report.checked, report.skipped) == (
         shared,
@@ -262,3 +270,50 @@ def test_dry_run_add_and_remove_keep_the_rules_file(tmp_path: Path) -> None:
     _, added = dry.add(FLAGGED)
     remaining = dry.remove(GODZ)
     assert (added, remaining, dry.rules()) == ((GODZ, FLAGGED), (), (GODZ,))
+
+
+def _video_override(scenario: Scenario) -> tuple[FakeLibrary, Justifications]:
+    """Share album 4 with its failing video overridden; return the library."""
+    _ = (scenario.album(4) / "video.mp4").write_bytes(b"video")
+    library = scenario.library()
+    service = scenario.service(library=library)
+    justifications = Justifications()
+    skip = overriding("*/video.mp4", justifications=justifications)
+    _ = service.apply(service.plan([FLAGGED]), skip)
+    scenario.share_albums()
+    return library, justifications
+
+
+@pytest.mark.parametrize("kind", LinkKind)
+def test_an_override_is_justified_and_recorded(tmp_path: Path, kind: LinkKind) -> None:
+    scenario = Scenario(tmp_path, kind)
+    library, justifications = _video_override(scenario)
+    digest = sha256_file(scenario.album(4) / "video.mp4").hex()
+    assert (justifications.asked, library.records[4].check_overrides) == (
+        [(scenario.album(4), "content", "content: data on 1 of 2 files")],
+        (
+            "2026-12-09 content video.mp4: data. Justification: checked by ear"
+            f" [sha256 {digest}]"
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [(b"video", ([VIDEO], ())), (b"changed", (list[str](), (4,)))],
+    ids=["unchanged", "changed"],
+)
+def test_a_later_sync_honours_an_override_while_the_file_is_unchanged(
+    tmp_path: Path, content: bytes, expected: tuple[list[str], tuple[int, ...]]
+) -> None:
+    scenario = Scenario(tmp_path)
+    library, justifications = _video_override(scenario)
+    _ = (scenario.album(4) / "video.mp4").write_bytes(content)
+    service = scenario.service(library=library)
+    report = service.apply(service.plan([FLAGGED]), NO_SKIP)
+    shared, skipped = expected
+    assert (scenario.shared(), report.skipped, len(justifications.asked)) == (
+        shared,
+        tuple(scenario.album(i) for i in skipped),
+        1,
+    )

@@ -4,6 +4,7 @@ from cyclopts import App, Parameter
 from music_manager_runtime.scan import PathPatterns
 
 from beets_manager.checks.checks import DecodeCheck, FlacCheck
+from beets_manager.checks.overrides import AlbumOverrides
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
 from beets_manager.cli.context import AppContext
@@ -28,6 +29,9 @@ def audit(
 ) -> ExitCode:
     """Decode the library's files, and test its FLAC files, to find damage.
 
+    A failure that the album's check_overrides field records for the file's
+    current content is reported as overridden.
+
     Parameters
     ----------
     query
@@ -49,7 +53,8 @@ def audit(
     for path in missing:
         ctx.emit(render.missing_file(path))
     present = [path for path in paths if path.exists()]
-    report = run_checks(ctx, present, PathPatterns(skip_check), AUDIT_CHECKS)
+    recorded = AlbumOverrides(albums).recorded
+    report = run_checks(ctx, present, PathPatterns(skip_check), AUDIT_CHECKS, recorded)
     if (signal_code := stopped_code(ctx.shutdown)) is not None:
         return signal_code
     return ExitCode.FAILURE if report.failures or missing else ExitCode.OK

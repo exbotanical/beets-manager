@@ -87,7 +87,11 @@ def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
             mb_albumid="rel-1",
             year=1974,
             genres=("Minimalism", "Classical"),
-            flexible={"missing": "2", "category": "50% off"},
+            flexible={
+                "missing": "2",
+                "category": "50% off",
+                "check_overrides": "first line\nsecond line",
+            },
         )
     )
     library = beets_env.open()
@@ -111,6 +115,7 @@ def test_records_parse_flexible_text(beets_env: BeetsEnv) -> None:
             "category": "50% off",
             "missing": 2,
             "missing_note": "",
+            "check_overrides": "first line\nsecond line",
         },
         [
             (1, "Part I", folder / "01 Part I.flac", "FLAC"),

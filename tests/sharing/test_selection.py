@@ -1,9 +1,7 @@
 from typing import TYPE_CHECKING
 
-from music_manager_runtime.scan import PathPatterns
-
 from beets_manager.sharing.rules import ArtistRule, QueryRule
-from tests.sharing.scenario import Scenario
+from tests.sharing.scenario import Scenario, overriding
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,7 +15,7 @@ def test_include_minus_exclude(tmp_path: Path) -> None:
         QueryRule(query="albumartist:Godz album::^Contact"),
         QueryRule(query="album::(?i)live", exclude=True),
     ]
-    report = service.apply(service.plan(rules), PathPatterns(()))
+    report = service.apply(service.plan(rules), overriding())
     assert (scenario.shared(), report.shared, report.changes) == (
         ["Nurse With Wound/Chance (1979)", "The Godz/Contact High (1966)"],
         2,

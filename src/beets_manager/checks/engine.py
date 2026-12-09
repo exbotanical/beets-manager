@@ -2,7 +2,7 @@ import os
 import time
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -14,6 +14,8 @@ from beets_manager.cache.store import CacheRow
 from beets_manager.checks.analyzers import BatchAnalyzer, FileSubject
 from beets_manager.checks.checks import Finding, Severity
 from beets_manager.checks.facts import Facts
+from beets_manager.checks.measurements import AudioMeasurement
+from beets_manager.checks.overrides import override_key
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -61,6 +63,10 @@ class CheckReport:
     def warnings(self) -> int:
         return sum(f.severity is Severity.WARNING for f in self.findings)
 
+    @property
+    def overridden(self) -> int:
+        return sum(f.severity is Severity.OVERRIDDEN for f in self.findings)
+
 
 @dataclass(frozen=True, slots=True)
 class _Task:
@@ -74,6 +80,8 @@ class _GroupResult:
     findings: tuple[Finding, ...]
     failed: dict[Path, set[str]]
     facts: Facts
+    # The override key of the group's content, which each finding carries.
+    key: str
 
 
 # None stands for a chunk that a signal stopped before it started.
@@ -264,7 +272,9 @@ class CheckEngine:
         for subject in task.subjects:
             failed[subject.path] = set()
             findings.extend(suite.evaluate(subject, facts, failed[subject.path]))
-        return _GroupResult(task.subjects, tuple(findings), failed, facts)
+        key = override_key(first.digest, facts.resolved(AudioMeasurement))
+        keyed = tuple(replace(finding, key=key) for finding in findings)
+        return _GroupResult(task.subjects, keyed, failed, facts, key)
 
     def _record(self, result: _GroupResult, run: _Run) -> None:
         for subject in result.subjects:
@@ -348,7 +358,10 @@ class CheckEngine:
                     checkpoint=self.shutdown.checkpoint,
                 )
                 findings.extend(
-                    suite.evaluate(subject, facts, result.failed[subject.path])
+                    replace(finding, key=result.key)
+                    for finding in suite.evaluate(
+                        subject, facts, result.failed[subject.path]
+                    )
                 )
         return findings
 

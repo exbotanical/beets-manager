@@ -74,7 +74,7 @@ def _album(folder: Path) -> list[tuple[tuple[str, ...], Recording]]:
         recordings += [
             (("*/file", str(path)), Recording(stdout=b"FLAC audio bitstream data\n")),
             (("*/ffprobe", str(path)), Recording(stdout=PROBE)),
-            (("*/ffmpeg", str(path), "null"), Recording()),
+            (("*/ffmpeg", str(path), "hash"), Recording()),
             (("*/flac", "-t", str(path)), Recording()),
         ]
     _ = (folder / "cover.jpg").write_text("jpeg\n")
@@ -199,7 +199,7 @@ def test_a_warning_shows_as_a_count_in_its_release(
     beets_env.write_releases(FakeCatalog(releases=[RELEASE]))
     folder = tmp_path / "downloads/drumming"
     recordings = [
-        (("*/ffmpeg", str(folder / name), "null"), Recording(stderr=DAMAGED * count))
+        (("*/ffmpeg", str(folder / name), "hash"), Recording(stderr=DAMAGED * count))
         for name, count in damaged_frames.items()
     ]
     recordings += _album(folder)

@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
     from music_manager_runtime.scan import ScannedFile
 
+    from beets_manager.checks.overrides import Justified
     from beets_manager.library.backend import Candidate, PlannedFile
 
 
@@ -44,8 +45,10 @@ class Replacement(FrozenModel):
 class AlbumImport:
     """What the import does with the folder of one release whose plan is accepted.
 
-    ``manifest`` records each file's SHA-256 when the import began, and
-    ``denied_genres`` the genres that the vocabulary kept out of ``genres``.
+    ``manifest`` records each file's SHA-256 when the import began,
+    ``denied_genres`` the genres that the vocabulary kept out of ``genres``, and
+    ``overrides`` each check failure that --skip-check accepted, by the file's path
+    in ``folder``.
     """
 
     import_id: str
@@ -60,6 +63,7 @@ class AlbumImport:
     missing_note: str
     replacement: Replacement | None = None
     denied_genres: tuple[str, ...] = ()
+    overrides: tuple[Justified, ...] = ()
 
     @property
     def destination(self) -> Path:

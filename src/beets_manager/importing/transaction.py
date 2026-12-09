@@ -7,6 +7,7 @@ from music_manager_runtime.transaction import Phase, PhaseKind, Phases, Transact
 from beets_manager.importing.images import ImagesPhase
 from beets_manager.importing.leftovers import LeftoversPhase
 from beets_manager.importing.measurements import MeasurementsPhase
+from beets_manager.importing.overrides import OverridesPhase
 from beets_manager.importing.phase import (
     AlbumRun,
     AlbumState,
@@ -58,6 +59,7 @@ class BeginPhase(Phase[AlbumRun, AlbumState]):
                 folder=album.folder,
                 manifest=album.manifest,
                 replacement=unit.replacement,
+                overrides=album.overrides,
             )
         )
 
@@ -217,6 +219,7 @@ PHASES = Phases[AlbumRun, AlbumState](
         CommitPhase(),
         MeasurementsPhase(),
         ReplacePhase(),
+        OverridesPhase(),
         LeftoversPhase(),
         DonePhase(),
     ),

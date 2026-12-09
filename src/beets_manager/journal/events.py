@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from music_manager_runtime.config import FrozenModel
 from pydantic import Field
 
+from beets_manager.checks.overrides import Justified
 from beets_manager.importing.album import ManifestEntry, Replacement
 from beets_manager.library.backend import (
     AlbumAdded,
@@ -21,6 +22,8 @@ class Begin(FrozenModel):
     folder: Path
     manifest: tuple[ManifestEntry, ...]
     replacement: Replacement | None
+    # The check failures that the album's record names once it is imported.
+    overrides: tuple[Justified, ...]
 
 
 class ImageRenamed(FrozenModel):

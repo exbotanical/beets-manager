@@ -2,24 +2,27 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.checks.checks import Severity
+from beets_manager.checks.overrides import OVERRIDES_FIELD, AlbumOverrides, with_lines
 from beets_manager.errors import LinkCollisionError, RuleError
 from beets_manager.sharing.links import in_library, link_name
+from beets_manager.sharing.overriding import CheckedFiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
     from pathlib import Path
 
     from music_manager_runtime.actions import ActionRunner
-    from music_manager_runtime.scan import PathPatterns
 
     from beets_manager.checks.checks import Finding
+    from beets_manager.checks.overrides import Overrides
     from beets_manager.library.backend import LibraryBackend
     from beets_manager.library.records import AlbumRecord
     from beets_manager.sharing.links import LinkTree
+    from beets_manager.sharing.overriding import Overriding
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.store import RuleStore
 
-type AlbumChecker = Callable[[Sequence[Path], PathPatterns], Sequence[Finding]]
+type AlbumChecker = Callable[[Sequence[Path], Overrides], CheckedFiles]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +44,8 @@ class SyncPlan:
     # The path of each album in the share, mapped to its album folder.
     wanted: Mapping[Path, Path]
     unshared: tuple[Path, ...]
+    # The library album of each folder of ``wanted``.
+    albums: Mapping[Path, AlbumRecord]
     scope: frozenset[Path] | None = None
     others: int = 0
 
@@ -51,7 +56,10 @@ class SyncPlan:
 
 @dataclass(frozen=True, slots=True)
 class SyncReport:
-    """What a sync did; ``skipped`` lists each album folder that failed a check."""
+    """What a sync did; ``skipped`` lists each album folder that failed a check.
+
+    ``recorded`` counts the overrides that the sync recorded.
+    """
 
     shared: int
     checked: int
@@ -59,6 +67,7 @@ class SyncReport:
     changes: int
     dry_run: bool
     skipped: tuple[Path, ...] = ()
+    recorded: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,8 +120,10 @@ class ShareService:
     def plan(self, rules: Sequence[ShareRule]) -> SyncPlan:
         """Plan the share of every album that ``rules`` select."""
         selections = self.select(rules)
-        wanted = self._wanted(_selected(selections))
-        return SyncPlan(selections, wanted, self.links.unshared(wanted))
+        selected = _selected(selections)
+        wanted = self._wanted(selected)
+        unshared = self.links.unshared(wanted)
+        return SyncPlan(selections, wanted, unshared, _by_folder(selected))
 
     def plan_scoped(
         self, rules: Sequence[ShareRule], scope: Collection[Path]
@@ -134,33 +145,60 @@ class ShareService:
             selections,
             wanted,
             self.links.unshared(wanted),
+            _by_folder(selected),
             folders,
             len(self.links.unshared(backlog)),
         )
 
-    def apply(self, plan: SyncPlan, skip: PathPatterns) -> SyncReport:
+    def apply(self, plan: SyncPlan, overriding: Overriding) -> SyncReport:
         """Check the albums not yet shared, then link each album that passed.
 
-        A full plan removes every other link but those of the albums that failed;
-        a scoped plan removes none.
+        A failure passes when the album records its override, or when
+        ``overriding`` overrides it, which records the override once the links
+        changed. A full plan removes every other link but those of the albums
+        that failed; a scoped plan removes none.
         """
         checking = bool(plan.unshared) and not self.settings.dry_run
-        findings = tuple(self.checker(plan.unshared, skip)) if checking else ()
-        failed = _failed(plan.unshared, findings)
+        recorded = AlbumOverrides([plan.albums[album] for album in plan.unshared])
+
+        def overridden(finding: Finding) -> bool:
+            return overriding.overrides(recorded, finding)
+
+        checked = (
+            self.checker(plan.unshared, overridden)
+            if checking
+            else CheckedFiles((), ())
+        )
+        failed = _failed(plan.unshared, checked.findings)
+        records = {
+            album: lines
+            for album in plan.unshared
+            if album not in failed
+            and (lines := overriding.records(album, checked, recorded))
+        }
         passed = {n: a for n, a in plan.wanted.items() if a not in failed}
         if plan.scope is None:
             kept = [name for name, album in plan.wanted.items() if album in failed]
             actions = self.links.reconcile(passed, kept)
         else:
             actions = self.links.link(passed)
+        changes = self.runner.run(actions)
+        self._record(plan, records)
         return SyncReport(
             shared=len(passed),
             checked=len(plan.unshared) if checking else 0,
-            findings=findings,
-            changes=self.runner.run(actions),
+            findings=checked.findings,
+            changes=changes,
             dry_run=self.settings.dry_run,
             skipped=failed,
+            recorded=sum(len(lines) for lines in records.values()),
         )
+
+    def _record(self, plan: SyncPlan, records: Mapping[Path, Sequence[str]]) -> None:
+        for folder, lines in records.items():
+            album = plan.albums[folder]
+            text = with_lines(album.check_overrides, lines)
+            self.library.set_fields(album.id, {OVERRIDES_FIELD: text})
 
     def _wanted(self, albums: Sequence[AlbumRecord]) -> dict[Path, Path]:
         wanted: dict[Path, Path] = {}
@@ -180,6 +218,10 @@ def _selected(selections: Sequence[Selection]) -> list[AlbumRecord]:
     included = {a.id: a for s in selections if not s.rule.exclude for a in s.albums}
     excluded = {a.id for s in selections if s.rule.exclude for a in s.albums}
     return [album for album_id, album in included.items() if album_id not in excluded]
+
+
+def _by_folder(albums: Sequence[AlbumRecord]) -> dict[Path, AlbumRecord]:
+    return {album.path: album for album in albums if album.path is not None}
 
 
 def _failed(albums: Sequence[Path], findings: Sequence[Finding]) -> tuple[Path, ...]:

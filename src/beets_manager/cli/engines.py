@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.dependencies import inspect_programs
@@ -5,7 +6,7 @@ from music_manager_runtime.priority import worker_count
 from music_manager_runtime.scan import FolderScanner, PathPatterns
 
 from beets_manager.checks.analyzers import AnalyzerContext
-from beets_manager.checks.checks import TypeCheck
+from beets_manager.checks.checks import Severity, TypeCheck
 from beets_manager.checks.engine import CheckEngine
 from beets_manager.checks.facts import (
     AnalyzerRegistry,
@@ -15,14 +16,15 @@ from beets_manager.checks.facts import (
 )
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
+from beets_manager.sharing.overriding import CheckedFiles
 from beets_manager.tools import programs
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
     from pathlib import Path
 
-    from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
+    from beets_manager.checks.overrides import Overrides
     from beets_manager.cli.context import AppContext
     from beets_manager.sharing.service import AlbumChecker
 
@@ -57,17 +59,21 @@ def run_checks(
     paths: Sequence[Path],
     skip_check: PathPatterns,
     checks: Collection[str] | None = None,
+    overridden: Overrides | None = None,
 ) -> CheckReport:
     """Check every file under ``paths`` and print the findings between notices.
 
-    ``checks`` names the checks to run; None runs every check. The files of no
-    media are only counted, unless ``verbose``.
+    ``checks`` names the checks to run; None runs every check. Each failure that
+    ``overridden`` accepts is reported as overridden. The files of no media are
+    only counted, unless ``verbose``.
     """
     suite = CheckSuite.from_settings(context.settings.check)
     engine = check_engine(context, suite if checks is None else suite.select(checks))
     files = engine.scan(paths, skip_check)
     context.notify(render.check_start(files, engine.workers))
     report = engine.check(files)
+    if overridden is not None:
+        report = _with_overrides(report, overridden)
     findings = report.findings
     context.emit_condensed(
         render.check_findings(f for f in findings if f.check != TypeCheck.name),
@@ -78,10 +84,21 @@ def run_checks(
 
 
 def album_checker(context: AppContext) -> AlbumChecker:
-    def check(paths: Sequence[Path], skip: PathPatterns) -> Sequence[Finding]:
-        report = run_checks(context, paths, skip)
+    def check(paths: Sequence[Path], overridden: Overrides) -> CheckedFiles:
+        report = run_checks(context, paths, PathPatterns(()), overridden=overridden)
         # Albums whose files were not all checked must not count as passed.
         context.shutdown.stop_if_draining()
-        return report.findings
+        files = tuple(subject.path for subject in report.subjects)
+        return CheckedFiles(report.findings, files)
 
     return check
+
+
+def _with_overrides(report: CheckReport, overridden: Overrides) -> CheckReport:
+    findings = tuple(
+        replace(finding, severity=Severity.OVERRIDDEN)
+        if finding.severity is Severity.FAILURE and overridden(finding)
+        else finding
+        for finding in report.findings
+    )
+    return replace(report, findings=findings)

@@ -129,6 +129,11 @@ class Facts:
         self._memo[model] = measurement
         return measurement
 
+    def resolved[M: Measurement](self, model: type[M]) -> M | None:
+        """Return the measurement of ``model`` that a check resolved, measuring none."""
+        remembered = self._memo.get(model)
+        return remembered if isinstance(remembered, model) else None
+
     def _row(
         self, analyzer: Analyzer[Measurement], measurement: Measurement
     ) -> CacheRow:

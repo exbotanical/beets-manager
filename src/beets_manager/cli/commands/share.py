@@ -12,10 +12,12 @@ from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import album_checker
+from beets_manager.cli.justify import justifier
 from beets_manager.cli.library import live_library, mutating
 from beets_manager.config.loader import load_chosen_settings
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 from beets_manager.errors import LinkCollisionError, RuleError, ShareError
+from beets_manager.sharing.overriding import Overriding
 from beets_manager.sharing.rules import AlbumRule, ArtistRule, PathRule, QueryRule
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
@@ -100,9 +102,13 @@ class SyncOptions:
     dry_run
         Print the changes and change nothing; run no checks.
     skip_check
-        Exclude the files whose absolute path matches this glob from every check,
-        including the malware and content checks, and share them unchecked;
-        repeatable.
+        Override the failures of every check, the malware and content checks
+        included, on the files whose absolute path matches this glob; each
+        override asks for a justification, which the album's check_overrides
+        field records; repeatable.
+    reason
+        Justify each override with this text, and ask nothing; needed without a
+        terminal.
 
     """
 
@@ -110,6 +116,7 @@ class SyncOptions:
     skip_check: Annotated[
         tuple[str, ...], Parameter(name=["--skip-check", "-s"], negative=())
     ] = ()
+    reason: str | None = None
 
 
 NO_RULE = RuleOptions()
@@ -143,12 +150,13 @@ def add(
 
     """
     specified = rule.rule()
+    overriding = _overriding(ctx, options)
     service = share_service(ctx, target, dry_run=options.dry_run)
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         selection, rules = service.add(specified)
         for line in render.share_selection(selection):
             ctx.emit(line)
-        return _sync(ctx, target, service, rules, options) if sync else ExitCode.OK
+        return _sync(ctx, target, service, rules, overriding) if sync else ExitCode.OK
 
 
 @app.command(name="remove")
@@ -178,11 +186,12 @@ def remove(
 
     """
     specified = rule.rule()
+    overriding = _overriding(ctx, options)
     service = share_service(ctx, target, dry_run=options.dry_run)
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
         rules = service.remove(specified)
         ctx.notify(render.share_removed(specified))
-        return _sync(ctx, target, service, rules, options) if sync else ExitCode.OK
+        return _sync(ctx, target, service, rules, overriding) if sync else ExitCode.OK
 
 
 @app.command(name="list")
@@ -224,9 +233,10 @@ def sync_share(
         The services of this invocation.
 
     """
+    overriding = _overriding(ctx, options)
     service = share_service(ctx, target, dry_run=options.dry_run)
     with mutating(ctx, lambda: service.library, dry_run=options.dry_run):
-        return _sync(ctx, target, service, service.rules(), options)
+        return _sync(ctx, target, service, service.rules(), overriding)
 
 
 def share_service(context: AppContext, name: str, *, dry_run: bool) -> ShareService:
@@ -249,10 +259,13 @@ def share_imported(
     a failure when any target failed or skipped an album.
     """
     code = ExitCode.OK
+    justify = justifier(context, None, overriding=False).justify
+    overriding = Overriding(PathPatterns(()), context.started.date(), justify)
     for name, target in context.settings.share.targets.items():
         context.notify(render.share_imported_target(name))
         service = _service(context, name, target, library, dry_run=False)
-        if _share_scoped(context, name, service, albums) is not ExitCode.OK:
+        shared = _share_scoped(context, name, service, albums, overriding)
+        if shared is not ExitCode.OK:
             code = ExitCode.FAILURE
     return code
 
@@ -276,12 +289,16 @@ def _service(
 
 
 def _share_scoped(
-    context: AppContext, name: str, service: ShareService, albums: Collection[Path]
+    context: AppContext,
+    name: str,
+    service: ShareService,
+    albums: Collection[Path],
+    overriding: Overriding,
 ) -> ExitCode:
     try:
         plan = service.plan_scoped(service.rules(), albums)
         context.notify(render.share_imported_start(plan))
-        report = service.apply(plan, PathPatterns(()))
+        report = service.apply(plan, overriding)
     except (RuleError, ShareError, LinkCollisionError) as error:
         context.warn(str(error))
         return ExitCode.FAILURE
@@ -291,18 +308,25 @@ def _share_scoped(
     return code
 
 
+def _overriding(context: AppContext, options: SyncOptions) -> Overriding:
+    skip = options.skip_check
+    checking = bool(skip) and not options.dry_run
+    justify = justifier(context, options.reason, overriding=checking).justify
+    return Overriding(PathPatterns(skip), context.started.date(), justify)
+
+
 def _sync(
     context: AppContext,
     name: str,
     service: ShareService,
     rules: Sequence[ShareRule],
-    options: SyncOptions,
+    overriding: Overriding,
 ) -> ExitCode:
     plan = service.plan(rules)
     context.notify(render.share_start(plan))
     for rule in plan.stopped:
         context.warn(render.share_stopped(rule))
-    return _report(context, name, service.apply(plan, PathPatterns(options.skip_check)))
+    return _report(context, name, service.apply(plan, overriding))
 
 
 def _report(context: AppContext, name: str, report: SyncReport) -> ExitCode:

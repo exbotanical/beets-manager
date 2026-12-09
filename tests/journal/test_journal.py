@@ -1,5 +1,7 @@
+from datetime import date
 from pathlib import Path
 
+from beets_manager.checks.overrides import Justified
 from beets_manager.importing.album import ManifestEntry, Replacement
 from beets_manager.journal.events import (
     Begin,
@@ -25,6 +27,16 @@ EVENTS = (
         folder=Path("/d/album"),
         manifest=(ManifestEntry(path=Path("01.flac"), sha256="ab" * 32, size=3),),
         replacement=Replacement(album_id=7, folder=Path("/m/Old")),
+        overrides=(
+            Justified(
+                day=date(2026, 12, 9),
+                check="decode",
+                path=Path("01.flac"),
+                detail="51 damaged frames",
+                justification="the damage is on the source tape",
+                key=f"pcm-sha256 {'cd' * 32}",
+            ),
+        ),
     ),
     ImageRenamed(source=Path("/d/album/a.png"), destination=Path("/d/album/a.jpg")),
     Snapshot(files=(Path("/d/album/01.flac"),)),

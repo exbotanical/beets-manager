@@ -252,6 +252,9 @@ beets-manager share add soulseek --artist 'Nurse With Wound'
 beets-manager share list soulseek
 beets-manager share sync soulseek --dry-run
 
+# Share an album whose cover fails the content check, with the reason recorded.
+beets-manager share sync soulseek --skip-check '*/Drumming/cover.jpg' --reason 'scan of the sleeve'
+
 # Decode and test library files to find damage on disk.
 beets-manager audit 'albumartist:Godz'
 
@@ -309,7 +312,9 @@ identified, skipped, and still unmatched, and imports every accepted plan. It
 rejects `--dry-run` and `--id`.
 
 `import` asks every question of every album before the first import. The
-questions of an album with missing tracks, which only `--skip-check` accepts,
+questions of an album whose check failures `--skip-check` accepts ask for a
+justification of each such check, as [Check overrides](#check-overrides)
+describes. The questions of an album with missing tracks, which only `--skip-check` accepts,
 include `import it incomplete? [y/N]`. `import` replaces the library album that
 blocks a release, because the album has the release or beets would skip the
 release as its duplicate, when exactly one library album blocks it, every file of
@@ -477,7 +482,9 @@ and the completion script completes the names of the configured targets.
 A sync first runs every check on the albums that the target does not yet share.
 An album with a file that fails a check is skipped with a warning and keeps the
 links it has; every other album is shared, and the sync exits with code 1 when it
-skipped an album. Each album appears in the root at its path in the library
+skipped an album. A failure that the album's `check_overrides` field records,
+or that `--skip-check GLOB` overrides, does not skip the album, as
+[Check overrides](#check-overrides) describes. Each album appears in the root at its path in the library
 directory. `--dry-run` prints the changes and runs no checks.
 A `symlink` target holds one symlink per album folder. A `hardlink` target holds
 folders that mirror each album's folders, with one hard link per regular file:
@@ -499,6 +506,62 @@ library's file system at the time of the sync. Any other file stays as it is, an
 such a file at the path of a wanted link stops the sync with exit code 1. A listed
 link that no longer exists is removed from the record on the next sync. A
 `symlink` target changes only symlinks.
+
+## Check overrides
+
+`import --skip-check` and `share add|remove|sync --skip-check GLOB` override
+failing checks. `import --skip-check` overrides the failures of the checks that
+it skips; `share --skip-check GLOB`, which is repeatable, runs every check and
+overrides each failure, of any check, of a file whose absolute path the glob
+matches. Each check whose failures a command overrides in an album needs a
+justification. On a terminal, the command prints the album's folder and asks
+once per check, with a suggestion built from the failures:
+
+```text
+  justification [transcode: 37 dB drop at 18 kHz on 6 of 8 files]:
+```
+
+Enter accepts the suggestion, typed text replaces it, and an answer of only
+whitespace is asked again. `--reason TEXT` justifies every override of the run
+and asks nothing; runs of whitespace in it become one space, and an empty TEXT
+stops the command with exit code 2. A `share` command that overrides without a
+terminal on standard input needs `--reason`, and stops with exit code 2 without
+it; `import` needs a terminal in any case.
+
+When the override takes effect, after `import` imports the album or after a
+sync changes the links, the command appends one line per failing file to the
+album's flexible field `check_overrides` in the beets library, within the lock
+that it holds. `beet ls -a -f '$check_overrides' QUERY` prints the field. A
+line reads:
+
+```text
+2026-12-09 transcode 01 Kobold Moon.flac: 37 dB drop at 18 kHz. Justification: exact CD rip; audio checksums match rip log; 18 kHz cutoff is on the disc. [flac-md5 9e10...]
+```
+
+The line holds the date of the run, the check, the file's path in the album
+folder, the failure, the justification, and the file's key in brackets. The key
+names the file's audio apart from its tags, so that a rewrite of the tags, such
+as the one that `import` makes, keeps the override, and a new audio stream, such
+as another rip, does not:
+
+| Key              | When                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flac-md5 HEX`   | a FLAC file whose STREAMINFO block sets the MD5 of its decoded samples                                                                                                                |
+| `pcm-sha256 HEX` | any other file that ffmpeg decodes: the SHA-256 of the mono float32 PCM that the `transcode` check reads, or of every audio stream that ffmpeg's `hash` muxer reads for a lossy codec |
+| `sha256 HEX`     | a file without either, such as an image or a file that ffmpeg cannot decode: the SHA-256 of the file's content, which a rewrite of its tags changes                                   |
+
+The audio measurement computes the key during the decode that the `decode` and
+`transcode` checks already run, and the measurement cache keeps it, so no file
+is decoded twice. A file whose `content` check fails is not decoded, so its key
+is the SHA-256 of its content. A `pcm-sha256` key comes from ffmpeg's decoding,
+and a new ffmpeg version measures each file again, so the key may change with
+the version; the override then counts as a new failure. The field is one record that a person reads and
+that beets-manager matches: a later check of the album by `share sync` or
+`audit` reports a failure as `overridden`, and passes it, when a line of the
+field names that check and path after its date and ends with the file's current
+key. A file whose key changed fails again until a new override records it. The
+check summary counts the overridden failures, and the sync summary counts the
+overrides that it recorded.
 
 ## Files
 

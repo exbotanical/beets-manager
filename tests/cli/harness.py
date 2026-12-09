@@ -1,4 +1,5 @@
 import re
+from datetime import UTC, datetime
 from functools import partial
 from io import StringIO
 from typing import TYPE_CHECKING
@@ -58,6 +59,7 @@ class Harness:
         self._search_path: str = fake_tools(tmp_path / "bin", tools)
         self.prompter: EditingPrompter = EditingPrompter([], [])
         self.meanwhile: Callable[[], None] = lambda: None
+        self.started: datetime = datetime.now(UTC).astimezone()
 
     def run(
         self,
@@ -88,6 +90,7 @@ class Harness:
             verbose=self.verbose,
             answers=self.prompter,
             stdin=Tty() if terminal else Pipe(),
+            started=self.started,
         )
         with context:
             return command(context)

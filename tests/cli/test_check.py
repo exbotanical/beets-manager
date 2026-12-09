@@ -30,7 +30,7 @@ def _file(
     recordings: Recordings = [
         (("*/file", name), Recording(stdout=content)),
         (("*/ffprobe", name), Recording(stdout=PROBE_MP3)),
-        (("*/ffmpeg", name, "null"), decode or Recording()),
+        (("*/ffmpeg", name, "hash"), decode or Recording()),
     ]
     if flac is not None:
         recordings.append((("*/flac", "-t", name), flac))

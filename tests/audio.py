@@ -11,10 +11,17 @@ BITS_PER_SAMPLE = 16
 STREAMINFO = 0
 VORBIS_COMMENT = 4
 LAST_BLOCK = 0x80
+# A STREAMINFO MD5 of zeros tells that the encoder computed none.
+UNSET_MD5 = bytes(16)
 
 
-def write_flac(path: Path, tags: Mapping[str, str], seconds: int = 180) -> None:
-    """Write a FLAC file of metadata blocks only, which tag readers accept."""
+def write_flac(
+    path: Path, tags: Mapping[str, str], seconds: int = 180, md5: bytes = UNSET_MD5
+) -> None:
+    """Write a FLAC file of metadata blocks only, which tag readers accept.
+
+    ``md5`` is the STREAMINFO MD5 of the decoded samples; all zeros leaves it unset.
+    """
     samples = seconds * SAMPLE_RATE
     packed = (
         (SAMPLE_RATE << 44)
@@ -22,7 +29,7 @@ def write_flac(path: Path, tags: Mapping[str, str], seconds: int = 180) -> None:
         | ((BITS_PER_SAMPLE - 1) << 36)
         | samples
     )
-    info = struct.pack(">HH", 4096, 4096) + bytes(6) + packed.to_bytes(8) + bytes(16)
+    info = struct.pack(">HH", 4096, 4096) + bytes(6) + packed.to_bytes(8) + md5
     vendor = b"beets-manager tests"
     comments = [f"{key}={value}".encode() for key, value in tags.items()]
     body = struct.pack("<I", len(vendor)) + vendor + struct.pack("<I", len(comments))

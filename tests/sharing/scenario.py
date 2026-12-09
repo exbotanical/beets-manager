@@ -1,12 +1,18 @@
-from dataclasses import dataclass, field
+import hashlib
+from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.actions import ActionRunner
+from music_manager_runtime.fs import Digest, sha256_file
+from music_manager_runtime.scan import PathPatterns
 
-from beets_manager.checks.checks import Finding
+from beets_manager.checks.checks import Finding, Severity
+from beets_manager.checks.overrides import override_key
 from beets_manager.config.model import LinkKind, ShareTarget
 from beets_manager.sharing.links import link_name
+from beets_manager.sharing.overriding import CheckedFiles, Overriding
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
 from beets_manager.sharing.trees import link_tree
@@ -15,8 +21,7 @@ from tests.fakes import FakeLibrary, album_record
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from music_manager_runtime.scan import PathPatterns
-
+    from beets_manager.checks.overrides import Overrides
     from beets_manager.sharing.links import LinkTree
 
 # The albums of the library, by id: the library directory is "lib".
@@ -43,22 +48,63 @@ QUERIES: Mapping[str, frozenset[int]] = {
 
 @dataclass
 class FakeChecker:
-    """Fails the files that ``failing`` lists, unless a skip glob matches them."""
+    """Fails the files that ``failing`` lists, unless ``overridden`` accepts them.
+
+    Each finding's key is the SHA-256 of the file's content, or, for a listed
+    file that does not exist, of its name.
+    """
 
     failing: Sequence[Path]
     error: Exception | None = None
     checked: list[Path] = field(default_factory=list[Path])
 
-    def __call__(self, paths: Sequence[Path], skip: PathPatterns) -> list[Finding]:
+    def __call__(self, paths: Sequence[Path], overridden: Overrides) -> CheckedFiles:
         if self.error is not None:
             raise self.error
         self.checked.extend(paths)
-        return [
-            Finding(path, "content", "data")
+        files = [file for album in paths for file in album.rglob("*") if file.is_file()]
+        findings = tuple(
+            _judged(Finding(path, "content", "data", key=_key(path)), overridden)
             for path in self.failing
             if any(path.is_relative_to(album) for album in paths)
-            and not skip.matches(path)
-        ]
+        )
+        return CheckedFiles(findings, tuple(files))
+
+
+def _key(path: Path) -> str:
+    digest = (
+        sha256_file(path)
+        if path.is_file()
+        else Digest(hashlib.sha256(path.name.encode()).digest())
+    )
+    return override_key(digest, None)
+
+
+def _judged(finding: Finding, overridden: Overrides) -> Finding:
+    if overridden(finding):
+        return replace(finding, severity=Severity.OVERRIDDEN)
+    return finding
+
+
+@dataclass
+class Justifications:
+    """Answers each justification with ``reason`` and records what it was asked."""
+
+    reason: str = "checked by ear"
+    asked: list[tuple[Path, str, str]] = field(
+        default_factory=list[tuple[Path, str, str]]
+    )
+
+    def __call__(self, folder: Path, check: str, suggested: str) -> str:
+        self.asked.append((folder, check, suggested))
+        return self.reason
+
+
+DAY = date(2026, 12, 9)
+
+
+def overriding(*skip: str, justifications: Justifications | None = None) -> Overriding:
+    return Overriding(PathPatterns(skip), DAY, justifications or Justifications())
 
 
 TRACK = "01.flac"
@@ -103,11 +149,15 @@ class Scenario:
         return library
 
     def service(
-        self, checker: FakeChecker | None = None, *, dry_run: bool = False
+        self,
+        checker: FakeChecker | None = None,
+        *,
+        dry_run: bool = False,
+        library: FakeLibrary | None = None,
     ) -> ShareService:
         failing = [self.album(4) / "video.mp4"]
         return ShareService(
-            library=self.library(),
+            library=library or self.library(),
             store=RuleStore(self.root / "share.toml"),
             links=self.tree(),
             checker=checker or FakeChecker(failing),

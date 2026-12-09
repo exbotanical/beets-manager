@@ -69,6 +69,8 @@ def check_summary(report: CheckReport, *, deleted_on_import: bool = False) -> st
     counts = (
         f"{plural(report.failures, 'failure')}, {plural(report.warnings, 'warning')}"
     )
+    if report.overridden:
+        counts += f", {report.overridden} overridden"
     not_media = sum(finding.check == TypeCheck.name for finding in report.findings)
     if not_media:
         counts += f", {plural(not_media, 'file')} {NOT_MEDIA}"
@@ -150,6 +152,8 @@ def share_summary(report: SyncReport) -> str:
     )
     if report.skipped:
         summary += f"; skipped {len(report.skipped)}"
+    if report.recorded:
+        summary += f"; recorded {plural(report.recorded, 'check override')}"
     return summary
 
 
@@ -293,6 +297,13 @@ def album_changes(changes: AlbumChanges) -> list[str]:
     )
     lines.extend(
         f"  set {name} = {_field(value)}" for name, value in decision.fields().items()
+    )
+    lines.extend(
+        (
+            f"  record override: {found.check} {found.path}: {found.detail};"
+            f" justification: {found.justification}"
+        )
+        for found in album.overrides
     )
     if album.replacement is not None:
         old = album.replacement

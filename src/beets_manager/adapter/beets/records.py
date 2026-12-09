@@ -39,6 +39,7 @@ def album_record(album: Album) -> AlbumRecord:
             "category": album.get("category", ""),
             "missing": album.get("missing", 0),
             "missing_note": album.get("missing_note", ""),
+            "check_overrides": album.get("check_overrides", ""),
         }
     )
 

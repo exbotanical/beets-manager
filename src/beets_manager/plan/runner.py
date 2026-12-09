@@ -184,7 +184,8 @@ class ComponentRunner:
         cached: dict[str, Result] = {}
         for spec in self.specs:
             entry = entries[spec.store].get(spec.name)
-            if entry is None:
+            # A result of another version is never reused, so it is not read.
+            if entry is None or entry.version != spec.version:
                 continue
             try:
                 cached[spec.name] = spec.result.model_validate(entry.result)

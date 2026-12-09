@@ -6,6 +6,7 @@ import pytest
 from music_manager_runtime.errors import UsageError
 from music_manager_runtime.testing import Recording
 
+from beets_manager.checks.overrides import DAY_LENGTH
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.share import (
     RuleOptions,
@@ -313,4 +314,80 @@ def test_each_target_shares_by_its_own_rules_and_link_kind(
         ["Nurse With Wound/Chance", "Nurse With Wound/Live"],
         True,
         (ArtistRule(artist="The Godz"),),
+    )
+
+
+GODZ = RuleOptions(artist="The Godz")
+FAILING_MP3 = (("*/file", "*01.mp3"), Recording(stdout=b"data\n"))
+
+
+@pytest.mark.parametrize(
+    ("reason", "terminal"),
+    [(None, False), ("  ", True)],
+    ids=["no-terminal", "blank-reason"],
+)
+def test_an_override_without_a_reason_is_a_usage_error(
+    beets_env: BeetsEnv, tmp_path: Path, reason: str | None, *, terminal: bool
+) -> None:
+    _seed(beets_env)
+    harness = _harness(tmp_path, beets_env)
+    options = SyncOptions(skip_check=("*/01.mp3",), reason=reason)
+    with pytest.raises(UsageError):
+        _ = harness.run(
+            lambda ctx: add(TARGET, rule=GODZ, options=options, ctx=ctx),
+            terminal=terminal,
+        )
+    assert harness.dirs.share_rules(TARGET).exists() is False
+
+
+def _override_mp3(harness: Harness) -> ExitCode:
+    """Share The Godz with its failing 01.mp3 overridden, then remove the link."""
+    options = SyncOptions(skip_check=("*/01.mp3",), reason="a spoken word track")
+    code = harness.run(
+        lambda ctx: add(TARGET, rule=GODZ, options=options, ctx=ctx),
+        [*CLAMD, FAILING_MP3],
+        terminal=False,
+    )
+    (harness.settings.share.targets[TARGET].root / "The Godz/Contact High").unlink()
+    return code
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (
+            b"",
+            (
+                ExitCode.OK,
+                ["The Godz/Contact High"],
+                "0 failures, 0 warnings, 1 overridden",
+            ),
+        ),
+        (b"changed", (ExitCode.FAILURE, list[str](), "1 failure, 0 warnings")),
+    ],
+    ids=["unchanged", "changed"],
+)
+def test_a_recorded_override_holds_until_the_file_changes(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    content: bytes,
+    expected: tuple[ExitCode, list[str], str],
+) -> None:
+    _seed(beets_env)
+    mp3 = beets_env.music / "The Godz/Contact High/01.mp3"
+    _ = mp3.write_bytes(b"")
+    harness = _harness(tmp_path, beets_env)
+    first = _override_mp3(harness)
+    (album,) = [a for a in beets_env.open().albums() if a.check_overrides]
+    _ = mp3.write_bytes(content)
+    code = harness.run(lambda ctx: sync_share(TARGET, ctx=ctx), [*CLAMD, FAILING_MP3])
+    summary = [line for line in harness.notice_lines() if "; cache " in line][-1]
+    assert (
+        first,
+        album.check_overrides.split(" [sha256 ")[0][DAY_LENGTH:],
+        (code, _links(tmp_path), summary.split("; ")[1]),
+    ) == (
+        ExitCode.OK,
+        " content 01.mp3: data. Justification: a spoken word track",
+        expected,
     )

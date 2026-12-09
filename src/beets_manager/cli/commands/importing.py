@@ -1,5 +1,5 @@
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Self
@@ -16,6 +16,7 @@ from beets_manager.cli.commands.share import share_imported
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.editor import FileEditor, ensure_terminal
 from beets_manager.cli.identify import identify_releases
+from beets_manager.cli.justify import Justifier, justifier
 from beets_manager.cli.library import (
     album_services,
     beets_runtime,
@@ -46,6 +47,7 @@ from beets_manager.importing.apply import (
     album_changes,
     values_in_use,
 )
+from beets_manager.importing.overrides import justified
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
 from beets_manager.importing.scope import RunScope
@@ -111,12 +113,17 @@ class ImportOptions:
         without making it.
     skip_check
         Accept a plan despite the failures of every check but malware and
-        content, and of its completeness; nothing accepts a failed match.
+        content, and of its completeness; nothing accepts a failed match. Each
+        check whose failures it accepts asks for a justification, which the
+        album's check_overrides field records.
+    reason
+        Justify each check override with this text, and ask nothing.
 
     """
 
     dry_run: Flag = False
     skip_check: SkipCheck = False
+    reason: str | None = None
 
 
 DEFAULT_LOOKUP = LookupOptions()
@@ -125,12 +132,13 @@ DEFAULT_OPTIONS = ImportOptions()
 
 @dataclass(slots=True)
 class _Session:
-    """The sources of one import, the live library, and the lookups."""
+    """The sources of one import, the live library, the lookups, and the justifier."""
 
     sources: Sources
     # None in a dry run, which changes only a scratch copy of the library.
     live: tuple[LibraryBackend, AlbumImporter] | None
     lookup: Callable[[], Lookup]
+    justifier: Justifier
 
 
 @dataclass(slots=True)
@@ -207,7 +215,12 @@ def import_releases(
     if lookup.release_id is not None and len(selection.releases) != 1:
         message = "--id takes exactly one release"
         raise UsageError(message)
-    session = _start(ctx, sources, dry_run=dry_run)
+    session = _start(
+        ctx,
+        sources,
+        justifier(ctx, options.reason, overriding=skip_check),
+        dry_run=dry_run,
+    )
     scope = RunScope(tuple(selection.releases))
     outcome = _Outcome([Refused(r.path, r.reason) for r in selection.rejected])
     planning = _Planning(lookup.release_id, skip_check=skip_check)
@@ -226,7 +239,9 @@ def _reject(lookup: LookupOptions, *, dry_run: bool) -> None:
         raise UsageError(message)
 
 
-def _start(context: AppContext, sources: Sources, *, dry_run: bool) -> _Session:
+def _start(
+    context: AppContext, sources: Sources, justifier: Justifier, *, dry_run: bool
+) -> _Session:
     overlay = {**IMPORT_OVERLAY, **sources.options(context.settings.lookup)}
     runtime = beets_runtime(context, overlay, sources.disabled)
     loaded = sources.loaded(runtime.loaded_plugins())
@@ -242,7 +257,7 @@ def _start(context: AppContext, sources: Sources, *, dry_run: bool) -> _Session:
         library, matcher = scratch_library(context, runtime, Path(scratch), loaded)
         return Lookup(library, matcher, BeetsCatalog())
 
-    return _Session(loaded, live, lookup)
+    return _Session(loaded, live, lookup, justifier)
 
 
 def _plan(
@@ -330,7 +345,7 @@ def _apply(
     for verdict in verdicts:
         if not verdict.accepted:
             outcome.refused.append(Refused(verdict.plan.release.path, _why(verdict)))
-    accepted = [verdict.plan for verdict in verdicts if verdict.accepted]
+    accepted = [verdict for verdict in verdicts if verdict.accepted]
     context.shutdown.drain_notice = DRAIN_NOTICE
     if session.live is None:
         if accepted:
@@ -350,7 +365,7 @@ def _import(
     context: AppContext,
     session: _Session,
     live: tuple[LibraryBackend, AlbumImporter],
-    accepted: Sequence[Plan],
+    accepted: Sequence[Verdict],
     outcome: _Outcome,
 ) -> None:
     library, importer = live
@@ -365,7 +380,7 @@ def _import(
         metrics=MetricsRecorder(1),
     )
     scanner = release_scanner(context)
-    releases = {plan.release.path: plan.release for plan in accepted}
+    releases = {v.plan.release.path: v.plan.release for v in accepted}
 
     def verify(album: AlbumImport) -> str | None:
         return unchanged(scanner, releases[album.folder])
@@ -378,12 +393,17 @@ def _albums(
     context: AppContext,
     session: _Session,
     library: _Library,
-    accepted: Sequence[Plan],
+    accepted: Sequence[Verdict],
     outcome: _Outcome,
 ) -> list[AlbumImport]:
-    """Return the imports of the admitted plans, hashing each release's files."""
+    """Return the imports of the admitted plans, hashing each release's files.
+
+    Each check failure that a plan's verdict overrides is justified first.
+    """
     scanner = release_scanner(context)
-    admitted, refused = Admission(session.sources, scanner).admit(accepted)
+    plans = [verdict.plan for verdict in accepted]
+    verdicts = {verdict.plan.release.path: verdict for verdict in accepted}
+    admitted, refused = Admission(session.sources, scanner).admit(plans)
     outcome.refused.extend(refused)
     for refusal in refused:
         context.warn(render.skipped_release(refusal.folder, refusal.reason))
@@ -400,7 +420,10 @@ def _albums(
             context.notify_detail_verbose(
                 render.denied_genres_line(album.folder, album.denied_genres)
             )
-        albums.append(album)
+        verdict = verdicts[album.folder]
+        day = context.started.date()
+        overrides = justified(verdict, day, session.justifier.justify)
+        albums.append(replace(album, overrides=overrides))
     return albums
 
 
@@ -437,7 +460,7 @@ def _ask(
 def _preview(
     context: AppContext,
     session: _Session,
-    accepted: Sequence[Plan],
+    accepted: Sequence[Verdict],
     outcome: _Outcome,
 ) -> None:
     library = session.lookup().library

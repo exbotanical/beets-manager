@@ -37,7 +37,7 @@ class MeasurementsPhase(Phase[AlbumRun, AlbumState]):
     def recover(self, state: AlbumState) -> None:
         services = state.services
         before = _manifest_digests(state.begin)
-        sources = _item_sources(state.journal.of_kind(AlbumAdded))
+        sources = item_sources(state.journal.of_kind(AlbumAdded))
         copies = [
             (before[source], sha256_file(item.path))
             for item in services.library.album_items(state.album_id)
@@ -53,7 +53,8 @@ def _manifest_digests(begin: Begin) -> dict[Path, Digest]:
     }
 
 
-def _item_sources(added: Iterable[AlbumAdded]) -> dict[int, Path]:
+def item_sources(added: Iterable[AlbumAdded]) -> dict[int, Path]:
+    """Map the id of each item that the import added to its source file."""
     return {
         item_id: source
         for event in added

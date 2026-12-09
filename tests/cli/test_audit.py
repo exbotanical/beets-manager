@@ -1,16 +1,24 @@
+from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from music_manager_runtime.fs import sha256_file
 from music_manager_runtime.testing import Recording
 
+from beets_manager.checks.overrides import (
+    OVERRIDES_FIELD,
+    Justified,
+    override_key,
+    override_line,
+)
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.commands.audit import audit
+from tests.audio import write_flac
 from tests.beets_env import AlbumSpec
 from tests.cli.harness import Harness
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from tests.beets_env import BeetsEnv
 
 PROBE = b'{"streams": [{"codec_name": "flac", "sample_rate": "44100"}]}'
@@ -69,3 +77,90 @@ def test_a_missing_library_file_fails_the_audit(
     harness = Harness(tmp_path, f'beets.config_dir = "{beets_env.root}"')
     result = harness.run(lambda ctx: audit("albumartist:Good", ctx=ctx), recordings)
     assert (result, len(harness.output_lines())) == (ExitCode.FAILURE, 1)
+
+
+DAMAGED_FILE = "Damaged/Album/01 One.flac"
+DECODE_OVERRIDDEN = (
+    f"{DAMAGED_FILE}: decode: ffmpeg cannot decode the file (overridden)"
+)
+FLAC_FAILED = f"{DAMAGED_FILE}: flac: flac -t reports an error"
+MD5 = bytes(range(1, 17))
+
+
+def _record(env: BeetsEnv, checks: tuple[str, ...], key: str) -> None:
+    """Record an override of each of ``checks`` on the damaged file, by ``key``."""
+    library = env.open()
+    (damaged,) = library.albums(library.parse_query("albumartist:Damaged"))
+    lines = [
+        override_line(
+            Justified(
+                day=date(2026, 12, 9),
+                check=check,
+                path=Path("01 One.flac"),
+                detail="damaged",
+                justification="the source is damaged",
+                key=key,
+            ),
+            Path("01 One.flac"),
+            key,
+        )
+        for check in checks
+    ]
+    library.set_fields(damaged.id, {OVERRIDES_FIELD: "\n".join(lines)})
+
+
+def _audit(
+    env: BeetsEnv, tmp_path: Path, recordings: list[tuple[tuple[str, ...], Recording]]
+) -> tuple[ExitCode, list[str]]:
+    harness = Harness(tmp_path, f'beets.config_dir = "{env.root}"')
+    result = harness.run(lambda ctx: audit(None, ctx=ctx), recordings)
+    music = f"{env.music}/"
+    return result, [line.removeprefix(music) for line in harness.output_lines()]
+
+
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [
+        (("decode",), (ExitCode.FAILURE, [DECODE_OVERRIDDEN, FLAC_FAILED])),
+        (
+            ("decode", "flac"),
+            (ExitCode.OK, [DECODE_OVERRIDDEN, f"{FLAC_FAILED} (overridden)"]),
+        ),
+    ],
+    ids=["one-check", "every-check"],
+)
+def test_audit_reports_a_recorded_override_as_overridden(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    recorded: tuple[str, ...],
+    expected: tuple[ExitCode, list[str]],
+) -> None:
+    recordings = _library(beets_env)
+    # The file is no FLAC file and ffmpeg cannot decode it: its key is its content.
+    key = override_key(sha256_file(beets_env.music / DAMAGED_FILE), None)
+    _record(beets_env, recorded, key)
+    assert _audit(beets_env, tmp_path, recordings) == expected
+
+
+@pytest.mark.parametrize(
+    ("tags", "md5", "expected"),
+    [
+        ({"TITLE": "Retagged"}, MD5, (ExitCode.OK, f"{FLAC_FAILED} (overridden)")),
+        ({"TITLE": "One"}, bytes(reversed(MD5)), (ExitCode.FAILURE, FLAC_FAILED)),
+    ],
+    ids=["tags-rewritten", "audio-changed"],
+)
+def test_an_override_follows_the_audio_and_not_the_tags(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    tags: dict[str, str],
+    md5: bytes,
+    expected: tuple[ExitCode, str],
+) -> None:
+    recordings = _library(beets_env)
+    path = beets_env.music / DAMAGED_FILE
+    write_flac(path, {"TITLE": "One"}, md5=MD5)
+    _record(beets_env, ("decode", "flac"), f"flac-md5 {MD5.hex()}")
+    write_flac(path, tags, md5=md5)
+    code, output = _audit(beets_env, tmp_path, recordings)
+    assert (code, output[-1]) == expected

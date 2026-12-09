@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from beets_manager.config.model import CheckSettings
 
 WARNING_SUFFIX = " (warning)"
+OVERRIDDEN_SUFFIX = " (overridden)"
 NOT_MEDIA = "neither audio nor artwork"
 FLAC_EXTENSION = "flac"
 
@@ -31,18 +32,32 @@ class Severity(StrEnum):
     WARNING = "warning"
     # Counted apart from failures and warnings; no command fails because of it.
     INFO = "info"
+    # A failure that a recorded or a requested override accepts.
+    OVERRIDDEN = "overridden"
 
 
 @dataclass(frozen=True, slots=True)
 class Finding:
+    """A check's finding on one file.
+
+    The check engine sets ``key``, the file's override key, which names its audio
+    apart from its tags, or else its content.
+    """
+
     path: Path
     check: str
     detail: str
     severity: Severity = Severity.FAILURE
+    key: str = ""
 
     def render(self) -> str:
-        suffix = WARNING_SUFFIX if self.severity is Severity.WARNING else ""
-        return f"{self.path}: {self.check}: {self.detail}{suffix}"
+        suffixes = {
+            Severity.WARNING: WARNING_SUFFIX,
+            Severity.OVERRIDDEN: OVERRIDDEN_SUFFIX,
+        }
+        return (
+            f"{self.path}: {self.check}: {self.detail}{suffixes.get(self.severity, '')}"
+        )
 
 
 class FileKind(StrEnum):

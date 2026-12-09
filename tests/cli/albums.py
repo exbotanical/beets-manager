@@ -77,7 +77,7 @@ class AlbumFolder:
             (("*/file", "--mime-type", str(path)), Recording(stdout=b"audio/flac\n")),
             (("*/file", str(path)), Recording(stdout=b"FLAC audio bitstream data\n")),
             (("*/ffprobe", str(path)), Recording(stdout=PROBE)),
-            (("*/ffmpeg", str(path), "null"), Recording()),
+            (("*/ffmpeg", str(path), "hash"), Recording()),
             (("*/flac", "-t", str(path)), Recording()),
         ]
 

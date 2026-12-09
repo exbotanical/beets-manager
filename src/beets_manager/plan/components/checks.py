@@ -32,14 +32,20 @@ if TYPE_CHECKING:
 GONE = "it no longer exists"
 CHANGED = "its files changed while they were checked"
 VERSION_DIGEST_LENGTH = 16
+# The revision of CheckResult's fields, which every check component's version names.
+RESULT_FORMAT = 2
 
 
 class FileFinding(FrozenModel):
-    """A finding of one check on one file, by the file's path in its release."""
+    """A finding of one check on one file, by the file's path in its release.
+
+    ``key`` is the file's override key.
+    """
 
     path: Path
     detail: str
     severity: Severity
+    key: str
 
 
 class CheckResult(Result):
@@ -131,7 +137,7 @@ class CheckComponent(Component):
     def spec(self) -> Spec:
         return Spec(
             name=self.check.name,
-            version=f"{self.check.revision}:{self.settings}",
+            version=f"{RESULT_FORMAT}:{self.check.revision}:{self.settings}",
             store=Store.CHECKS,
             result=CheckResult,
             skippable=self.check.skippable,
@@ -156,7 +162,10 @@ def check_result(release: Release, findings: Sequence[Finding]) -> CheckResult:
     """Fail on the first failure among ``findings``, naming how many files fail."""
     kept = tuple(
         FileFinding(
-            path=f.path.relative_to(release.path), detail=f.detail, severity=f.severity
+            path=f.path.relative_to(release.path),
+            detail=f.detail,
+            severity=f.severity,
+            key=f.key,
         )
         for f in findings
     )

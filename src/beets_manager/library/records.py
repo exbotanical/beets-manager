@@ -27,3 +27,5 @@ class AlbumRecord(FrozenModel):
     category: str
     missing: int
     missing_note: str
+    # The lines of the check_overrides field, one per accepted check failure.
+    check_overrides: str

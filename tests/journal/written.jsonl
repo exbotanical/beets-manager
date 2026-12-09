@@ -1,4 +1,4 @@
-{"kind":"begin","plan_id":"plan-1","release_id":"rel-1","folder":"/d/album","manifest":[{"path":"01.flac","sha256":"abababababababababababababababababababababababababababababababab","size":3}],"replacement":{"album_id":7,"folder":"/m/Old"}}
+{"kind":"begin","plan_id":"plan-1","release_id":"rel-1","folder":"/d/album","manifest":[{"path":"01.flac","sha256":"abababababababababababababababababababababababababababababababab","size":3}],"replacement":{"album_id":7,"folder":"/m/Old"},"overrides":[{"day":"2026-12-09","check":"decode","path":"01.flac","detail":"51 damaged frames","justification":"the damage is on the source tape","key":"pcm-sha256 cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}]}
 {"kind":"image_renamed","source":"/d/album/a.png","destination":"/d/album/a.jpg"}
 {"kind":"snapshot","files":["/d/album/01.flac"]}
 {"kind":"album_added","album_id":1,"item_ids":[2],"sources":["/d/album/01.flac"],"planned_destinations":["/m/A/01.flac"],"planned_art":["/m/A/cover.jpg"],"created_dirs":["/m/A"]}

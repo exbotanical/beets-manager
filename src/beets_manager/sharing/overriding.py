@@ -1,0 +1,81 @@
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from beets_manager.checks.checks import Severity
+from beets_manager.checks.overrides import Justified, override_line, suggestion
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from datetime import date
+    from pathlib import Path
+
+    from music_manager_runtime.scan import PathPatterns
+
+    from beets_manager.checks.checks import Finding
+    from beets_manager.checks.overrides import AlbumOverrides, Justify
+
+
+@dataclass(frozen=True, slots=True)
+class CheckedFiles:
+    """The findings of one check run, and each file that it read."""
+
+    findings: tuple[Finding, ...]
+    files: tuple[Path, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Overriding:
+    """The failures that a sync overrides beside those that its albums record.
+
+    ``skip`` matches the files whose failures need a justification, which
+    ``justify`` returns; ``day`` dates each record.
+    """
+
+    skip: PathPatterns
+    day: date
+    justify: Justify
+
+    def overrides(self, recorded: AlbumOverrides, finding: Finding) -> bool:
+        return recorded.recorded(finding) or self.skip.matches(finding.path)
+
+    def records(
+        self, album: Path, checked: CheckedFiles, recorded: AlbumOverrides
+    ) -> list[str]:
+        """Return the record lines of the overrides that ``album`` newly needs.
+
+        Each check whose failures this sync overrides gets one justification.
+        """
+        new: defaultdict[str, list[Finding]] = defaultdict(list)
+        for finding in checked.findings:
+            if (
+                finding.severity is Severity.OVERRIDDEN
+                and finding.path.is_relative_to(album)
+                and not recorded.recorded(finding)
+            ):
+                new[finding.check].append(finding)
+        files = sum(path.is_relative_to(album) for path in checked.files)
+        return [
+            line
+            for check, findings in new.items()
+            for line in self._lines(album, check, findings, files)
+        ]
+
+    def _lines(
+        self, album: Path, check: str, findings: Sequence[Finding], files: int
+    ) -> list[str]:
+        details = [finding.detail for finding in findings]
+        reason = self.justify(album, check, suggestion(check, details, files))
+        lines: list[str] = []
+        for finding in findings:
+            path = finding.path.relative_to(album)
+            justified = Justified(
+                day=self.day,
+                check=check,
+                path=path,
+                detail=finding.detail,
+                justification=reason,
+                key=finding.key,
+            )
+            lines.append(override_line(justified, path, finding.key))
+        return lines
