@@ -411,10 +411,11 @@ denied_genres = "~/.config/beets-manager/denied-genres.txt"
 ```
 
 A missing or unreadable file, or one that is not UTF-8, stops every command with
-exit code 2. A genre is denied when its whole name equals an entry after both drop
-letter case and accents and collapse runs of whitespace, so the entry `Electronica`
-denies `Electronica`, `electronica`, `Électronica`, and `ELECTRÓNICA`, and
-neither `Electronic` nor `Electronica Jazz`. A denied genre still counts towards
+exit code 2. A genre is denied when it matches an entry as two genres match, with
+accents ignored as well, so the entry `Electronica` denies `Electronica`,
+`electronica`, `Électronica`, and `ELECTRÓNICA`, and neither `Electronic` nor
+`Electronica Jazz`, and the entry `Avantgarde` denies `Avant-Garde` and
+`avant garde`. A denied genre still counts towards
 the proposed category, and a genre typed into the sheet is imported as written,
 denied or not. With the global `--verbose`, `import` prints a line for each album
 that names the denied genres it does not propose.

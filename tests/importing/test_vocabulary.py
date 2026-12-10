@@ -183,6 +183,8 @@ DENYING = Vocabulary.of(
         ("electronica", True),
         ("Électronica", True),
         (" ELECTRÓNICA ", True),
+        ("Electro-nica", True),
+        ("electronica.", True),
         ("Electronic", False),
         ("Electronica Jazz", False),
         ("Post-Punk", False),
@@ -192,6 +194,6 @@ def test_a_denied_genre_matches_its_whole_name(genre: str, *, expected: bool) ->
     assert DENYING.denies(genre) is expected
 
 
-def test_a_denied_library_spelling_gives_way_to_the_next() -> None:
-    # "Electronica" is on two albums and "electronica." on one.
-    assert DENYING.spelling("ELECTRONICA!") == "electronica."
+def test_a_denied_genre_keeps_no_library_spelling() -> None:
+    # "Electronica" is on two albums and "electronica." on one; both are denied.
+    assert DENYING.spelling("ELECTRONICA!") == "ELECTRONICA!"

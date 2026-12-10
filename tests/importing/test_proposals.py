@@ -127,7 +127,9 @@ LIBRARY_ALBUMS = [
     _categorized(5, "Pop", "Synth Pop"),
 ]
 VOCABULARY = Vocabulary.of(LIBRARY_ALBUMS, CATEGORY_NAMES, ())
-DENYING = Vocabulary.of(LIBRARY_ALBUMS, CATEGORY_NAMES, ("Electronica", "No Wave"))
+DENYING = Vocabulary.of(
+    LIBRARY_ALBUMS, CATEGORY_NAMES, ("Electronica", "No Wave", "Avantgarde")
+)
 
 
 @pytest.mark.parametrize(
@@ -295,13 +297,8 @@ def _by_artist(*genres: str) -> list[AlbumRecord]:
                 ("ÉLECTRONICA",),
             ),
         ),
-        # A genre whose library spelling is denied keeps a spelling of its own.
-        (
-            ("no-wave",),
-            (),
-            (),
-            (_proposed(("No-Wave", "MusicBrainz release")), ()),
-        ),
+        # A spelling of a denied genre with other hyphens and case is denied.
+        (("no-wave", "Avant-Garde"), (), (), ((), ("No-Wave", "Avant-Garde"))),
         # Five genres are proposed once the denied ones are gone.
         (
             ("a", "Electronica", "b", "c"),
@@ -320,7 +317,7 @@ def _by_artist(*genres: str) -> list[AlbumRecord]:
         ),
         (("Drone",), (), (), (_proposed(("Drone", "MusicBrainz release")), ())),
     ],
-    ids=["release", "artist", "tags", "library-spelling", "limited", "none-denied"],
+    ids=["release", "artist", "tags", "spelling-variant", "limited", "none-denied"],
 )
 def test_album_proposals_leave_out_denied_genres(
     release: tuple[str, ...],

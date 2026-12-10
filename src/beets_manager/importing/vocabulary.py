@@ -45,6 +45,14 @@ def fold_genre(name: str) -> str:
     return " ".join(unaccented.casefold().split())
 
 
+def denial_key(name: str) -> str:
+    """Return the ``genre_key`` of the ``fold_genre`` of ``name``.
+
+    Two genres match under it as under ``genre_key``, ignoring accents as well.
+    """
+    return genre_key(fold_genre(name))
+
+
 def title_case(name: str) -> str:
     """Capitalise each word and each part after a hyphen; minor words stay lower case.
 
@@ -81,7 +89,7 @@ class Vocabulary:
     # The key of the category that each genre names.
     named: Mapping[str, str]
     albums: tuple[CategorizedAlbum, ...]
-    # The ``fold_genre`` of each denied genre.
+    # The ``denial_key`` of each denied genre.
     denied: frozenset[str]
 
     @classmethod
@@ -98,11 +106,11 @@ class Vocabulary:
         ``denied_genres``, nor a library spelling of one.
         """
         listed = list(albums)
-        denied = frozenset(map(fold_genre, denied_genres))
+        denied = frozenset(map(denial_key, denied_genres))
         counts = Counter(genre for album in listed for genre in album.genres)
         spellings: dict[str, str] = {}
         for genre, _ in counts.most_common():
-            if fold_genre(genre) not in denied:
+            if denial_key(genre) not in denied:
                 _ = spellings.setdefault(genre_key(genre), genre)
         categories = {genre_key(album.category): album.category for album in listed}
         _ = categories.pop("", None)
@@ -122,7 +130,7 @@ class Vocabulary:
         )
 
     def denies(self, genre: str) -> bool:
-        return fold_genre(genre) in self.denied
+        return denial_key(genre) in self.denied
 
     def spelling(self, genre: str) -> str:
         """Return the library's spelling of ``genre``, or ``genre`` in Title Case."""
