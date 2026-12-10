@@ -322,8 +322,9 @@ release as `import` prints it, with every component.
 and then imports every release whose plan is accepted. It skips, with a warning
 that states the reason, each release whose plan is not accepted; each release that
 it would import through a source that this run does not look up; the second of
-two releases that beets would see as duplicates; and each release that vanished
-or changed since its plan. It imports each release as a whole or not at all. When
+two releases whose beets `import.duplicate_keys` fields, by default the album
+artist and the album, match as names do below; and each release that vanished or
+changed since its plan. It imports each release as a whole or not at all. When
 an album fails to import, beets-manager rolls it back and imports the next album.
 After its summary, `import` lists each skipped release with its reason, and each
 album that failed with its error. It exits with code 0 when it imported every
@@ -353,12 +354,16 @@ questions of an album whose check failures `--skip-check` accepts ask for a
 justification of each such check, as [Check overrides](#check-overrides)
 describes. The questions of an album with missing tracks, which only `--skip-check` accepts,
 include `import it incomplete? [y/N]`. `import` replaces the library album that
-blocks a release, because the album has the release or beets would skip the
-release as its duplicate, when exactly one library album blocks it, every file of
-that album is in one folder, and that folder is inside the library and is not the
-library folder. When one of these conditions is false, the release fails its
-`library` component with a reason that names the condition. When a plan replaces a
-library album, the questions of that album include `replace it? [y/N]`, after a
+blocks a release, because the album has the release, beets would skip the
+release as its duplicate, or the album's album artist and album match the
+release's, when exactly one library album blocks it, every file of that album is
+in one folder, and that folder is inside the library and is not the library
+folder. When one of these conditions is false, the release fails its `library`
+component with a reason that names the condition. Two names match when their
+Unicode NFKC forms are equal after ignoring letter case, spaces, hyphens, `&`, the
+word `and`, and punctuation other than `/`, as genres match; a name without a
+letter or a digit, such as `!!!`, matches a name equal to it after ignoring letter
+case. When a plan replaces a library album, the questions of that album include `replace it? [y/N]`, after a
 warning that names the library album by album artist, album, year, the file
 formats that beets records for its tracks (such as `AAC`, `ALAC`, `FLAC`, and
 `MP3`), and folder. An answer of `y` or `yes` imports the album, removes the

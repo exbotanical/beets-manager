@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.importing.album import Proposed
-from beets_manager.importing.vocabulary import genre_key
+from beets_manager.importing.vocabulary import genre_key, name_key
 from beets_manager.text import plural
 
 if TYPE_CHECKING:
@@ -130,15 +130,21 @@ class Unreplaceable:
 
 def replacement_target(
     report: MatchReport,
+    albums: Iterable[AlbumRecord],
     items_of: Callable[[int], Sequence[ItemRecord]],
     library: Path,
 ) -> AlbumRecord | Unreplaceable | None:
     """Return the one album that blocks the import, or why it cannot be replaced.
 
-    None means that no album blocks the import. The album that the import replaces
-    has every file in one folder inside the library.
+    None means that no album blocks the import. Besides the albums of ``report``,
+    each album of ``albums`` blocks it whose album artist and album equal the best
+    match's under ``name_key``. The album that the import replaces has every file
+    in one folder inside the library.
     """
-    blocking = {album.id: album for album in (*report.existing, *report.duplicates)}
+    named = _same_name(report.best, albums)
+    blocking = {
+        album.id: album for album in (*report.existing, *report.duplicates, *named)
+    }
     if not blocking:
         return None
     if len(blocking) > 1:
@@ -213,10 +219,21 @@ def _shared_category(
     return Proposed(value=category, source=f"library albums with {names}")
 
 
+def _same_name(best: Candidate, albums: Iterable[AlbumRecord]) -> list[AlbumRecord]:
+    name = (name_key(best.artist), name_key(best.album))
+    return [
+        album
+        for album in albums
+        if (name_key(album.albumartist), name_key(album.album)) == name
+    ]
+
+
 def _blocked_by(report: MatchReport, album: AlbumRecord) -> str:
     if album in report.existing:
         return f"the release is already in the library at {album.path}"
-    return f"beets would skip it as a duplicate of {album.path}"
+    if album in report.duplicates:
+        return f"beets would skip it as a duplicate of {album.path}"
+    return f"it has the album artist and album of {album.path}"
 
 
 @dataclass(frozen=True, slots=True)

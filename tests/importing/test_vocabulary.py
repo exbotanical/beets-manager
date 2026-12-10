@@ -9,6 +9,7 @@ from beets_manager.importing.vocabulary import (
     Vocabulary,
     fold_genre,
     genre_key,
+    name_key,
     title_case,
 )
 from tests.fakes import album_record
@@ -52,6 +53,23 @@ def test_genre_keys_ignore_case_spaces_hyphens_and_punctuation(
     first: str, second: str
 ) -> None:
     assert genre_key(first) == genre_key(second)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Secular Works, Vol. 2", "secularworksvol2"),
+        ("\N{FULLWIDTH LATIN CAPITAL LETTER E}xtra Life", "extralife"),
+        ("Cafe\N{COMBINING ACUTE ACCENT}", "caf\N{LATIN SMALL LETTER E WITH ACUTE}"),
+        ("Simon & Garfunkel", "simongarfunkel"),
+        ("!!!", "!!!"),
+        ("", ""),
+    ],
+)
+def test_name_keys_compare_artists_and_albums_as_genres_after_nfkc(
+    name: str, expected: str
+) -> None:
+    assert name_key(name) == expected
 
 
 @pytest.mark.parametrize(

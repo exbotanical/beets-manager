@@ -540,6 +540,23 @@ def test_a_release_in_the_library_is_not_imported_and_nothing_is_asked(
     )
 
 
+def test_of_two_releases_of_the_same_name_only_the_first_is_imported(
+    world: World,
+) -> None:
+    one = world.folder("one", DRUMMING)
+    other = release("rel-drumming-2", "steve reich", "Drumming.", ["Part 1", "Part 2"])
+    two = world.folder("two", other)
+    code = world.run([world.downloads], CONFIRMED, [_noise(one)])
+    assert (code, _albums(world), _summary(world, 2)) == (
+        ExitCode.FAILURE,
+        ["Drumming"],
+        [
+            "beets-manager: imported 1 album; skipped 1 in T s",
+            f"  {two}: beets would skip it as a duplicate of {one}",
+        ],
+    )
+
+
 def test_a_damaged_cache_file_skips_only_its_release(world: World) -> None:
     one = world.folder("one", DRUMMING)
     two = world.folder("two", EIGHTEEN)

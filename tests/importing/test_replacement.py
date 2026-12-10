@@ -28,9 +28,11 @@ def world(beets_env: BeetsEnv, tmp_path: Path) -> World:
     return World(beets_env, tmp_path)
 
 
-def _old_album(world: World) -> Path:
-    old = world.env.music / "Old Artist/replacing"
-    _ = world.env.add_album(AlbumSpec("Old Artist", "replacing", old, titles=("One",)))
+def _old_album(
+    world: World, albumartist: str = "Old Artist", album: str = "replacing"
+) -> Path:
+    old = world.env.music / albumartist / album
+    _ = world.env.add_album(AlbumSpec(albumartist, album, old, titles=("One",)))
     old.mkdir(parents=True)
     _ = (old / "01 One.flac").write_text("old\n")
     return old
@@ -149,3 +151,29 @@ def test_the_new_album_loses_the_disambiguation(world: World) -> None:
     _ = world.run([folder], CONFIRMED, [_noise(folder)])
     (row,) = world.rows()
     assert row[-1] == "music/Old Artist/replacing"
+
+
+@pytest.mark.parametrize(
+    ("albumartist", "album"),
+    [
+        ("old artist", "Replacing"),
+        ("Old Artist", "Replacing!"),
+        ("Old\N{IDEOGRAPHIC SPACE}Artist", "replacing"),
+    ],
+    ids=["case", "punctuation", "compatibility-form"],
+)
+def test_an_album_of_the_same_name_with_another_release_is_replaced(
+    world: World, albumartist: str, album: str
+) -> None:
+    _ = _old_album(world, albumartist, album)
+    folder = world.folder("replacing", REPLACING)
+    code = world.run([folder], CONFIRMED, [_noise(folder)])
+    (row,) = world.rows()
+    retired = [
+        _run_named(f"/{path}").removeprefix("/") for path in world.files("replaced")
+    ]
+    assert (code, row[0], retired) == (
+        ExitCode.OK,
+        "replacing",
+        [f"RUN/{albumartist}/{album}/01 One.flac"],
+    )

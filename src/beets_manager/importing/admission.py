@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from beets_manager.importing.album import AlbumImport, manifest
 from beets_manager.importing.proposals import album_proposals
+from beets_manager.importing.vocabulary import name_key
 from beets_manager.library.selectors import FieldEquals
 from beets_manager.plan.components.lookups import (
     CompletenessResult,
@@ -46,8 +47,9 @@ class Admission:
     """Refuses the accepted plans that this run cannot import.
 
     beets imports each release through the source that matched it, so that source
-    must be enabled; of two releases that beets would see as duplicates, only the
-    first is imported; and a release must be as its plan saw it.
+    must be enabled; of two releases whose duplicate keys are equal under
+    ``name_key``, only the first is imported; and a release must be as its plan
+    saw it.
     """
 
     sources: Sources
@@ -60,13 +62,14 @@ class Admission:
         for plan in plans:
             match = _match(plan)
             reason = self._source(_best(match))
-            earlier = first.get(match.duplicate_key)
+            key = tuple(map(name_key, match.duplicate_key))
+            earlier = first.get(key)
             if reason is None and earlier is not None:
                 reason = f"beets would skip it as a duplicate of {earlier}"
             if reason is None:
                 reason = unchanged(self.scanner, plan.release)
             if reason is None:
-                first[match.duplicate_key] = plan.release.path
+                first[key] = plan.release.path
                 admitted.append(plan)
             else:
                 refused.append(Refused(plan.release.path, reason))

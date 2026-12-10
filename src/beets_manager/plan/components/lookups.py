@@ -47,7 +47,7 @@ IN_LIBRARY = "it is in the library"
 # The other candidates that a match keeps, after the best one.
 ALTERNATIVES = 2
 MATCH = "match"
-MATCH_VERSION = "2"
+MATCH_VERSION = "3"
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +175,9 @@ class MatchComponent(Component):
 
     def _matched(self, lookup: Lookup, report: MatchReport) -> MatchResult:
         library = lookup.library
-        target = replacement_target(report, library.album_items, library.directory)
+        target = replacement_target(
+            report, library.albums(), library.album_items, library.directory
+        )
         replacing = None if isinstance(target, Unreplaceable) else target
         files = lookup.matcher.preview(None if replacing is None else replacing.id)
         reason = match_failure(report, forced=self.release_id is not None)

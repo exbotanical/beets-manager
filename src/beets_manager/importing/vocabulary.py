@@ -23,6 +23,16 @@ def genre_key(name: str) -> str:
     return "".join(word for word in kept.split() if word != "and")
 
 
+def name_key(name: str) -> str:
+    """Return the ``genre_key`` of the NFKC form of ``name``, or that form casefolded.
+
+    The casefolded form stands for a name without a letter or a digit, such as
+    "!!!", whose ``genre_key`` is empty.
+    """
+    normal = unicodedata.normalize("NFKC", name)
+    return genre_key(normal) or normal.casefold()
+
+
 def fold_genre(name: str) -> str:
     """Return ``name`` without letter case, accents, or repeated whitespace.
 

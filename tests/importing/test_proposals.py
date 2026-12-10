@@ -423,7 +423,31 @@ def test_replacement_target(
     expected: AlbumRecord | str | None,
 ) -> None:
     report = replace(REPORT, existing=existing, duplicates=duplicates)
-    target = replacement_target(report, lambda _: items, LIBRARY)
+    target = replacement_target(report, (), lambda _: items, LIBRARY)
+    found = target.reason if isinstance(target, Unreplaceable) else target
+    assert found == expected
+
+
+CASE_FOLDED = album_record(7, "a", "b.", OLD_FOLDER)
+COMPATIBLE = album_record(7, "\N{FULLWIDTH LATIN CAPITAL LETTER A}", "B", OLD_FOLDER)
+OTHER_TITLE = album_record(7, "A", "B 2", OLD_FOLDER)
+SAME_NAME = f"it has the album artist and album of {OLD_FOLDER}"
+
+
+@pytest.mark.parametrize(
+    ("album", "items", "expected"),
+    [
+        (CASE_FOLDED, ONE_FOLDER, CASE_FOLDED),
+        (COMPATIBLE, ONE_FOLDER, COMPATIBLE),
+        (OTHER_TITLE, ONE_FOLDER, None),
+        (CASE_FOLDED, [], f"{SAME_NAME}{CANNOT} files are in 0 folders"),
+    ],
+    ids=["case-and-punctuation", "compatibility-form", "other-title", "unreplaceable"],
+)
+def test_an_album_of_the_same_name_blocks_the_release(
+    album: AlbumRecord, items: list[ItemRecord], expected: AlbumRecord | str | None
+) -> None:
+    target = replacement_target(REPORT, [album, OTHER], lambda _: items, LIBRARY)
     found = target.reason if isinstance(target, Unreplaceable) else target
     assert found == expected
 
