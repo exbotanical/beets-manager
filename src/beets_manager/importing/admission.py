@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.importing.album import AlbumImport, manifest
-from beets_manager.importing.proposals import album_proposals
+from beets_manager.importing.proposals import LibraryAlbums, album_proposals
 from beets_manager.importing.vocabulary import name_key
 from beets_manager.library.selectors import FieldEquals
 from beets_manager.plan.components.lookups import (
@@ -91,12 +91,13 @@ def album_import(
     source = sources.by_label(best.source)
     completeness = plan.result(CompletenessResult)
     placed = plan.result(LibraryResult)
+    replacement = None if placed is None else placed.replacement
+    albums = LibraryAlbums(
+        by_artist=library.albums(FieldEquals("albumartist", best.artist)),
+        replaced=None if replacement is None else library.album(replacement.album_id),
+    )
     proposals = album_proposals(
-        best,
-        library.albums(FieldEquals("albumartist", best.artist)),
-        match.release_genres,
-        match.tag_genres,
-        vocabulary,
+        best, albums, match.release_genres, match.tag_genres, vocabulary
     )
     release = plan.release
     return AlbumImport(
@@ -110,7 +111,7 @@ def album_import(
         genres=proposals.genres,
         missing=0 if completeness is None else completeness.missing,
         missing_note="" if completeness is None else completeness.missing_note,
-        replacement=None if placed is None else placed.replacement,
+        replacement=replacement,
         denied_genres=proposals.denied,
         source_fields={} if source is None else source.import_fields(),
     )

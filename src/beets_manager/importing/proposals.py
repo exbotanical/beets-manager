@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 PERCENT = 100
 MAX_GENRES = 5
+# The source of the proposals that the library album an import replaces gives.
+REPLACED = "the album it replaces"
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,22 +246,38 @@ class AlbumProposals:
     denied: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class LibraryAlbums:
+    """The library albums that a release's proposals come from.
+
+    ``by_artist`` are the albums by the release's artist, and ``replaced`` the
+    album that the import replaces, if any.
+    """
+
+    by_artist: Sequence[AlbumRecord]
+    replaced: AlbumRecord | None = None
+
+
 def album_proposals(
     best: Candidate,
-    by_artist: Sequence[AlbumRecord],
+    albums: LibraryAlbums,
     release_genres: Sequence[str],
     tag_genres: Sequence[str],
     vocabulary: Vocabulary,
 ) -> AlbumProposals:
     """Propose the category and at most ``MAX_GENRES`` genres of a release.
 
-    They come from its metadata source, from ``by_artist``, the library albums by
-    its artist, and from the genres in its files' tags. The category comes from the
-    first ``MAX_GENRES`` genres of those sources, denied or not.
+    They come from the album that the import replaces, then from the release's
+    metadata source, from the library albums by its artist, and from the genres in
+    its files' tags. The category is that of the replaced album, when it has one;
+    otherwise it comes from the first ``MAX_GENRES`` genres of those sources,
+    denied or not.
     """
+    by_artist, replaced = albums.by_artist, albums.replaced
     artist_albums = f"albums by {best.artist}"
     genres = proposed_genres(
         [
+            GenreSource(REPLACED, () if replaced is None else replaced.genres),
             GenreSource(f"{best.source} release", release_genres),
             GenreSource(artist_albums, artist_genres(by_artist)),
             GenreSource("the files' tags", tag_genres),
@@ -272,7 +290,9 @@ def album_proposals(
     ]
     tally = most_common(album.category for album in by_artist)
     artist = Proposed(value=tally.value, source=artist_albums)
-    category = proposed_category(artist, hints, genres[:MAX_GENRES], vocabulary)
+    own = "" if replaced is None else replaced.category
+    first = Proposed(value=own, source=REPLACED) if own else artist
+    category = proposed_category(first, hints, genres[:MAX_GENRES], vocabulary)
     allowed = tuple(genre for genre in genres if not vocabulary.denies(genre.value))
     denied = tuple(genre.value for genre in genres if vocabulary.denies(genre.value))
     return AlbumProposals(category, allowed[:MAX_GENRES], denied)

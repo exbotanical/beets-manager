@@ -385,10 +385,12 @@ prints the removal and the move without making them.
 `import` proposes a category and at most five genres for each album, from the
 library as it is when the import asks its questions. Two genres match when they
 are equal after ignoring letter case, spaces, hyphens, `&`, the word `and`, and
-punctuation other than `/`. The genres come from three sources, in this order: the
-matched release's genres in its metadata source (the Discogs styles, or the
-MusicBrainz genres), the genres of the artist's library albums, most common first,
-and the genres in the files' tags, most frequent first. A genre that names a
+punctuation other than `/`. The genres come from four sources, in this order: the
+genres of the library album that the import replaces, the matched release's genres
+in its metadata source (the Discogs styles, or the MusicBrainz genres), the genres
+of the artist's library albums, most common first, and the genres in the files'
+tags, most frequent first. The sheet comments each genre and category of the
+replaced album with `# from the album it replaces`. A genre that names a
 category is dropped: a library category, or a key of `vocabulary.category_names`.
 A genre that an earlier source proposed is proposed once. A genre takes the
 spelling of the most library albums that have it; a genre that no library album has
@@ -420,8 +422,8 @@ the proposed category, and a genre typed into the sheet is imported as written,
 denied or not. With the global `--verbose`, `import` prints a line for each album
 that names the denied genres it does not propose.
 
-The category is the most common category of the library's albums by the same album
-artist. Without one, it is the category of the library albums that share the most
+The category is the category of the library album that the import replaces.
+Without one, it is the most common category of the library's albums by the same album artist. Without one, it is the category of the library albums that share the most
 proposed genres, each album counting once per shared genre; a tie goes to the
 category of more library albums, and then to the category that sorts first. Without
 one, it is the library category that the most dropped genres of the release and of

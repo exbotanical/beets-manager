@@ -7,6 +7,7 @@ from beets_manager.config.loader import load_settings
 from beets_manager.importing.album import Proposed
 from beets_manager.importing.proposals import (
     GenreSource,
+    LibraryAlbums,
     Tally,
     Unreplaceable,
     album_proposals,
@@ -326,7 +327,7 @@ def test_album_proposals_leave_out_denied_genres(
     expected: tuple[tuple[Proposed, ...], tuple[str, ...]],
 ) -> None:
     artist = _by_artist(*by_artist) if by_artist else []
-    proposals = album_proposals(BEST, artist, release, tags, DENYING)
+    proposals = album_proposals(BEST, LibraryAlbums(artist), release, tags, DENYING)
     assert (proposals.genres, proposals.denied) == expected
 
 
@@ -345,8 +346,54 @@ def test_album_proposals_leave_out_denied_genres(
 def test_denied_genres_leave_the_proposed_category_as_it_is(
     release: tuple[str, ...], tags: tuple[str, ...]
 ) -> None:
-    allowed = album_proposals(BEST, [], release, tags, VOCABULARY).category
-    assert album_proposals(BEST, [], release, tags, DENYING).category == allowed
+    none = LibraryAlbums(())
+    allowed = album_proposals(BEST, none, release, tags, VOCABULARY).category
+    assert album_proposals(BEST, none, release, tags, DENYING).category == allowed
+
+
+REPLACED_ALBUM = _with_genres(
+    album_record(9, "A", "B", LIBRARY / "A/B"), "Avant Rock", "Gothic Rock"
+).model_copy(update={"category": "Rock"})
+EARLIER = _with_genres(album_record(10, "A", "Earlier", LIBRARY / "A/E"), "Art Rock")
+
+
+@pytest.mark.parametrize(
+    ("replaced", "expected"),
+    [
+        (
+            REPLACED_ALBUM,
+            (
+                ("Rock", "the album it replaces"),
+                _proposed(
+                    ("Avant Rock", "the album it replaces"),
+                    ("Gothic Rock", "the album it replaces"),
+                    ("Math Rock", "MusicBrainz release"),
+                    ("Art Rock", "albums by A"),
+                ),
+            ),
+        ),
+        (
+            REPLACED_ALBUM.model_copy(update={"category": "", "genres": ()}),
+            (
+                ("Pop", "albums by A"),
+                _proposed(
+                    ("Math Rock", "MusicBrainz release"),
+                    ("Art Rock", "albums by A"),
+                ),
+            ),
+        ),
+    ],
+    ids=["its-own", "none-of-its-own"],
+)
+def test_a_replaced_album_proposes_its_category_and_genres_first(
+    replaced: AlbumRecord,
+    expected: tuple[tuple[str, str], tuple[Proposed, ...]],
+) -> None:
+    by_artist = [EARLIER.model_copy(update={"category": "Pop"}), replaced]
+    albums = LibraryAlbums(by_artist, replaced)
+    proposals = album_proposals(BEST, albums, ("Math Rock",), (), VOCABULARY)
+    category = (proposals.category.value, proposals.category.source)
+    assert (category, proposals.genres) == expected
 
 
 def test_artist_genres_are_most_common_first() -> None:

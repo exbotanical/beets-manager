@@ -177,3 +177,26 @@ def test_an_album_of_the_same_name_with_another_release_is_replaced(
         "replacing",
         [f"RUN/{albumartist}/{album}/01 One.flac"],
     )
+
+
+def test_the_sheet_proposes_the_category_and_genres_of_the_replaced_album(
+    world: World,
+) -> None:
+    old = world.env.music / "Old Artist/replacing"
+    _ = world.env.add_album(
+        AlbumSpec(
+            "Old Artist",
+            "replacing",
+            old,
+            genres=("Avant Rock", "Math Rock"),
+            flexible={"category": "Rock"},
+        )
+    )
+    folder = world.folder("replacing", REPLACING)
+    _ = world.run([folder], ["y"], [None])
+    (shown,) = world.harness.prompter.seen
+    assert [line.strip() for line in shown.splitlines() if "replaces" in line] == [
+        'category = "Rock" # from the album it replaces',
+        '"Avant Rock", # from the album it replaces',
+        '"Math Rock", # from the album it replaces',
+    ]
