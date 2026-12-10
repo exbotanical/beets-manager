@@ -1,9 +1,11 @@
 import shutil
+import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
 from music_manager_runtime.metrics import MetricsRecorder
+from music_manager_runtime.processes import ChildRegistry, SubprocessRunner, capture
 from music_manager_runtime.scan import PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
@@ -34,6 +36,11 @@ if TYPE_CHECKING:
     from tests.transcodes import ShareCase
 
 SCANNER = ReleaseScanner(PathPatterns(()), frozenset({"flac"}))
+PRINT_DIGEST = """
+from beets_manager.config.loader import load_settings
+from beets_manager.plan.components.checks import settings_digest
+print(settings_digest(load_settings(None).check))
+"""
 
 
 @dataclass
@@ -103,6 +110,20 @@ def _state(planned: Plan | Skipped, name: str) -> object:
     if isinstance(state, CheckResult):
         return (state.status.value, state.reason, state.findings)
     return state
+
+
+def test_the_settings_digest_is_the_same_in_each_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each seed orders the members of a frozenset of strings differently.
+    digests: set[bytes] = set()
+    for seed in range(4):
+        monkeypatch.setenv("PYTHONHASHSEED", str(seed))
+        completed = capture(
+            SubprocessRunner(ChildRegistry()), [sys.executable, "-c", PRINT_DIGEST]
+        )
+        digests.add(completed.stdout)
+    assert len(digests) == 1
 
 
 def test_each_check_is_a_component_with_its_own_findings(tmp_path: Path) -> None:

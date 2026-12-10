@@ -12,7 +12,7 @@ from music_manager_runtime.config import (
     ResourceSettings,
 )
 from music_manager_runtime.scan import GLOB_CHARACTERS
-from pydantic import AfterValidator, BeforeValidator, Field
+from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer
 
 
 def _expand_pattern(pattern: str) -> str:
@@ -32,6 +32,10 @@ def _strictly_increasing(edges: tuple[int, ...]) -> tuple[int, ...]:
 
 def _lowercase(values: frozenset[str]) -> frozenset[str]:
     return frozenset(value.lower() for value in values)
+
+
+def _sorted(values: frozenset[str]) -> list[str]:
+    return sorted(values)
 
 
 def _genres_of_file(value: object) -> object:
@@ -59,7 +63,11 @@ def _genres_of_file(value: object) -> object:
 
 
 type PathPattern = Annotated[str, AfterValidator(_expand_pattern)]
-type Extensions = Annotated[frozenset[str], AfterValidator(_lowercase)]
+# A frozenset iterates in an order that PYTHONHASHSEED sets per process, so its
+# JSON lists the extensions sorted, as the check components' versions need.
+type Extensions = Annotated[
+    frozenset[str], AfterValidator(_lowercase), PlainSerializer(_sorted)
+]
 type GenreList = Annotated[tuple[str, ...], BeforeValidator(_genres_of_file)]
 type BandEdges = Annotated[
     tuple[Annotated[int, Field(gt=0)], ...],
