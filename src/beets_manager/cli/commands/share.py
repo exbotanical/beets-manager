@@ -24,11 +24,12 @@ from beets_manager.sharing.store import RuleStore
 from beets_manager.sharing.trees import link_tree
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Sequence
 
     from cyclopts.completion import CompletionContext
 
     from beets_manager.config.model import ShareTarget
+    from beets_manager.importing.scope import RunScope
     from beets_manager.library.backend import LibraryBackend
     from beets_manager.sharing.rules import ShareRule
     from beets_manager.sharing.service import SyncReport
@@ -249,12 +250,13 @@ def share_service(context: AppContext, name: str, *, dry_run: bool) -> ShareServ
 
 
 def share_imported(
-    context: AppContext, library: LibraryBackend, albums: Collection[Path]
+    context: AppContext, library: LibraryBackend, scope: RunScope
 ) -> ExitCode:
-    """Share ``albums``, the folders of imported albums, in each share target.
+    """Share the albums that the import of ``scope`` imported, in each share target.
 
-    Each target, in configuration order, checks and links the albums of
-    ``albums`` that its rules select, and removes no link. The caller holds the
+    Each target, in configuration order, checks and links the imported albums
+    that its rules select, removes the links of the albums that the import
+    removed from the library, and removes no other link. The caller holds the
     mutation lock. A target that fails does not stop the next one; the result is
     a failure when any target failed or skipped an album.
     """
@@ -264,7 +266,7 @@ def share_imported(
     for name, target in context.settings.share.targets.items():
         context.notify(render.share_imported_target(name))
         service = _service(context, name, target, library, dry_run=False)
-        shared = _share_scoped(context, name, service, albums, overriding)
+        shared = _share_scoped(context, name, service, scope, overriding)
         if shared is not ExitCode.OK:
             code = ExitCode.FAILURE
     return code
@@ -292,11 +294,11 @@ def _share_scoped(
     context: AppContext,
     name: str,
     service: ShareService,
-    albums: Collection[Path],
+    scope: RunScope,
     overriding: Overriding,
 ) -> ExitCode:
     try:
-        plan = service.plan_scoped(service.rules(), albums)
+        plan = service.plan_scoped(service.rules(), scope.albums, scope.removed)
         context.notify(render.share_imported_start(plan))
         report = service.apply(plan, overriding)
     except (RuleError, ShareError, LinkCollisionError) as error:

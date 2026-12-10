@@ -343,7 +343,8 @@ def _apply(
 ) -> ExitCode:
     """Import every accepted plan and summarize; a dry run previews, holding no lock.
 
-    The share step then shares only the albums of ``scope`` that this run imported.
+    The share step then shares only the albums of ``scope`` that this run imported,
+    and removes the links of the albums that it replaced.
     """
     for verdict in verdicts:
         if not verdict.accepted:
@@ -360,8 +361,11 @@ def _apply(
         if accepted:
             _import(context, session, live, accepted, outcome)
         code = _summarize(context, outcome, dry_run=False)
-        albums = () if outcome.report is None else outcome.report.albums
-        return _share(context, live[0], scope.imported(albums), code)
+        report = outcome.report
+        run = (
+            scope if report is None else scope.imported(report.albums, report.replaced)
+        )
+        return _share(context, live[0], run, code)
 
 
 def _import(
@@ -540,7 +544,7 @@ def _share(
     sharing = context.settings.import_.share_on_import and scope.albums
     if not sharing or context.shutdown.draining:
         return code
-    shared = share_imported(context, library, scope.albums)
+    shared = share_imported(context, library, scope)
     return shared if code is ExitCode.OK else code
 
 

@@ -8,7 +8,7 @@ from beets_manager.errors import ShareError
 from beets_manager.sharing.links import remove_emptied_folders, under_any
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Callable, Collection, Mapping
 
     from music_manager_runtime.actions import Action
 
@@ -75,21 +75,32 @@ class SymlinkTree:
     def reconcile(
         self, wanted: Mapping[Path, Path], kept: Collection[Path] = ()
     ) -> list[Action]:
+        # A link whose target changed is removed, then added.
+        return self._changes(wanted, lambda name: not under_any(name, kept))
+
+    def link(
+        self, wanted: Mapping[Path, Path], retired: Collection[Path] = ()
+    ) -> list[Action]:
+        # A new link replaces the old link of its name in one step.
+        return self._changes(
+            wanted, lambda name: name not in wanted and under_any(name, retired)
+        )
+
+    def _changes(
+        self, wanted: Mapping[Path, Path], removable: Callable[[Path], bool]
+    ) -> list[Action]:
+        """Return the actions that link ``wanted`` and remove each ``removable`` link.
+
+        A ``removable`` link goes unless it is the link that ``wanted`` names.
+        """
         existing = self.links()
         self._refuse_blocked(wanted, existing)
-        # A link whose target changed is removed, then added.
         removals: list[Action] = [
             RemoveLink(self.root, name)
             for name, target in sorted(existing.items())
-            if wanted.get(name) != target and not under_any(name, kept)
+            if wanted.get(name) != target and removable(name)
         ]
         return [*removals, *self._additions(wanted, existing)]
-
-    def link(self, wanted: Mapping[Path, Path]) -> list[Action]:
-        existing = self.links()
-        self._refuse_blocked(wanted, existing)
-        # A new link replaces the old link of its name in one step.
-        return self._additions(wanted, existing)
 
     def _refuse_blocked(
         self, wanted: Mapping[Path, Path], existing: Mapping[Path, Path]

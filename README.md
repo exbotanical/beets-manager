@@ -510,10 +510,14 @@ When `import.share_on_import` is `true`, an `import` that imports at least one
 album shares the albums that it imported in every share target after its
 summary, in configuration order, within the lock that the import takes. Each
 target prints `share TARGET: the imported albums`, then checks and links each
-imported album that its rules select, and removes no link. The step reports
-nothing about the target's other albums or about its rules that select no album,
-except one line that counts the other albums of the rules that the target does
-not share yet and names `share sync TARGET`, which shares them. An imported album
+imported album that its rules select, and removes the links of each album that
+the import replaced, with their entries in the link record of a `hardlink`
+target. The links of a replaced album stay when the folder of another library
+album holds or lies in its folder, and when the imported album at its path fails
+a check. The step removes no other link, and reports nothing about the target's
+other albums or about its rules that select no album, except one line that
+counts the other albums of the rules that the target does not share yet and
+names `share sync TARGET`, which shares them. An imported album
 that fails a check is skipped with a warning; a target without a rules file, or
 with a file at the path of an imported album's link, fails. Either leaves the
 import in place; the next target is shared, and the command exits with code 1.

@@ -184,6 +184,25 @@ def test_a_scoped_sync_ignores_the_state_of_other_albums(
 
 
 @pytest.mark.parametrize("kind", LinkKind)
+def test_a_scoped_sync_removes_only_the_links_of_the_removed_albums(
+    tmp_path: Path, kind: LinkKind
+) -> None:
+    scenario = Scenario(tmp_path, kind)
+    scenario.share_albums(1, 3, 5)
+    library = scenario.library()
+    # Album 5 is replaced, and album 6 shares its folder with album 3.
+    library.remove_album(5)
+    library.remove_album(6)
+    service = scenario.service(library=library)
+    # Album 1 lost its rule, so its links are a change that only share sync makes.
+    rules = [GODZ, QueryRule(query="album::(?i)live")]
+    removed = [scenario.album(5), scenario.album(6)]
+    plan = service.plan_scoped(rules, [scenario.album(2)], removed)
+    _ = service.apply(plan, NO_SKIP)
+    assert scenario.shared() == [ALBUMS[i - 1][3] for i in (1, 2, 3)]
+
+
+@pytest.mark.parametrize("kind", LinkKind)
 def test_tool_error_changes_nothing(tmp_path: Path, kind: LinkKind) -> None:
     scenario = Scenario(tmp_path, kind)
     service = scenario.service(FakeChecker([], error=MissingToolError("flac")))

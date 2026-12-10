@@ -56,9 +56,12 @@ class LinkTree(Protocol):
         """
         ...
 
-    def link(self, wanted: Mapping[Path, Path]) -> list[Action]:
+    def link(
+        self, wanted: Mapping[Path, Path], retired: Collection[Path] = ()
+    ) -> list[Action]:
         """Return the actions that make the root share each album of ``wanted``.
 
-        No link outside the albums of ``wanted`` changes.
+        Each link under a name of ``retired`` that ``wanted`` does not name is
+        removed. No link outside the albums of ``wanted`` and ``retired`` changes.
         """
         ...

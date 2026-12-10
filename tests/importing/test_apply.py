@@ -16,6 +16,7 @@ from pydantic import TypeAdapter
 
 from beets_manager.checks.overrides import DAY_LENGTH
 from beets_manager.cli.codes import ExitCode
+from beets_manager.cli.commands.doctor import doctor
 from beets_manager.cli.commands.importing import (
     ImportOptions,
     LookupOptions,
@@ -25,6 +26,8 @@ from beets_manager.errors import EditorError
 from beets_manager.importing.apply import ProgressImporter
 from beets_manager.library.backend import ImportRequest, ItemCopied, ItemWritten
 from beets_manager.plan.store import ResultStore
+from beets_manager.sharing.hardlinks import HardlinkTree
+from beets_manager.sharing.record import LinkRecord
 from beets_manager.sharing.rules import ArtistRule
 from beets_manager.sharing.store import RuleStore
 from beets_manager.sharing.symlinks import SymlinkTree
@@ -1026,6 +1029,68 @@ def test_a_later_import_names_no_path_outside_its_own_albums(
 
 def _under(path: Path, roots: Sequence[Path]) -> bool:
     return any(path.is_relative_to(root) for root in roots)
+
+
+CLAMD: Recordings = [
+    (("*/clamdscan", "--version"), Recording(stdout=b"ClamAV 1.5.4/1/no date\n")),
+    (("*/clamdscan", "--ping"), Recording()),
+]
+
+
+def _shared_earlier(world: World, folder: str, titles: Sequence[str]) -> None:
+    """Add a library album of Drumming in ``folder``, linked in both targets."""
+    album = world.env.music / folder
+    _ = world.env.add_album(AlbumSpec("Steve Reich", "Drumming", album, titles))
+    album.mkdir(parents=True)
+    for number, title in enumerate(titles, start=1):
+        _ = (album / f"{number:02} {title}.flac").write_bytes(b"16-bit")
+    wanted = {Path(folder): album}
+    record = LinkRecord(world.harness.dirs.share_links("mirror"))
+    trees = (
+        SymlinkTree(world.root / "share"),
+        HardlinkTree(world.mirror, world.env.music, record),
+    )
+    for tree in trees:
+        for action in tree.reconcile(wanted):
+            action.perform()
+
+
+@pytest.mark.parametrize(
+    ("folder", "titles"),
+    [
+        ("Steve Reich/Drumming", ("Part I", "Part 2")),
+        ("Steve Reich/Drumming (1974)", ("Part I", "Part II")),
+    ],
+    ids=["renamed-file", "moved-folder"],
+)
+def test_an_import_that_replaces_an_album_removes_its_links(
+    world: World, folder: str, titles: Sequence[str]
+) -> None:
+    _sharing(world)
+    _shared_earlier(world, folder, titles)
+    one = world.folder("one", DRUMMING)
+    code = world.run([one], ["y", *CONFIRMED], [_noise(one)])
+    recorded = LinkRecord(world.harness.dirs.share_links("mirror")).links()
+    doctored = world.harness.run(lambda ctx: doctor(ctx=ctx), CLAMD)
+    drift = [line for line in world.harness.output_lines() if " share: " in line]
+    assert (
+        code,
+        _albums(world),
+        _shared(world),
+        sorted(map(str, recorded)),
+        doctored,
+        drift,
+    ) == (
+        ExitCode.OK,
+        ["Drumming"],
+        (SHARED, MIRRORED),
+        MIRRORED,
+        ExitCode.OK,
+        [
+            "ok       share: soulseek: the share matches the rules",
+            "ok       share: mirror: the share matches the rules",
+        ],
+    )
 
 
 def _overrides(world: World) -> list[str]:

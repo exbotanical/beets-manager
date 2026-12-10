@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from beets_manager.checks.checks import Severity
 from beets_manager.checks.overrides import OVERRIDES_FIELD, AlbumOverrides, with_lines
 from beets_manager.errors import LinkCollisionError, RuleError
-from beets_manager.sharing.links import in_library, link_name
+from beets_manager.sharing.links import in_library, link_name, under_any
 from beets_manager.sharing.overriding import CheckedFiles
 
 if TYPE_CHECKING:
@@ -37,7 +37,8 @@ class SyncPlan:
 
     A scoped plan covers only the albums of ``scope``, a set of album folders;
     ``others`` counts the albums that the rules select outside it and that the
-    share lacks.
+    share lacks, and ``retired`` holds the path in the share of each album that
+    the run removed from the library and that no album outside ``scope`` shares.
     """
 
     selections: tuple[Selection, ...]
@@ -48,6 +49,7 @@ class SyncPlan:
     albums: Mapping[Path, AlbumRecord]
     scope: frozenset[Path] | None = None
     others: int = 0
+    retired: tuple[Path, ...] = ()
 
     @property
     def stopped(self) -> tuple[ShareRule, ...]:
@@ -126,9 +128,16 @@ class ShareService:
         return SyncPlan(selections, wanted, unshared, _by_folder(selected))
 
     def plan_scoped(
-        self, rules: Sequence[ShareRule], scope: Collection[Path]
+        self,
+        rules: Sequence[ShareRule],
+        scope: Collection[Path],
+        removed: Collection[Path] = (),
     ) -> SyncPlan:
-        """Plan the share of the albums in ``scope`` that ``rules`` select."""
+        """Plan the share of the albums in ``scope`` that ``rules`` select.
+
+        ``removed`` holds the folder of each album that the run removed from the
+        library, whose links the plan removes.
+        """
         selections = self.select(rules)
         folders = frozenset(scope)
         selected = _selected(selections)
@@ -148,6 +157,7 @@ class ShareService:
             _by_folder(selected),
             folders,
             len(self.links.unshared(backlog)),
+            self._retired(removed, folders),
         )
 
     def apply(self, plan: SyncPlan, overriding: Overriding) -> SyncReport:
@@ -156,7 +166,8 @@ class ShareService:
         A failure passes when the album records its override, or when
         ``overriding`` overrides it, which records the override once the links
         changed. A full plan removes every other link but those of the albums
-        that failed; a scoped plan removes none. An ``overriding`` that matches
+        that failed; a scoped plan removes only the links of its retired albums,
+        except under the name of an album that failed. An ``overriding`` that matches
         only failures that no override accepts stops the sync before any link
         changes.
         """
@@ -180,11 +191,12 @@ class ShareService:
             and (lines := overriding.records(album, checked, recorded))
         }
         passed = {n: a for n, a in plan.wanted.items() if a not in failed}
+        kept = [name for name, album in plan.wanted.items() if album in failed]
         if plan.scope is None:
-            kept = [name for name, album in plan.wanted.items() if album in failed]
             actions = self.links.reconcile(passed, kept)
         else:
-            actions = self.links.link(passed)
+            retired = [name for name in plan.retired if not under_any(name, kept)]
+            actions = self.links.link(passed, retired)
         changes = self.runner.run(actions)
         self._record(plan, records)
         return SyncReport(
@@ -202,6 +214,27 @@ class ShareService:
             album = plan.albums[folder]
             text = with_lines(album.check_overrides, lines)
             self.library.set_fields(album.id, {OVERRIDES_FIELD: text})
+
+    def _retired(
+        self, removed: Collection[Path], scope: Collection[Path]
+    ) -> tuple[Path, ...]:
+        """Return the path in the share of each folder of ``removed``.
+
+        A folder that holds, or lies in, the folder of a library album outside
+        ``scope`` is left out, so that no link of that album goes.
+        """
+        library = self.library.directory
+        outside = [
+            album.path
+            for album in self.library.albums()
+            if album.path is not None and album.path not in scope
+        ]
+        return tuple(
+            link_name(folder, library)
+            for folder in removed
+            if in_library(folder, library)
+            and not any(_overlap(folder, other) for other in outside)
+        )
 
     def _wanted(self, albums: Sequence[AlbumRecord]) -> dict[Path, Path]:
         wanted: dict[Path, Path] = {}
@@ -225,6 +258,10 @@ def _selected(selections: Sequence[Selection]) -> list[AlbumRecord]:
 
 def _by_folder(albums: Sequence[AlbumRecord]) -> dict[Path, AlbumRecord]:
     return {album.path: album for album in albums if album.path is not None}
+
+
+def _overlap(one: Path, other: Path) -> bool:
+    return one.is_relative_to(other) or other.is_relative_to(one)
 
 
 def _failed(albums: Sequence[Path], findings: Sequence[Finding]) -> tuple[Path, ...]:

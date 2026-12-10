@@ -102,7 +102,26 @@ class HardlinkTree:
         self, wanted: Mapping[Path, Path], kept: Collection[Path] = ()
     ) -> list[Action]:
         self._require_one_file_system()
+        return self._changes(
+            _wanted_files(wanted), lambda link: not under_any(link, kept)
+        )
+
+    def link(
+        self, wanted: Mapping[Path, Path], retired: Collection[Path] = ()
+    ) -> list[Action]:
+        self._require_one_file_system()
         files = _wanted_files(wanted)
+        return self._changes(
+            files, lambda link: link in files or under_any(link, retired)
+        )
+
+    def _changes(
+        self, files: Mapping[Path, Path], removable: Callable[[Path], bool]
+    ) -> list[Action]:
+        """Return the actions that link ``files`` and remove each ``removable`` link.
+
+        A ``removable`` link goes unless it is the link of one of ``files``.
+        """
         managed = self._managed()
         self._refuse_blocked(files, managed)
         current = {link: file.stat().st_ino for link, file in files.items()}
@@ -110,31 +129,17 @@ class HardlinkTree:
         removals: list[Action] = [
             RemoveHardlink(self.root, link, self.record)
             for link, inode in sorted(managed.items())
-            if current.get(link) != inode and not under_any(link, kept)
+            if current.get(link) != inode and removable(link)
         ]
         forgotten: list[Action] = [
             ForgetLink(link, self.record)
             for link in sorted(self.record.links())
             if link not in files
-            and not under_any(link, kept)
+            and removable(link)
             and _status(self.root / link) is None
         ]
         additions = self._additions(files, managed, current)
         return [*removals, *forgotten, *additions]
-
-    def link(self, wanted: Mapping[Path, Path]) -> list[Action]:
-        self._require_one_file_system()
-        files = _wanted_files(wanted)
-        managed = self._managed()
-        self._refuse_blocked(files, managed)
-        current = {link: file.stat().st_ino for link, file in files.items()}
-        # A link of a wanted file whose library file has a new inode is replaced.
-        removals: list[Action] = [
-            RemoveHardlink(self.root, link, self.record)
-            for link, inode in sorted(managed.items())
-            if link in current and current[link] != inode
-        ]
-        return [*removals, *self._additions(files, managed, current)]
 
     def _refuse_blocked(
         self, files: Mapping[Path, Path], managed: Mapping[Path, int]

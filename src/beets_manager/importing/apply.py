@@ -138,6 +138,8 @@ class ApplyReport:
     vanished: tuple[Vanished, ...] = ()
     # The library folder of each imported album.
     albums: tuple[Path, ...] = ()
+    # The library folder of each album that an imported album replaced.
+    replaced: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +162,7 @@ class ApplyService:
         importer = ProgressImporter(self.transaction.importer, self.progress)
         transaction = replace(self.transaction, importer=importer)
         imported: list[Path] = []
+        replaced: list[Path] = []
         failed: list[FailedAlbum] = []
         vanished: list[Vanished] = []
         for number, decision in enumerate(chosen, start=1):
@@ -181,6 +184,8 @@ class ApplyService:
                 self.progress.end()
             if record.path is not None:
                 imported.append(record.path)
+            if album.replacement is not None:
+                replaced.append(album.replacement.folder)
         return ApplyReport(
             imported=len(imported),
             declined=sum(isinstance(d, Skipped) for d in decisions),
@@ -189,6 +194,7 @@ class ApplyService:
             failed=tuple(failed),
             vanished=tuple(vanished),
             albums=tuple(imported),
+            replaced=tuple(replaced),
         )
 
 
