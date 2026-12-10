@@ -133,6 +133,17 @@ def test_an_id_whose_plan_still_fails_asks_again(
     )
 
 
+def test_a_release_whose_forced_match_failed_is_asked_about_again(
+    beets_env: BeetsEnv, tmp_path: Path
+) -> None:
+    unmatched = Unmatched(beets_env, tmp_path)
+    _ = unmatched.identify(["rel-18", "", "q"])
+    # No search finds a release again, as when the releases were first planned.
+    beets_env.write_releases(FakeCatalog())
+    code = unmatched.identify(["", "q"])
+    assert (code, unmatched.prompts()) == (ExitCode.FAILURE, [PROMPT, PROMPT])
+
+
 @pytest.mark.parametrize("answers", [["q"], []], ids=["q", "end-of-input"])
 def test_q_stops_asking_and_imports_nothing_unmatched(
     beets_env: BeetsEnv, tmp_path: Path, answers: list[str]

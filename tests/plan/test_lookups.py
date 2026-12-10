@@ -184,6 +184,21 @@ def test_a_match_below_the_threshold_fails_unless_forced(
     assert _shown(plans["one"], "match")[0] == expected
 
 
+@pytest.mark.parametrize(
+    ("release_id", "expected"),
+    [(None, "fail: best match 50.0% is below 75%"), ("rel-1", "pass: ")],
+    ids=["search", "same-id"],
+)
+def test_only_a_run_with_the_same_id_reuses_a_forced_match(
+    tmp_path: Path, release_id: str | None, expected: str
+) -> None:
+    one = release(tmp_path / "one", "01.flac", "02.flac")
+    weak = _report(one.path, candidates=(replace(BEST, similarity=0.5),))
+    _ = _plans(tmp_path, [one], _lookup({"one": weak}), release_id="rel-1")
+    plans = _plans(tmp_path, [one], _lookup({"one": weak}), release_id=release_id)
+    assert _shown(plans["one"], "match")[0] == expected
+
+
 def test_a_match_failed_by_a_source_error_is_looked_up_again(tmp_path: Path) -> None:
     one = release(tmp_path / "one")
     error = NoMatch("metadata source error: down", ("MusicBrainz",))

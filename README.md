@@ -332,7 +332,9 @@ with code 1 when it skipped a release for any other reason or an album failed to
 import.
 
 `import --id ID` matches its one release against the release that ID names, at any
-similarity, and the cache keeps that match until the release changes.
+similarity. The cache keeps that match under the ID, and only a run with the same
+`--id` reads it: `status` shows the release's `match` as not run, and an `import`
+without `--id`, such as `import --identify`, matches the release again.
 
 `import --identify` asks about each release whose plan fails only because no
 release fits it, as every source answered: beets found no candidate, or the

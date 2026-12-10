@@ -47,6 +47,7 @@ IN_LIBRARY = "it is in the library"
 # The other candidates that a match keeps, after the best one.
 ALTERNATIVES = 2
 MATCH = "match"
+MATCH_VERSION = "2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,8 +119,15 @@ class MatchComponent(Component):
     @property
     @override
     def spec(self) -> Spec:
+        """Return the match's spec; a forced match's version names its release ID.
+
+        So only a run with the same ``release_id`` reads a forced match from the
+        cache, and any other run matches the release again.
+        """
         unskippable = tuple(check.name for check in CHECK_TYPES if not check.skippable)
-        return Spec(MATCH, "1", Store.LOOKUPS, MatchResult, unskippable)
+        forced = "" if self.release_id is None else f":{self.release_id}"
+        version = f"{MATCH_VERSION}{forced}"
+        return Spec(MATCH, version, Store.LOOKUPS, MatchResult, unskippable)
 
     @override
     def run(self, jobs: Iterable[Job]) -> Iterator[Ran | Lost]:
