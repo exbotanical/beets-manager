@@ -13,7 +13,6 @@ from beets_manager.adapter.beets.manual import BeetsManualSheets
 from beets_manager.adapter.beets.sources import BeetsCatalog
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode, stopped_code
-from beets_manager.cli.commands.share import share_imported
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.editor import FileEditor, ensure_terminal
 from beets_manager.cli.identify import Replanner, identify_releases
@@ -36,6 +35,7 @@ from beets_manager.cli.planning import (
     select_releases,
     source_errors,
 )
+from beets_manager.cli.sharing import share_imported
 from beets_manager.importing.admission import (
     Admission,
     Refused,
@@ -536,14 +536,11 @@ def _summarize(context: AppContext, outcome: _Outcome, *, dry_run: bool) -> Exit
 def _share(
     context: AppContext, library: LibraryBackend, scope: RunScope, code: ExitCode
 ) -> ExitCode:
-    """Share the albums of ``scope`` in each share target, if share_on_import.
+    """Share the albums of ``scope`` in each share target, as share_imported does.
 
-    An import that a signal stopped shares nothing. The result is ``code``, or a
-    failure when ``code`` is a success and a target failed.
+    The result is ``code``, or a failure when ``code`` is a success and a target
+    failed.
     """
-    sharing = context.settings.import_.share_on_import and scope.albums
-    if not sharing or context.shutdown.draining:
-        return code
     shared = share_imported(context, library, scope)
     return shared if code is ExitCode.OK else code
 

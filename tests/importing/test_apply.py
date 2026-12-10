@@ -16,6 +16,7 @@ from pydantic import TypeAdapter
 
 from beets_manager.checks.overrides import DAY_LENGTH
 from beets_manager.cli.codes import ExitCode
+from beets_manager.cli.commands.cache import prune
 from beets_manager.cli.commands.doctor import doctor
 from beets_manager.cli.commands.importing import (
     ImportOptions,
@@ -24,6 +25,7 @@ from beets_manager.cli.commands.importing import (
 )
 from beets_manager.errors import EditorError
 from beets_manager.importing.apply import ProgressImporter
+from beets_manager.importing.replacement import ReplacePhase
 from beets_manager.library.backend import ImportRequest, ItemCopied, ItemWritten
 from beets_manager.plan.store import ResultStore
 from beets_manager.sharing.hardlinks import HardlinkTree
@@ -42,6 +44,7 @@ from tests.discs.fakes import (
     rip_recordings,
 )
 from tests.editor import sheet
+from tests.journal.scenario import SimulatedCrash
 from tests.plugins.fakesource import FakeCatalog, FakeRelease
 from tests.transcodes import CUTOFF_PCM, GENUINE_PCM
 
@@ -1216,4 +1219,28 @@ def test_an_import_records_the_transcode_failures_that_the_discs_verified(
             f" transcode {name}: 89 dB drop at 17 kHz. Justification: {evidence}"
             for name in ("01 Part I.flac", "02 Part II.flac")
         ],
+    )
+
+
+def _crash(_phase: ReplacePhase, _unit: object) -> None:
+    raise SimulatedCrash
+
+
+def test_settling_an_interrupted_replacement_removes_the_replaced_links(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sharing(world)
+    _shared_earlier(world, "Steve Reich/Drumming (1974)", ("Part I", "Part II"))
+    one = world.folder("one", DRUMMING)
+    with monkeypatch.context() as crashing:
+        crashing.setattr(ReplacePhase, "run", _crash)
+        with pytest.raises(SimulatedCrash):
+            _ = world.run([one], ["y", *CONFIRMED], [_noise(one)])
+    code = world.harness.run(lambda ctx: prune(ctx=ctx), world.recordings)
+    recorded = LinkRecord(world.harness.dirs.share_links("mirror")).links()
+    assert (code, _albums(world), _shared(world), sorted(map(str, recorded))) == (
+        ExitCode.OK,
+        ["Drumming"],
+        (SHARED, MIRRORED),
+        MIRRORED,
     )

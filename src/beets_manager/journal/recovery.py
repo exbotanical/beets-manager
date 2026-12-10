@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
-from music_manager_runtime.transaction import Recovery
+from music_manager_runtime.transaction import Outcome, Recovery
 
 from beets_manager.importing.phase import AlbumState
 from beets_manager.importing.transaction import PHASES
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from music_manager_runtime.journal import JournalStore
-    from music_manager_runtime.transaction import Outcome, Phases, Recovered
+    from music_manager_runtime.transaction import Phases, Recovered
 
     from beets_manager.importing.phase import AlbumRun, AlbumServices
     from beets_manager.journal.events import JournalEvent
@@ -22,8 +22,16 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class RecoveredAlbum:
+    """An album that recovery settled, from the release folder ``folder``.
+
+    A completed album has ``album``, its library folder, and ``replaced``, the
+    library folder of the album that it replaced, when it replaced one.
+    """
+
     folder: Path
     outcome: Outcome
+    album: Path | None = None
+    replaced: Path | None = None
 
 
 def _no_fault() -> None:
@@ -47,10 +55,20 @@ class AlbumRecovery:
         recovery = Recovery(
             self.journals, self.phases, restore, self.fault, self._notify
         )
-        return [
-            RecoveredAlbum(settled.state.folder, settled.outcome)
-            for settled in recovery.recover_all()
-        ]
+        return [self._recovered(settled) for settled in recovery.recover_all()]
+
+    def _recovered(self, settled: Recovered[AlbumState]) -> RecoveredAlbum:
+        state = settled.state
+        if settled.outcome is not Outcome.COMPLETED:
+            return RecoveredAlbum(state.folder, settled.outcome)
+        record = self.services.library.album(state.album_id)
+        replacement = state.begin.replacement
+        return RecoveredAlbum(
+            state.folder,
+            settled.outcome,
+            None if record is None else record.path,
+            None if replacement is None else replacement.folder,
+        )
 
     def _notify(self, settled: Recovered[AlbumState]) -> None:
         self.services.notify(settled_notice(settled.outcome, settled.state.folder))

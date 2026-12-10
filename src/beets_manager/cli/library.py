@@ -6,8 +6,10 @@ from music_manager_runtime.lock import Flock
 from beets_manager.adapter.beets.compatibility import BeetsGuard
 from beets_manager.adapter.beets.runtime import NO_OVERLAY, Additions, BeetsRuntime
 from beets_manager.cli import render
+from beets_manager.cli.sharing import share_imported
 from beets_manager.importing.mime import mime_type_reader
 from beets_manager.importing.phase import AlbumServices, FolderRules
+from beets_manager.importing.scope import RunScope
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
 from beets_manager.lookup.sources import MANUAL
@@ -15,11 +17,12 @@ from beets_manager.plan.component import Store
 from beets_manager.plan.store import ResultStore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping, Sequence
     from pathlib import Path
 
     from beets_manager.adapter.beets.views import OverlayValue
     from beets_manager.cli.context import AppContext
+    from beets_manager.journal.recovery import RecoveredAlbum
     from beets_manager.library.backend import LibraryBackend, Matcher
     from beets_manager.lookup.sources import Sources
 
@@ -118,7 +121,8 @@ def mutating(
     """Hold the mutation lock, after settling interrupted imports, unless ``dry_run``.
 
     A dry run changes nothing, so it takes no lock. ``library`` is opened only when
-    an interrupted import needs it.
+    an interrupted import needs it. The albums that settling completed are shared
+    as their import would have shared them.
     """
     if dry_run:
         yield
@@ -128,5 +132,14 @@ def mutating(
         if pending := journals.pending():
             context.notify(render.settling(len(pending)))
             services = album_services(context, library())
-            _ = AlbumRecovery(journals, services).recover_all()
+            recovered = AlbumRecovery(journals, services).recover_all()
+            _ = share_imported(context, services.library, _completed(recovered))
         yield
+
+
+def _completed(recovered: Sequence[RecoveredAlbum]) -> RunScope:
+    """Return the scope of the albums that settling completed, as one import."""
+    return RunScope(()).imported(
+        (album.album for album in recovered if album.album is not None),
+        (album.replaced for album in recovered if album.replaced is not None),
+    )
