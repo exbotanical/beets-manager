@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from beets_manager.cli.editor import Terminal
     from beets_manager.config.model import Settings
     from beets_manager.dirs import BeetsManagerDirs
+    from beets_manager.discs.databases import DiscDatabases
     from beets_manager.importing.questions import Prompter
     from beets_manager.lookup.sources import MetadataSource
 
@@ -50,6 +51,8 @@ class AppContext:
     runner: CommandRunner
     children: ChildRegistry
     shutdown: ShutdownController
+    # AccurateRip and CTDB, which verify the releases that fail the transcode check.
+    disc_databases: DiscDatabases
     verbose: bool = False
     quiet: bool = False
     search_path: str | None = None

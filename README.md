@@ -54,18 +54,18 @@ global `--config PATH` names; a missing file means the defaults. Every default i
 in `src/beets_manager/config/defaults.toml`, and a user file replaces any of
 them. An invalid file stops every command with exit code 2.
 
-| Table                  | Keys                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                                         |
-| `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in); the Sharing section describes targets                                                                                                                                                                                                                                                                                               |
-| `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                                                          |
-| `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                                                                                                                                                                   |
-| `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
-| `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, sync every share target; the Commands section describes it)                                                                                                                                                                                          |
-| `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                                                     |
-| `[resources]`          | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                                                                |
-| `[logging]`            | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                                                         |
-| `[output]`             | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                                                       |
+| Table                  | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                                                                                                                                   |
+| `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in); the Sharing section describes targets                                                                                                                                                                                                                                                                                                                                                                                         |
+| `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                                                                                                                                                                                                                                                             |
+| `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `transcode_disc_verification` (`true` or `false`, default `true`; see Disc verification), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
+| `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, sync every share target; the Commands section describes it)                                                                                                                                                                                                                                                                                    |
+| `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                                                                                                                                               |
+| `[resources]`          | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `[logging]`            | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `[output]`             | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Paths may start with `~`; every other path must be absolute.
 
@@ -149,6 +149,10 @@ allows 29. With the default `0.10`:
 | 1–9                | no cutoff               | 1 or more cutoffs      |
 | 10–19              | at most 1 cutoff        | 2 or more cutoffs      |
 | 20–29              | at most 2 cutoffs       | 3 or more cutoffs      |
+
+A release that fails the `transcode` check passes when AccurateRip or CTDB
+confirms that its audio is a CD's, as [Disc verification](#disc-verification)
+describes.
 
 A plan is accepted when every component passes. `--skip-check` also accepts a plan
 whose only failures are of components that it skips; it never accepts a component
@@ -757,6 +761,59 @@ field names that check and path after its date and ends with the file's current
 key. A file whose key changed fails again until a new override records it. The
 check summary counts the overridden failures, and the sync summary counts the
 overrides that it recorded.
+
+## Disc verification
+
+When `check.transcode_disc_verification` is `true`, the default, each release that
+fails the `transcode` check is looked up in AccurateRip and in CTDB, the CUETools
+database. Each folder of the release with a failing file is one disc, whose audio
+files, in name order, hold the disc from the start of its first track to the
+lead-out. The disc's TOC comes from the first of these sources that gives one:
+
+1. The "TOC of the extracted CD" table of an EAC or XLD `.log` file in the folder,
+   read as UTF-16 or UTF-8 by its byte order mark, else as UTF-8 or Latin-1. Each
+   track of the table must end just before the next one starts, so the log of an
+   enhanced CD, whose data track follows a gap, gives no TOC.
+2. A `.cue` sheet in the folder whose `FILE` lines name each audio file once, by its
+   name without the extension. Each track is `AUDIO` and starts at its `INDEX 01`;
+   the first starts at the first sector of the first file.
+3. The audio files, one track each, when each holds a whole number of CD sectors of
+   588 stereo frames.
+
+Logs, or cue sheets, that give different TOCs give none. ffmpeg decodes each file
+once to 16-bit stereo PCM, and the TOC of a log must span exactly the decoded
+frames. beets-manager then computes the AccurateRip v1 and v2 CRCs and the CTDB CRC
+of each track at read offset 0, as CUETools computes them: AccurateRip leaves out
+the first 2939 frames of the first track and the last 2940 frames of the last
+track, and CTDB leaves out the first 5880 frames of the first track and the last
+5880 frames of the last track, plus the disc's length in frames modulo 5880.
+
+AccurateRip confirms a disc when each track's v1 CRC, or each track's v2 CRC,
+equals that of an entry with a confidence of at least 2. CTDB confirms a disc when
+one of its entries has the disc's TOC, a confidence of at least 2, and each track's
+CRC. A confidence of 1 does not count, because that submission can be the rip
+itself, and a match at another read offset does not count. A disc is verified when
+either database confirms it. When every disc with a failing file is verified, the
+release passes the `transcode` check, each of its failures is `overridden`, and
+`check`, `import`, and `status -v` print one line per disc:
+
+```text
+  discs         transcode failures verified: CTDB 6009623 confidence 5, 16/16 tracks; AccurateRip v2 16/16 tracks, confidence 1
+```
+
+`status` prints `verified` as the `transcode` state. `import` asks nothing about
+these failures, and records each in `check_overrides`, as
+[Check overrides](#check-overrides) describes, with the line's evidence as the
+justification.
+
+Otherwise the `transcode` failure stays, and one line names why the first
+unverified disc is not verified: it has no TOC, ffmpeg cannot decode a file, a
+database has no entry or no confident one, or a database did not answer. The
+`transcode` result in the plan cache keeps the verdict, so the next command
+decodes nothing and asks neither database; a verdict after a database did not
+answer is not kept, so the next command asks again. Each lookup sends the disc's
+TOC to `www.accuraterip.com` or `db.cue.tools` over HTTPS, and two AccurateRip
+requests start at least 0.5 seconds apart, as CUETools spaces them.
 
 ## Files
 

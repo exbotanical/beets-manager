@@ -20,6 +20,7 @@ from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.importing.stripping import FAILED_TEST, Kept, Stripped, flac_stripper
 from beets_manager.tools import Tool
 from tests.audio import apev2, id3v1, id3v2
+from tests.discs.fakes import UnreachableDiscDatabases
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,6 +58,7 @@ def _check(
         runner=SubprocessRunner(children),
         children=children,
         shutdown=ShutdownController(lambda _: None),
+        disc_databases=UnreachableDiscDatabases(),
         quiet=True,
     )
     with context:

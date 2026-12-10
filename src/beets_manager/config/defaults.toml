@@ -47,6 +47,9 @@ cutoff_drop_db = 30
 # floor(transcode_max_share × N) of the N lossless files that the check measured
 # have a cutoff; with more, each cutoff fails.
 transcode_max_share = 0.10
+# A release that fails the transcode check passes when AccurateRip or CTDB, the
+# CUETools database, confirms that its audio is bit-identical to a CD.
+transcode_disc_verification = true
 audible_dbfs = -90
 min_sample_rate_hz = 44100
 max_damaged_frames = 50

@@ -17,6 +17,7 @@ from beets_manager.importing.apply import FailedAlbum
 from beets_manager.plan.component import Result, Spec, Status, Store
 from beets_manager.plan.plan import Plan, judge
 from beets_manager.releases.release import Release
+from tests.discs.fakes import UnreachableDiscDatabases
 from tests.settings import isolated_settings
 from tests.terminal import Screen
 
@@ -38,6 +39,7 @@ def _context(tmp_path: Path, output: Console, notices: Console) -> AppContext:
         runner=RecordedRunner([]),
         children=ChildRegistry(),
         shutdown=ShutdownController(lambda _: None),
+        disc_databases=UnreachableDiscDatabases(),
         output=output,
         notices=notices,
     )

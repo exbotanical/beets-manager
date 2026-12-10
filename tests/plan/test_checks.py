@@ -1,16 +1,13 @@
 import shutil
 import sys
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from music_manager_runtime.metrics import MetricsRecorder
 from music_manager_runtime.processes import ChildRegistry, SubprocessRunner, capture
 from music_manager_runtime.scan import PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.checks.checks import CHECK_TYPES, Finding, Severity
-from beets_manager.checks.engine import CheckReport
 from beets_manager.errors import ToolError
 from beets_manager.plan.component import Store
 from beets_manager.plan.components.checks import (
@@ -23,14 +20,12 @@ from beets_manager.plan.plan import NotRun, Plan, Skipped
 from beets_manager.plan.runner import ComponentRunner
 from beets_manager.plan.store import ResultStore
 from beets_manager.releases.release import ReleaseScanner
-from tests.plan.fakes import release
+from tests.plan.fakes import FakeChecker, release
 from tests.transcodes import SHARE_CASES, SHARE_IDS, Verdict
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
-
-    from music_manager_runtime.scan import ScannedFile
 
     from beets_manager.releases.release import Release
     from tests.transcodes import ShareCase
@@ -41,47 +36,6 @@ from beets_manager.config.loader import load_settings
 from beets_manager.plan.components.checks import settings_digest
 print(settings_digest(load_settings(None).check))
 """
-
-
-@dataclass
-class FakeChecker:
-    """Reports ``findings`` for the files it checks, as the check engine would.
-
-    ``meanwhile`` runs before each check, and ``fail`` raises on the first one.
-    """
-
-    findings: Sequence[Finding] = ()
-    measured: Mapping[str, frozenset[Path]] = field(
-        default_factory=dict[str, "frozenset[Path]"]
-    )
-    meanwhile: Callable[[], None] = lambda: None
-    fail: type[Exception] | None = None
-    interrupted: bool = False
-    checked: list[int] = field(default_factory=list[int])
-
-    def check(self, files: Sequence[ScannedFile]) -> CheckReport:
-        self.meanwhile()
-        if self.fail is not None:
-            error, self.fail = self.fail, None
-            raise error
-        self.checked.append(len(files))
-        paths = {scanned.path for scanned in files}
-        return CheckReport(
-            findings=tuple(f for f in self.findings if f.path in paths),
-            subjects=(),
-            measured={
-                name: frozenset(p for p in measured if p in paths)
-                for name, measured in self.measured.items()
-            },
-            files=len(files),
-            total_bytes=0,
-            checked=len(files),
-            cache_hits=0,
-            cache_misses=0,
-            duration_seconds=0,
-            interrupted=self.interrupted,
-            perf=MetricsRecorder(1).summary(),
-        )
 
 
 def _plan(

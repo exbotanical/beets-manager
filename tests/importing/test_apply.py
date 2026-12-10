@@ -31,6 +31,13 @@ from beets_manager.sharing.symlinks import SymlinkTree
 from tests.beets_env import AlbumSpec
 from tests.cli.albums import JPEG, PNG, AlbumFolder, release
 from tests.cli.harness import Harness
+from tests.discs.fakes import (
+    CONFIRMING_CTDB,
+    CONFIRMING_DETAIL,
+    VERIFYING,
+    FakeDiscDatabases,
+    rip_recordings,
+)
 from tests.editor import sheet
 from tests.plugins.fakesource import FakeCatalog, FakeRelease
 from tests.transcodes import CUTOFF_PCM, GENUINE_PCM
@@ -1117,5 +1124,31 @@ def test_an_album_within_its_share_of_cutoffs_imports_and_shares_with_a_warning(
         [
             "  warnings      1 file (transcode: 89 dB drop at 17 kHz)",
             *[f"{imported}: transcode: 89 dB drop at 17 kHz (warning)"] * 2,
+        ],
+    )
+
+
+def test_an_import_records_the_transcode_failures_that_the_discs_verified(
+    world: World,
+) -> None:
+    config = f'beets.config_dir = "{world.env.root}"'
+    world.harness = Harness(world.root, config, VERIFYING)
+    world.harness.disc_databases = FakeDiscDatabases(ctdb_entries=CONFIRMING_CTDB)
+    folder = world.folder("drumming", DRUMMING)
+    world.recordings = [*rip_recordings(folder), *world.recordings]
+    code = world.run([folder], CONFIRMED, [_noise(folder)])
+    asked = [p for p in world.harness.prompter.prompts if "justification" in p]
+    (record,) = _overrides(world)
+    evidence = CONFIRMING_DETAIL
+    assert (
+        code,
+        asked,
+        [line[DAY_LENGTH:].rsplit(" [", 1)[0] for line in record.splitlines()],
+    ) == (
+        ExitCode.OK,
+        [],
+        [
+            f" transcode {name}: 89 dB drop at 17 kHz. Justification: {evidence}"
+            for name in ("01 Part I.flac", "02 Part II.flac")
         ],
     )

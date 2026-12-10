@@ -16,6 +16,7 @@ from beets_manager.cli.codes import EXIT_CODES
 from beets_manager.cli.context import AppContext
 from beets_manager.config.loader import load_chosen_settings
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
+from beets_manager.discs.remote import HttpsDiscDatabases
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -59,6 +60,7 @@ def launch(
         runner=SubprocessRunner(children),
         children=children,
         shutdown=ShutdownController(partial(write_notice, notices, APP_NAME)),
+        disc_databases=HttpsDiscDatabases(),
         verbose=verbose,
         quiet=quiet,
         notices=notices,

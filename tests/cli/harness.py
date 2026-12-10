@@ -13,6 +13,7 @@ from rich.console import Console
 from beets_manager.cli.context import AppContext
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 from beets_manager.tools import Tool
+from tests.discs.fakes import UnreachableDiscDatabases
 from tests.editor import EditingPrompter, Pipe, Tty
 from tests.fakes import PipedRunner, version_recordings
 from tests.settings import isolated_settings
@@ -26,11 +27,14 @@ if TYPE_CHECKING:
 
     from beets_manager.cli.codes import ExitCode
     from beets_manager.config.model import Settings
+    from beets_manager.discs.databases import DiscDatabases
     from beets_manager.lookup.sources import MetadataSource
 
 type Recordings = Sequence[tuple[tuple[str, ...], Recording]]
 
 ALL_TOOLS = frozenset(Tool)
+DISC_SETTING = "check.transcode_disc_verification"
+NO_DISCS = f"{DISC_SETTING} = false"
 
 
 class Harness:
@@ -53,9 +57,12 @@ class Harness:
         self.notices: StringIO = StringIO()
         state = tmp_path / "state"
         sharing = f"import.share_on_import = {str(share_on_import).lower()}"
+        # The disc databases verify no transcode failure unless ``config`` sets it.
+        discs = [] if any(DISC_SETTING in line for line in config) else [NO_DISCS]
         self.settings: Settings = isolated_settings(
-            tmp_path, "resources.workers = 2", sharing, *config
+            tmp_path, "resources.workers = 2", sharing, *discs, *config
         )
+        self.disc_databases: DiscDatabases = UnreachableDiscDatabases()
         self.dirs: BeetsManagerDirs = BeetsManagerDirs(
             state, state, state, state, state
         )
@@ -85,6 +92,7 @@ class Harness:
             runner=PipedRunner([*recordings, *version_recordings()]),
             children=ChildRegistry(),
             shutdown=ShutdownController(partial(write_notice, notices, APP_NAME)),
+            disc_databases=self.disc_databases,
             search_path=self._search_path,
             sources=self.sources,
             output=Console(file=self.output, soft_wrap=True),

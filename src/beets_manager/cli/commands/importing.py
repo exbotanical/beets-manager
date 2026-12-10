@@ -49,7 +49,7 @@ from beets_manager.importing.apply import (
     values_in_use,
 )
 from beets_manager.importing.manual import ManualDescriber
-from beets_manager.importing.overrides import justified
+from beets_manager.importing.overrides import disc_verified, justified
 from beets_manager.importing.questions import Decision, Questions, Skipped
 from beets_manager.importing.replacement import replaced_target
 from beets_manager.importing.scope import RunScope
@@ -402,7 +402,9 @@ def _albums(
 ) -> list[AlbumImport]:
     """Return the imports of the admitted plans, hashing each release's files.
 
-    Each check failure that a plan's verdict overrides is justified first.
+    Each check failure that a plan's verdict overrides is justified first, and
+    each transcode failure that the disc databases verified is justified by their
+    evidence.
     """
     scanner = release_scanner(context)
     plans = [verdict.plan for verdict in accepted]
@@ -428,7 +430,10 @@ def _albums(
             )
         verdict = verdicts[album.folder]
         day = context.started.date()
-        overrides = justified(verdict, day, session.justifier.justify)
+        overrides = (
+            *disc_verified(verdict.plan, day),
+            *justified(verdict, day, session.justifier.justify),
+        )
         albums.append(replace(album, overrides=overrides))
     return albums
 

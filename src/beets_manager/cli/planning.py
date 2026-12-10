@@ -1,18 +1,22 @@
 from functools import cache
 from typing import TYPE_CHECKING
 
+from music_manager_runtime.dependencies import ensure_programs
 from music_manager_runtime.scan import PathPatterns
 
-from beets_manager.checks.checks import CHECK_TYPES
+from beets_manager.checks.checks import CHECK_TYPES, TranscodeCheck
 from beets_manager.checks.suite import CheckSuite
 from beets_manager.cli import render
 from beets_manager.cli.engines import check_engine
 from beets_manager.cli.library import result_stores
+from beets_manager.discs.decoder import PcmDecoder
+from beets_manager.discs.verification import DiscVerifier
 from beets_manager.plan.components.checks import (
     CheckComponent,
     Inspection,
     settings_digest,
 )
+from beets_manager.plan.components.discs import DiscVerifiedTranscodes
 from beets_manager.plan.components.lookups import (
     CompletenessComponent,
     LibraryComponent,
@@ -22,6 +26,7 @@ from beets_manager.plan.components.lookups import (
 from beets_manager.plan.runner import ComponentRunner
 from beets_manager.releases.release import ReleaseScanner
 from beets_manager.releases.selection import ReleaseSelector
+from beets_manager.tools import Tool, programs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -34,6 +39,7 @@ if TYPE_CHECKING:
     from beets_manager.plan.component import Component
     from beets_manager.plan.components.lookups import Lookup
     from beets_manager.plan.plan import Verdict
+    from beets_manager.releases.release import Release
     from beets_manager.releases.selection import Selection
 
 
@@ -65,7 +71,11 @@ def emit_release(context: AppContext, verdict: Verdict) -> None:
 
 
 def check_components(context: AppContext) -> list[Component]:
-    """Return one component per check, which share one run of the check engine."""
+    """Return one component per check, which share one run of the check engine.
+
+    With check.transcode_disc_verification, the disc databases verify each
+    release that fails the transcode check.
+    """
     settings = context.settings.check
     engine = cache(lambda: check_engine(context, CheckSuite.from_settings(settings)))
 
@@ -83,7 +93,35 @@ def check_components(context: AppContext) -> list[Component]:
         settings.transcode_max_share,
     )
     digest = settings_digest(settings)
-    return [CheckComponent(check, digest, inspection) for check in CHECK_TYPES]
+    components = [CheckComponent(check, digest, inspection) for check in CHECK_TYPES]
+    if not settings.transcode_disc_verification:
+        return list(components)
+    return [
+        disc_verified(context, component)
+        if component.check is TranscodeCheck
+        else component
+        for component in components
+    ]
+
+
+def disc_verified(context: AppContext, check: CheckComponent) -> Component:
+    """Return ``check`` with the disc databases verifying each of its failures."""
+
+    def decoder() -> PcmDecoder:
+        tools = ensure_programs(
+            programs([Tool.FFMPEG]), context.runner, context.search_path
+        )
+        return PcmDecoder(context.runner, tools.path(Tool.FFMPEG))
+
+    def starting(release: Release) -> None:
+        context.notify(render.verifying_discs(release.path))
+
+    verifier = DiscVerifier(
+        cache(decoder),
+        context.disc_databases,
+        context.settings.check.audio_extensions,
+    )
+    return DiscVerifiedTranscodes(check, verifier, context.shutdown, starting)
 
 
 def lookup_components(

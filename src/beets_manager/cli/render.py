@@ -1,4 +1,5 @@
 from collections import Counter, defaultdict
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.errors import AppError
@@ -8,6 +9,7 @@ from rich.text import Text
 from beets_manager.checks.checks import (
     NOT_MEDIA,
     NOT_OVERRIDABLE_SUFFIX,
+    OVERRIDDEN_SUFFIX,
     WARNING_SUFFIX,
     Severity,
     TypeCheck,
@@ -18,6 +20,7 @@ from beets_manager.files import file_extension
 from beets_manager.importing.proposals import describe_candidate
 from beets_manager.plan.component import Result
 from beets_manager.plan.components.checks import CheckResult
+from beets_manager.plan.components.discs import TranscodeResult
 from beets_manager.plan.components.lookups import MatchResult
 from beets_manager.plan.plan import Blocked, NotRun, judge, passed
 from beets_manager.text import plural
@@ -32,16 +35,21 @@ NO_RELEASE = "no release selected"
 EMPTY = "(empty)"
 ABSENT = "(absent)"
 SHARE_CHECK_FAILED = "a file failed a check, so it is not shared"
+VERIFIED = "verified"
+FINDING_SUFFIXES = {
+    Severity.WARNING: WARNING_SUFFIX,
+    Severity.OVERRIDDEN: OVERRIDDEN_SUFFIX,
+}
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
-    from pathlib import Path
 
     from music_manager_runtime.scan import ScannedFile
 
     from beets_manager.cache.store import CacheStats
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
+    from beets_manager.discs.verification import DiscCheck
     from beets_manager.doctor.probes import ProbeResult
     from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
     from beets_manager.importing.leftovers import Leftovers
@@ -95,6 +103,10 @@ def check_summary(report: CheckReport, *, deleted_on_import: bool = False) -> st
     if report.interrupted:
         parts.append("interrupted")
     return "; ".join(parts)
+
+
+def verifying_discs(path: Path) -> str:
+    return f"asking AccurateRip and CTDB about the transcode failures of {path}"
 
 
 def share_selection(selection: Selection) -> list[str]:
@@ -369,6 +381,8 @@ def _cell(state: State) -> str:
             return "blocked"
         case NotRun():
             return "-"
+        case TranscodeResult() if state.verified:
+            return VERIFIED
         case Result():
             return state.status.value
 
@@ -378,7 +392,7 @@ def _finding_lines(result: CheckResult, *, verbose: bool) -> list[str]:
         return []
     return [
         f"{FINDING_INDENT}{finding.path}: {finding.detail}"
-        + (WARNING_SUFFIX if finding.severity is Severity.WARNING else "")
+        + FINDING_SUFFIXES.get(finding.severity, "")
         for finding in result.findings
     ]
 
@@ -425,7 +439,27 @@ def _note_lines(plan: Plan) -> list[str]:
     if warned:
         counted = plural(len({finding.path for _, finding in warned}), "file")
         lines.append(_labelled("warnings", f"{counted} ({_warning_details(warned)})"))
+    if (transcode := plan.result(TranscodeResult)) is not None:
+        lines.extend(_disc_lines(transcode))
     return lines
+
+
+def _disc_lines(result: TranscodeResult) -> list[str]:
+    """Return a line per verified disc, or one line on the first unverified disc."""
+    if result.verified:
+        return [
+            _labelled("discs", f"transcode failures verified: {_disc_detail(disc)}")
+            for disc in result.discs
+        ]
+    unverified = next((disc for disc in result.discs if not disc.verified), None)
+    if unverified is None:
+        return []
+    detail = _disc_detail(unverified)
+    return [_labelled("discs", f"transcode failures not verified: {detail}")]
+
+
+def _disc_detail(disc: DiscCheck) -> str:
+    return disc.detail if disc.folder == Path() else f"{disc.folder}: {disc.detail}"
 
 
 def _warning_details(warned: Sequence[tuple[str, FileFinding]]) -> str:

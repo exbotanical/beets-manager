@@ -1,0 +1,4 @@
+<ctdb xmlns="http://db.cuetools.net/ns/mmd-1.0#" xmlns:ext="http://db.cuetools.net/ns/ext-1.0#">
+ <entry confidence="5" crc32="2ff392ab" hasparity="http://p.cuetools.net/6009623" id="6009623" npar="8" stride="5880" syndrome="ZiI6oV0+gDrRUhhqmBoJfw==" toc="0:6137:11020:19043:25654:32038:38927:52699:65446:72290:77378:85911:95886:102015:109907:114010:129518" trackcrcs="0eba909a 33f7351f c8ce5aee e537a48b e273cc22 228015ad 205a0f8d 0be76fe4 c9430fa4 6f75dbf6 6afb2d2e d749ce69 352a87f6 6d17be8f 81111e51 f581465e" />
+ <metadata />
+</ctdb>

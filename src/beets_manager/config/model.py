@@ -122,6 +122,9 @@ class CheckSettings(FrozenModel):
     cutoff_drop_db: Annotated[float, Field(gt=0)]
     # The share of a release's measured lossless files that may have a cutoff.
     transcode_max_share: Annotated[float, Field(ge=0, lt=1)]
+    # Ask AccurateRip and CTDB whether a release that fails the transcode check is
+    # a CD rip.
+    transcode_disc_verification: bool
     audible_dbfs: float
     min_sample_rate_hz: Annotated[int, Field(gt=0)]
     max_damaged_frames: Annotated[int, Field(ge=0)]

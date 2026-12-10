@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, ClassVar, override
 from music_manager_runtime.fs import sha256_file
 from music_manager_runtime.transaction import Phase, PhaseKind
 
-from beets_manager.checks.checks import Severity
+from beets_manager.checks.checks import Severity, TranscodeCheck
 from beets_manager.checks.overrides import (
     OVERRIDES_FIELD,
     Justified,
@@ -17,13 +17,14 @@ from beets_manager.importing.measurements import item_sources
 from beets_manager.importing.phase import AlbumRun, AlbumState
 from beets_manager.library.backend import AlbumAdded
 from beets_manager.plan.components.checks import CheckResult
+from beets_manager.plan.components.discs import TranscodeResult
 
 if TYPE_CHECKING:
     from datetime import date
     from pathlib import Path
 
     from beets_manager.checks.overrides import Justify
-    from beets_manager.plan.plan import Verdict
+    from beets_manager.plan.plan import Plan, Verdict
 
 
 def justified(verdict: Verdict, day: date, justify: Justify) -> tuple[Justified, ...]:
@@ -56,6 +57,29 @@ def justified(verdict: Verdict, day: date, justify: Justify) -> tuple[Justified,
             for failure in failures
         )
     return tuple(found)
+
+
+def disc_verified(plan: Plan, day: date) -> tuple[Justified, ...]:
+    """Return each transcode failure of ``plan`` that the disc databases verified.
+
+    The justification of each is the evidence of the databases on its disc.
+    """
+    result = plan.result(TranscodeResult)
+    if result is None or not result.verified:
+        return ()
+    evidence = {disc.folder: disc.detail for disc in result.discs}
+    return tuple(
+        Justified(
+            day=day,
+            check=TranscodeCheck.name,
+            path=finding.path,
+            detail=finding.detail,
+            justification=evidence[finding.path.parent],
+            key=finding.key,
+        )
+        for finding in result.findings
+        if finding.severity is Severity.OVERRIDDEN
+    )
 
 
 class OverridesPhase(Phase[AlbumRun, AlbumState]):

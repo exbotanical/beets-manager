@@ -25,6 +25,7 @@ from beets_manager.cli.context import AppContext
 from beets_manager.cli.engines import check_engine
 from beets_manager.dirs import BeetsManagerDirs
 from beets_manager.tools import Tool
+from tests.discs.fakes import UnreachableDiscDatabases
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
@@ -101,6 +102,7 @@ def _engine_case(state: Path, paths: Sequence[Path], workers: int) -> Generator[
         runner=SubprocessRunner(children),
         children=children,
         shutdown=ShutdownController(lambda _: None),
+        disc_databases=UnreachableDiscDatabases(),
         quiet=True,
     )
     with context:
