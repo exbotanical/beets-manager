@@ -1,17 +1,22 @@
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.actions import ActionRunner
+from music_manager_runtime.dependencies import ensure_programs
 from music_manager_runtime.scan import PathPatterns
 
 from beets_manager.cli import render
 from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.engines import album_checker
 from beets_manager.cli.justify import justifier
+from beets_manager.device.adb import attached_device
+from beets_manager.device.session import DeviceSync
+from beets_manager.device.syncthing import SyncthingApi, gui_access
 from beets_manager.errors import LinkCollisionError, RuleError, ShareError
 from beets_manager.sharing.overriding import Overriding
 from beets_manager.sharing.service import ShareService, ShareSettings
 from beets_manager.sharing.store import RuleStore
 from beets_manager.sharing.trees import link_tree
+from beets_manager.tools import Tool, programs
 
 if TYPE_CHECKING:
     from beets_manager.cli.context import AppContext
@@ -65,6 +70,39 @@ def target_service(
         runner=ActionRunner(dry_run=dry_run, emit=context.emit, echo=True),
         settings=ShareSettings(dry_run),
     )
+
+
+def sync_device(context: AppContext, name: str, *, dry_run: bool) -> None:
+    """Make the folder of the target's device equal the target's root.
+
+    Nothing happens when the target has no device, or when its device is not
+    attached. A dry run prints the changes against the root as it is now. The
+    caller holds the mutation lock unless ``dry_run``.
+    """
+    target = context.settings.share.targets[name]
+    if (settings := target.device) is None:
+        return
+    tools = ensure_programs(programs([Tool.ADB]), context.runner, context.search_path)
+    device = attached_device(context.runner, tools.path(Tool.ADB), settings.model)
+    if device is None:
+        context.notify(render.device_absent(name, settings.model))
+        return
+    access = gui_access(settings.syncthing_config)
+    context.redactor.add((access.api_key,))
+    session = DeviceSync(
+        settings=settings,
+        root=target.root,
+        device=device,
+        syncthing=SyncthingApi(access),
+        emit=context.emit,
+        notify=context.notify,
+        stop_if_draining=context.shutdown.stop_if_draining,
+    )
+    context.notify(render.device_start(settings.model, settings.path))
+    if dry_run:
+        context.notify(render.device_preview(session.preview()))
+        return
+    context.notify(render.device_summary(settings.model, session.run()))
 
 
 def report_sync(context: AppContext, name: str, report: SyncReport) -> ExitCode:

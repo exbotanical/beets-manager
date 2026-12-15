@@ -20,6 +20,7 @@ ANY_VERSION = SpecifierSet()
 
 
 class Tool(StrEnum):
+    ADB = "adb"
     BEET = "beet"
     CLAMDSCAN = "clamdscan"
     CLAMSCAN = "clamscan"
@@ -38,6 +39,14 @@ def program_table() -> Mapping[Tool, ExternalProgram[Tool]]:
     """
     clamav = re.compile(rf"^ClamAV {VERSION_NUMBER}", re.MULTILINE)
     return {
+        Tool.ADB: ExternalProgram(
+            Tool.ADB,
+            ("version",),
+            re.compile(
+                rf"^Android Debug Bridge version {VERSION_NUMBER}", re.MULTILINE
+            ),
+            ANY_VERSION,
+        ),
         # beet opens its library, and migrates it, before it runs any command, so
         # this command opens an empty library of its own.
         Tool.BEET: ExternalProgram(

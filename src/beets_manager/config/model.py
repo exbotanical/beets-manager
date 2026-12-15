@@ -1,7 +1,7 @@
 import re
 from enum import StrEnum
 from itertools import pairwise
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated
 
 from music_manager_runtime.config import (
@@ -90,9 +90,42 @@ class LinkKind(StrEnum):
 type TargetName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
 
 
+def _absolute_device_path(path: PurePosixPath) -> PurePosixPath:
+    if not path.is_absolute():
+        message = "must be an absolute path on the device"
+        raise ValueError(message)
+    return path
+
+
+type DevicePath = Annotated[PurePosixPath, AfterValidator(_absolute_device_path)]
+
+
+class DeviceSettings(FrozenModel):
+    """The Android device, attached over USB, that receives a copy of the share root.
+
+    Syncthing-Fork on the device also syncs the root from the Syncthing of this
+    computer, through the folder ``syncthing_folder``.
+    """
+
+    # The model that adb devices -l reports, such as FiiO_M21.
+    model: str
+    # The folder on the device that holds the copy.
+    path: DevicePath
+    # The ID of the Syncthing folder that sends the share root to the device.
+    syncthing_folder: str
+    # The device ID of the device in this computer's Syncthing.
+    syncthing_device: str
+    # The Android package of Syncthing-Fork, which receives the STOP and FOLLOW
+    # broadcasts.
+    syncthing_package: str
+    # The config.xml of this computer's Syncthing, which holds the API key.
+    syncthing_config: AbsolutePath
+
+
 class ShareTarget(FrozenModel):
     links: LinkKind
     root: AbsolutePath
+    device: DeviceSettings | None = None
 
 
 class SharingSettings(FrozenModel):

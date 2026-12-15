@@ -39,3 +39,7 @@ class NoAnswerError(AppError):
 
 class EditorError(AppError):
     """The import sheet was left unedited, so nothing is imported."""
+
+
+class DeviceError(AppError):
+    """A device that receives a copy of a share, or its Syncthing, fails a step."""

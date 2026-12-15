@@ -30,6 +30,11 @@ BEETS_RANGE = program_table()[Tool.BEET].supported
         (Tool.FFPROBE, "ffprobe version 6.1.1-3ubuntu5+esm15", ("6.1.1", None)),
         (Tool.FILE, "file-5.45\nmagic file from /etc/magic", ("5.45", None)),
         (Tool.FLAC, "flac 1.4.3", ("1.4.3", None)),
+        (
+            Tool.ADB,
+            "Android Debug Bridge version 1.0.41\nVersion 37.0.1",
+            ("1.0.41", None),
+        ),
         (Tool.CLAMSCAN, "ClamAV 1.4.2/27463/Tue Nov 24 22:26:59 2026", ("1.4.2", None)),
         (Tool.CLAMDSCAN, "ClamAV 1.4.2", ("1.4.2", None)),
         (Tool.BEET, f"beets version {beets_version}\nPython", (beets_version, None)),

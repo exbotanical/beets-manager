@@ -57,7 +57,7 @@ them. An invalid file stops every command with exit code 2.
 | Table                  | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                                                                                                                                   |
-| `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in); the Sharing section describes targets                                                                                                                                                                                                                                                                                                                                                                                         |
+| `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in), `device` (an Android device over USB that receives a copy of the root; see [Devices](#devices)); the Sharing section describes targets                                                                                                                                                                                                                                                                                        |
 | `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                                                                                                                                                                                                                                                             |
 | `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `transcode_disc_verification` (`true` or `false`, default `true`; see Disc verification), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
@@ -702,6 +702,65 @@ library's file system at the time of the sync. Any other file stays as it is, an
 such a file at the path of a wanted link stops the sync with exit code 1. A listed
 link that no longer exists is removed from the record on the next sync. A
 `symlink` target changes only symlinks.
+
+### Devices
+
+A target's `[share.targets.NAME.device]` table names an Android device that holds
+a copy of the target's root, and that Syncthing-Fork on the device also keeps
+equal to the root through a Syncthing folder of this computer. When the device is
+attached over USB, `share sync`, `share add`, and `share remove` copy the root to
+it after they change the links; the share step of `import` does not. When it is
+not attached, they change the links only and print that it is not attached.
+
+| Key                 | Value                                                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `model`             | the model that `adb devices -l` lists, such as `FiiO_M21`                                                                                  |
+| `path`              | the folder on the device that holds the copy and that Syncthing-Fork syncs, such as `/storage/external_sd/Music`                           |
+| `syncthing_folder`  | the ID of the Syncthing folder of this computer that sends the root                                                                        |
+| `syncthing_device`  | the device ID of the device in this computer's Syncthing                                                                                   |
+| `syncthing_package` | the Android package of Syncthing-Fork, `com.github.catfriend1.syncthingandroid`                                                            |
+| `syncthing_config`  | the `config.xml` of this computer's Syncthing, such as `~/.local/state/syncthing/config.xml`; the GUI address and API key are read from it |
+
+The copy needs `adb`, USB debugging that the device allows for this computer, a
+Syncthing GUI over plain HTTP on this computer, and, in Syncthing-Fork on the
+device, **Settings > Behaviour > Service Control by Broadcast** turned on. That
+setting lets the copy stop Syncthing on the device and let it run again; without
+it, the copy fails at step 2.
+
+The copy runs these steps within the lock that the sync holds:
+
+1. It scans the folder in this computer's Syncthing and waits for the scan to end.
+2. It sends Syncthing-Fork the STOP broadcast and waits until Syncthing on the
+   device has stopped. Syncthing that still runs after 30 seconds fails the copy.
+3. It makes the device's folder equal the root: it removes each file and folder
+   that the root does not have, then copies each file that the device lacks or
+   whose size or modification time differs, by one second or more. `adb push`
+   keeps a file's modification time to the second, and Syncthing on Android
+   accepts a difference of up to two seconds as the same file.
+4. It lists the device's folder again and repeats step 3 once for any difference.
+   A difference that remains fails the copy.
+5. It sends the FOLLOW broadcast, so that Syncthing on the device runs under its
+   run conditions again.
+6. It waits, without a time limit, until this computer's Syncthing reports that
+   the device has every file and deletion of the folder, and prints the progress
+   meanwhile. Syncthing on the device must reach this computer over the network.
+
+Syncthing on the device hashes each copied file before it accepts the file as the
+version of this computer, and until then it treats the file as a local change. A
+change of that file in the root would then make the device keep its copy as a
+conflict copy, a duplicate in the player's library. Step 6 holds the lock until
+the device has accepted every file, so no import or sync changes the root before.
+
+The device's folder holds the root and nothing else. The copy removes every other
+file in it, such as Syncthing's temporary files, its conflict copies, and
+`.stversions`, and keeps `.stfolder`, `.stignore`, and `.thumbnails` at its top.
+Paths of the root that differ only in case stop the copy before step 3, because
+the device's file system stores them as one path. A failure after step 2, and
+Ctrl+C at any later step, leave Syncthing on the device stopped, so that it cannot
+turn a file that differs from this computer's into a conflict copy; the next copy
+runs every step again and lets it run. The command then exits with code 1, or
+130 after Ctrl+C. `--dry-run` prints the device's changes against the root as it
+is before the sync, and changes nothing on the device or in either Syncthing.
 
 ## Check overrides
 

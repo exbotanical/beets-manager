@@ -74,6 +74,10 @@ def version_recordings(
 ) -> list[tuple[tuple[str, ...], Recording]]:
     return [
         (
+            ("*/adb", "version"),
+            Recording(stdout=b"Android Debug Bridge version 1.0.41\nVersion 37.0.1\n"),
+        ),
+        (
             ("*/beet", "version"),
             Recording(stdout=f"beets version {beets_version}\nPython\n".encode()),
         ),

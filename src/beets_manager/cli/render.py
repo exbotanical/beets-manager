@@ -43,12 +43,15 @@ FINDING_SUFFIXES = {
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from pathlib import PurePosixPath
 
     from music_manager_runtime.scan import ScannedFile
 
     from beets_manager.cache.store import CacheStats
     from beets_manager.checks.checks import Finding
     from beets_manager.checks.engine import CheckReport
+    from beets_manager.device.mirror import MirrorPlan
+    from beets_manager.device.session import DeviceReport
     from beets_manager.discs.verification import DiscCheck
     from beets_manager.doctor.probes import ProbeResult
     from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
@@ -191,6 +194,29 @@ def share_summary(report: SyncReport) -> str:
     if report.recorded:
         summary += f"; recorded {plural(report.recorded, 'check override')}"
     return summary
+
+
+def device_absent(name: str, model: str) -> str:
+    return f"the {model} is not attached; share {name} changed the links only"
+
+
+def device_start(model: str, path: PurePosixPath) -> str:
+    return f"the {model} is attached; its copy of the share is {path}"
+
+
+def device_preview(plan: MirrorPlan) -> str:
+    removals = len(plan.deletions) + len(plan.folders)
+    return (
+        f"{plural(len(plan.copies), 'file')} would be copied;"
+        f" {plural(removals, 'path')} would be removed"
+    )
+
+
+def device_summary(model: str, report: DeviceReport) -> str:
+    return (
+        f"copied {plural(report.copied, 'file')}; removed"
+        f" {plural(report.removed, 'path')}; Syncthing on the {model} has the share"
+    )
 
 
 def outcome(*, passed: bool, subject: str) -> Text:

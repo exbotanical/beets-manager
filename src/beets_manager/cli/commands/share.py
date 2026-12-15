@@ -12,7 +12,7 @@ from beets_manager.cli.codes import ExitCode
 from beets_manager.cli.context import AppContext
 from beets_manager.cli.justify import justifier
 from beets_manager.cli.library import live_library, mutating
-from beets_manager.cli.sharing import report_sync, target_service
+from beets_manager.cli.sharing import report_sync, sync_device, target_service
 from beets_manager.config.loader import load_chosen_settings
 from beets_manager.dirs import APP_NAME, BeetsManagerDirs
 from beets_manager.sharing.overriding import Overriding
@@ -259,4 +259,6 @@ def _sync(
     context.notify(render.share_start(plan))
     for rule in plan.stopped:
         context.warn(render.share_stopped(rule))
-    return report_sync(context, name, service.apply(plan, overriding))
+    code = report_sync(context, name, service.apply(plan, overriding))
+    sync_device(context, name, dry_run=service.settings.dry_run)
+    return code
