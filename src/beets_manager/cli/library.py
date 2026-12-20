@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.lock import Flock
 
 from beets_manager.adapter.beets.compatibility import BeetsGuard
+from beets_manager.adapter.beets.groups import BeetsReleaseGroups
 from beets_manager.adapter.beets.runtime import NO_OVERLAY, Additions, BeetsRuntime
 from beets_manager.cli import render
 from beets_manager.cli.sharing import share_imported
@@ -12,6 +13,7 @@ from beets_manager.importing.phase import AlbumServices, FolderRules
 from beets_manager.importing.scope import RunScope
 from beets_manager.journal.journal import album_journals
 from beets_manager.journal.recovery import AlbumRecovery
+from beets_manager.lookup.groups import GroupLookup
 from beets_manager.lookup.sources import MANUAL
 from beets_manager.plan.component import Store
 from beets_manager.plan.store import ResultStore
@@ -63,7 +65,10 @@ def scratch_library(
     progress.begin(COPYING, 1, size)
     progress.started(live)
     try:
-        library, matcher = runtime.open_scratch(scratch_dir, sources)
+        groups = GroupLookup(
+            BeetsReleaseGroups(), context.settings.lookup.group_release_limit
+        )
+        library, matcher = runtime.open_scratch(scratch_dir, sources, groups)
         progress.flushed(size)
         progress.finished(live)
     finally:

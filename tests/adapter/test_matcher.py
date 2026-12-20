@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from beets import config
 
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
@@ -10,13 +11,15 @@ from beets_manager.library.backend import (
     MatchReport,
     NoMatch,
     PlannedFile,
+    SourceFailure,
     Track,
 )
+from beets_manager.lookup.groups import GroupLookup, Version
 from beets_manager.lookup.sources import SOURCES, Sources
 from tests.audio import write_flac
 from tests.beets_env import AlbumSpec
 from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack
-from tests.sources import DISCOGS_SOURCES, TEST_SOURCES
+from tests.sources import DISCOGS_SOURCES, NO_GROUPS, TEST_SOURCES, FakeGroups
 
 if TYPE_CHECKING:
     from beets_manager.adapter.beets.matcher import BeetsMatcher
@@ -66,11 +69,16 @@ def _folder(env: BeetsEnv, genres: str = "Minimalism") -> list[Path]:
 
 
 def _scratch(
-    env: BeetsEnv, tmp_path: Path, sources: Sources | None = None
+    env: BeetsEnv,
+    tmp_path: Path,
+    sources: Sources | None = None,
+    groups: GroupLookup = NO_GROUPS,
 ) -> tuple[LibraryBackend, BeetsMatcher]:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    return env.runtime.open_scratch(scratch, sources or Sources.of(TEST_SOURCES))
+    return env.runtime.open_scratch(
+        scratch, sources or Sources.of(TEST_SOURCES), groups
+    )
 
 
 def test_match_by_id_reports_the_release_and_previews_paths(
@@ -272,3 +280,98 @@ def test_preview_without_a_match_raises(beets_env: BeetsEnv, tmp_path: Path) -> 
     _, matcher = _scratch(beets_env, tmp_path)
     with pytest.raises(LibraryError):
         _ = matcher.preview(None)
+
+
+DRUMMING_GROUP = "group:drumming"
+ON_VINYL = Version("rel-other", ('12" Vinyl',))
+ON_CD = Version("rel-drumming", ("CD",))
+
+
+@pytest.mark.parametrize(
+    ("versions", "limit", "expected"),
+    [
+        ((ON_VINYL, ON_CD), 10, ["rel-drumming", "rel-other"]),
+        ((ON_CD, ON_VINYL), 1, ["rel-drumming"]),
+        (
+            (Version("rel-drumming", ("Vinyl",)), Version("rel-other", ("File",))),
+            1,
+            ["rel-other"],
+        ),
+    ],
+    ids=["every-release-scored", "sided-media-last", "limit-keeps-digital-first"],
+)
+def test_a_group_id_matches_against_the_releases_of_the_group(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    versions: tuple[Version, ...],
+    limit: int,
+    expected: list[str],
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[DRUMMING, OTHER]))
+    groups = GroupLookup(FakeGroups({"drumming": versions}), limit)
+    _, matcher = _scratch(beets_env, tmp_path, groups=groups)
+    report = matcher.match(_folder(beets_env), DRUMMING_GROUP)
+    assert isinstance(report, MatchReport)
+    assert [c.release_id for c in report.candidates] == expected
+
+
+@pytest.mark.parametrize(
+    ("listed", "failed"),
+    [({}, ("FakeSource",)), ({"drumming": ()}, ())],
+    ids=["group-lookup-fails", "group-without-releases"],
+)
+def test_a_group_whose_releases_are_not_listed_matches_nothing(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    listed: dict[str, tuple[Version, ...]],
+    failed: tuple[str, ...],
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=[DRUMMING]))
+    groups = GroupLookup(FakeGroups(listed), limit=10)
+    _, matcher = _scratch(beets_env, tmp_path, groups=groups)
+    outcome = matcher.match(_folder(beets_env), DRUMMING_GROUP)
+    assert isinstance(outcome, NoMatch)
+    assert outcome.failed_sources == failed
+
+
+CASSETTE = Version("rel-cassette", ("Cassette",))
+
+
+@pytest.mark.parametrize(
+    ("extra", "listed", "expected"),
+    [
+        ({"releasegroup_id": "g1"}, {"g1": (CASSETTE, ON_VINYL)}, True),
+        ({"releasegroup_id": "g1"}, {"g1": (CASSETTE, ON_CD)}, False),
+        ({"releasegroup_id": "g1"}, {"g1": SourceFailure("timed out")}, False),
+        ({"media": "Cassette"}, {}, True),
+        ({"media": "Digital Media"}, {}, False),
+        ({}, {}, False),
+    ],
+    ids=[
+        "group-only-sided",
+        "group-also-on-cd",
+        "group-not-listed",
+        "no-group-cassette",
+        "no-group-digital",
+        "no-group-no-media",
+    ],
+)
+def test_a_match_is_sided_when_every_release_of_its_group_has_sides(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    extra: dict[str, str],
+    listed: dict[str, tuple[Version, ...] | SourceFailure],
+    *,
+    expected: bool,
+) -> None:
+    release = DRUMMING.model_copy(update={"extra": extra})
+    beets_env.write_releases(FakeCatalog(releases=[release]))
+    config["paths"]["default"].set("$albumartist/$album/$sided $title")
+    groups = GroupLookup(FakeGroups(listed), limit=10)
+    _, matcher = _scratch(beets_env, tmp_path, groups=groups)
+    report = matcher.match(_folder(beets_env), "rel-drumming")
+    assert isinstance(report, MatchReport)
+    assert (report.sided, matcher.preview(None)[0].destination.name) == (
+        expected,
+        f"{expected} Part I.flac",
+    )

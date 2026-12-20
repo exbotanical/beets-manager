@@ -83,6 +83,8 @@ class MatchReport:
     minimum_similarity: float
     # The metadata sources whose search or lookup failed, so the match lacks them.
     failed_sources: tuple[str, ...] = ()
+    # Whether every release of the best candidate's release group has sides.
+    sided: bool = False
 
     @property
     def best(self) -> Candidate:

@@ -713,6 +713,7 @@ def test_a_dry_run_prints_the_changes_and_makes_none(world: World) -> None:
             "  copy 02.flac -> Steve Reich/Drumming/02 Part II.flac",
             "  set category = noise",
             "  set missing = 0",
+            "  set sided = False",
             "  set genres = (none)",
             "  deleted: rip.log",
             f"  remove {one}",

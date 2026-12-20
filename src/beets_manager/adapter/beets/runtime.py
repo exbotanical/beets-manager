@@ -16,6 +16,7 @@ from music_manager_runtime.errors import ConfigError
 from beets_manager.adapter.beets.gateway import BeetsLibrary
 from beets_manager.adapter.beets.importer import BeetsAlbumImporter
 from beets_manager.adapter.beets.matcher import BeetsMatcher
+from beets_manager.adapter.beets.rematch import BeetsRematcher
 from beets_manager.adapter.beets.retag import BeetsRetagger
 from beets_manager.adapter.beets.scratch import copy_library
 from beets_manager.adapter.beets.tags import source_tags
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
     from beets_manager.adapter.beets.compatibility import BeetsGuard
     from beets_manager.config.model import BeetsSettings
+    from beets_manager.lookup.groups import GroupLookup
     from beets_manager.lookup.sources import MetadataSource, Sources
 
 log = logging.getLogger(__name__)
@@ -116,9 +118,25 @@ class BeetsRuntime:
         return frozenset(plugin.name for plugin in plugins.find_plugins())
 
     def open_scratch(
-        self, scratch_dir: Path, sources: Sources
+        self, scratch_dir: Path, sources: Sources, groups: GroupLookup
     ) -> tuple[BeetsLibrary, BeetsMatcher]:
         """Open a copy of the live library; previews change only the copy."""
+        library = self._open_copy(scratch_dir)
+        scratch = scratch_dir / SCRATCH_DATABASE
+        return BeetsLibrary(library), BeetsMatcher(
+            library, partial(self._fork, scratch), sources, groups
+        )
+
+    def open_rematcher(
+        self, sources: Sources, groups: GroupLookup, scratch_dir: Path | None
+    ) -> tuple[BeetsLibrary, BeetsRematcher]:
+        """Open the live library, or a copy in ``scratch_dir``, and a rematcher."""
+        library = (
+            self._open_live() if scratch_dir is None else self._open_copy(scratch_dir)
+        )
+        return BeetsLibrary(library), BeetsRematcher(library, sources, groups)
+
+    def _open_copy(self, scratch_dir: Path) -> Library:
         live = self.library_path
         if not live.is_file():
             message = f"no beets library at {live}"
@@ -131,10 +149,7 @@ class BeetsRuntime:
         except sqlite3.Error as error:
             message = f"cannot copy the beets library {live}: {error}"
             raise LibraryError(message) from None
-        library = self._open(scratch)
-        return BeetsLibrary(library), BeetsMatcher(
-            library, partial(self._fork, scratch), sources
-        )
+        return self._open(scratch)
 
     @contextmanager
     def _fork(self, scratch: Path) -> Generator[Library]:

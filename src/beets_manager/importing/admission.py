@@ -111,6 +111,7 @@ def album_import(
         genres=proposals.genres,
         missing=0 if completeness is None else completeness.missing,
         missing_note="" if completeness is None else completeness.missing_note,
+        sided=match.sided,
         replacement=replacement,
         denied_genres=proposals.denied,
         source_fields={} if source is None else source.import_fields(),

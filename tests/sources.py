@@ -1,6 +1,15 @@
-from typing import ClassVar
+import re
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, ClassVar
 
+from beets_manager.library.backend import SourceFailure
+from beets_manager.lookup.groups import GroupLookup
 from beets_manager.lookup.sources import SOURCES, Discogs, MetadataSource
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from beets_manager.lookup.groups import Version
 
 
 class FakeSource(MetadataSource):
@@ -9,6 +18,7 @@ class FakeSource(MetadataSource):
     name: ClassVar[str] = "fakesource"
     label: ClassVar[str] = "FakeSource"
     id_field: ClassVar[str] = "mb_albumid"
+    group_pattern: ClassVar[re.Pattern[str] | None] = re.compile(r"^group:(.+)$")
 
 
 class FakeDiscogs(Discogs):
@@ -18,6 +28,25 @@ class FakeDiscogs(Discogs):
     label: ClassVar[str] = "FakeSource"
 
 
+@dataclass(frozen=True, slots=True)
+class FakeGroups:
+    """Lists the releases of each group by its ID, as a source's server would.
+
+    A group that it does not list fails, as one that the server does not have.
+    """
+
+    listed: Mapping[str, tuple[Version, ...] | SourceFailure] = field(
+        default_factory=dict[str, "tuple[Version, ...] | SourceFailure"]
+    )
+
+    def versions(
+        self, source: MetadataSource, group_id: str
+    ) -> tuple[Version, ...] | SourceFailure:
+        failure = SourceFailure(f"{source.label} has no release group {group_id}")
+        return self.listed.get(group_id, failure)
+
+
 # Adding a source takes its class and this one entry.
 TEST_SOURCES = (*SOURCES, FakeSource())
 DISCOGS_SOURCES = (*SOURCES, FakeDiscogs())
+NO_GROUPS = GroupLookup(FakeGroups(), limit=10)

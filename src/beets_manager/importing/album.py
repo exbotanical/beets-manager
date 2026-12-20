@@ -49,7 +49,7 @@ class AlbumImport:
     ``denied_genres`` the genres that the vocabulary kept out of ``genres``, and
     ``overrides`` each check failure that --skip-check accepted, by the file's path
     in ``folder``. ``source_fields`` are the fields that the source of the release
-    sets.
+    sets. ``sided`` is whether every release of its release group has sides.
     """
 
     import_id: str
@@ -62,6 +62,7 @@ class AlbumImport:
     genres: tuple[Proposed, ...]
     missing: int
     missing_note: str
+    sided: bool = False
     replacement: Replacement | None = None
     denied_genres: tuple[str, ...] = ()
     overrides: tuple[Justified, ...] = ()

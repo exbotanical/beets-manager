@@ -59,7 +59,7 @@ them. An invalid file stops every command with exit code 2.
 | `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                                                                                                                                   |
 | `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in), `device` (an Android device over USB that receives a copy of the root; see [Devices](#devices)); the Sharing section describes targets                                                                                                                                                                                                                                                                                        |
 | `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`                                                                                                                                                                                                                                                                                                                                                                                             |
+| `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`, `group_release_limit` (see Metadata sources)                                                                                                                                                                                                                                                                                                                                               |
 | `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `transcode_disc_verification` (`true` or `false`, default `true`; see Disc verification), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
 | `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, share the albums that it imported in every share target and remove the links of the albums that it replaced; the Commands section describes it)                                                                                                                                                                                                |
 | `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                                                                                                                                               |
@@ -228,6 +228,30 @@ that contains a release ID, such as `https://musicbrainz.org/release/ID`; Discog
 takes the release number as `123`, `r123`, or `[r123]`, or a `discogs.com` release
 URL.
 
+An ID can name a release group instead: a MusicBrainz release group by its URL,
+`https://musicbrainz.org/release-group/ID`, or a Discogs master as `m123`, `[m123]`,
+or a `discogs.com` master URL. A bare MBID names a release. beets-manager lists the
+releases of the group with the format of each of their media, and beets scores at
+most `lookup.group_release_limit` of them, by default 10: the born-digital releases
+(MusicBrainz `Digital Media`, Discogs `File`) first, then those of other media
+without sides, such as CDs, then those whose every medium has sides, each in the
+order that the source lists them. The release that scores best is the match. A
+group that the source cannot list, or that has no release, matches nothing.
+
+Media with sides number their tracks by side, as `A1`, `B2`, or `C`: vinyl,
+cassette, shellac, acetate, flexi-disc, lathe cut, microcassette, cartridge,
+PlayTape, HiPac, Elcaset, DCC, reel-to-reel, and Edison and Pathé discs, by the
+format names of MusicBrainz and Discogs with any size such as `12"` ignored; the
+Discogs formats `Box Set` and `All Media` count as no medium. A match is sided
+when every release of its release group is on media with sides, as with an album
+issued only on cassette; a release of no group is the only release of its music,
+and its medium decides. A release of no known format counts as one without sides,
+and so does every release of a group that the source cannot list, after a warning.
+`import` sets the album and item field `sided` to `True` or `False`, which the beets
+path formats can read; a beets configuration that reads it declares it in `types`
+as `sided: bool`, because beets reads an undeclared field as text, and the text
+`False` is true in an inline field.
+
 ## Commands
 
 Results go to stdout; progress and notices go to stderr. On a terminal, each phase
@@ -293,6 +317,11 @@ beets-manager share sync soulseek --skip-check '*/Drumming/cover.jpg' --reason '
 beets-manager write albumartist:Reich --dry-run
 beets-manager write albumartist:Reich
 
+# Set sided on every library album, and rematch the vinyl and cassette releases
+# of the albums outside the category Jazz to releases without sides.
+beets-manager rematch --keep category:Jazz --dry-run
+beets-manager rematch --keep category:Jazz
+
 # Decode and test library files to find damage on disk.
 beets-manager audit 'albumartist:Godz'
 
@@ -336,16 +365,16 @@ selected release, or skipped a release only because an answer declined it, and
 with code 1 when it skipped a release for any other reason or an album failed to
 import.
 
-`import --id ID` matches its one release against the release that ID names, at any
-similarity. The cache keeps that match under the ID, and only a run with the same
+`import --id ID` matches its one release against the release that ID names, or
+against the releases of the release group that it names, at any similarity. The cache keeps that match under the ID, and only a run with the same
 `--id` reads it: `status` shows the release's `match` as not run, and an `import`
 without `--id`, such as `import --identify`, matches the release again.
 
 `import --identify` asks about each release whose plan fails only because no
 release fits it, as every source answered: beets found no candidate, or the
 best candidate is below the similarity threshold. It prints the release with its
-reason and best candidate, and asks `MusicBrainz or Discogs release ID, or m to describe it (Enter skips, q quits):`, which names the searched sources. An ID matches the release
-against that release, as `import --id` does, and prints its new plan; `m`
+reason and best candidate, and asks `MusicBrainz or Discogs release ID, or m to describe it (Enter skips, q quits):`, which names the searched sources. An ID, of a release or of a release group,
+matches the release as `import --id` does, and prints its new plan; `m`
 describes the release in a sheet, as [Manual releases](#manual-releases) describes.
 When the plan is accepted, the release is imported with the others, and otherwise
 the command asks again. Enter moves to the next release; `q`, the end of standard input, or
@@ -600,6 +629,37 @@ import of the same release; the library keeps the ID in that field only, and
 when set, as the tag SOURCE, and a source that is an http or https URL also as the
 tag URL.
 `--id manual-HEX` matches a release against its stored sheet.
+
+### Rematching library albums
+
+`beets-manager rematch [QUERY] [--keep QUERY] [--dry-run]` gives each library album
+that the first query selects, every album without one, the field `sided`, as
+`import` does, from the releases of its release group. A MusicBrainz album names its
+group in `mb_releasegroupid`; for an album of another source, the source is asked
+for the album's release, which names its group. An album whose release has sides,
+by the `media` of its items, and whose group has releases without sides, is matched
+against at most `lookup.group_release_limit` of those releases, in the order that
+[Metadata sources](#metadata-sources) gives, unless `--keep` selects it. The files
+are scored as a download's are: the scored copies of the items lack the fields of
+their release, such as its IDs, label, catalogue number, media, disc, and year.
+
+The best release replaces the album's release when it fits at the similarity that
+`import` requires, every file matches a track, every track matches a file, and the
+tracks keep their order. The album and its items get that release's metadata and
+the fields of its source's imports, and keep `category`, `genres`, `missing`, and
+`missing_note`. Otherwise the album keeps its release, and the command lists it with
+the reason as `review ARTIST - ALBUM: FOLDER: REASON`; the album still gets `sided`.
+An album whose group the source cannot list gets no `sided` and is listed for
+review as well.
+
+The command then writes the tags of each rematched album's files and moves each
+file whose path changes, such as `A1 Seventeen.flac` to `01 Seventeen.flac`, and
+the album's art. It prints each changed album with its `sided` change, its release
+change and the new release's similarity, and each move; then a summary, and, when
+files moved, the `share sync` command of each share target, whose links name the
+old paths. `--dry-run` makes every change in a copy of the library and none in the
+library or its files. The command takes the exclusive lock unless `--dry-run` is
+given, and exits with code 1 when an album is listed for review.
 
 ### Tags
 

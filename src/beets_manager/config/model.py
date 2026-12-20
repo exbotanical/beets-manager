@@ -142,6 +142,8 @@ class LookupSettings(FrozenModel):
     # None keeps the discogs.search_limit of the beets configuration.
     discogs_search_limit: Annotated[int, Field(ge=1)] | None = None
     stop_after_source_errors: Annotated[int, Field(ge=1)]
+    # The most releases of a release group that a match against the group scores.
+    group_release_limit: Annotated[int, Field(ge=1)]
 
 
 class CheckSettings(FrozenModel):

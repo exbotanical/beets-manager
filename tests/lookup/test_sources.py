@@ -64,3 +64,32 @@ def test_only_a_source_other_than_musicbrainz_empties_the_musicbrainz_ids(
 
 def test_the_registry_holds_musicbrainz_discogs_and_the_manual_source() -> None:
     assert [type(source) for source in SOURCES] == [MusicBrainz, Discogs, Manual]
+
+
+GROUP_MBID = "5c1a2b3d-1111-2222-3333-444455556666"
+
+
+@pytest.mark.parametrize(
+    ("source", "text", "expected"),
+    [
+        (
+            MusicBrainz(),
+            f"https://musicbrainz.org/release-group/{GROUP_MBID}",
+            GROUP_MBID,
+        ),
+        (MusicBrainz(), f"https://musicbrainz.org/release/{GROUP_MBID}", None),
+        (MusicBrainz(), GROUP_MBID, None),
+        (Discogs(), "m123", "123"),
+        (Discogs(), "[m123]", "123"),
+        (Discogs(), "https://www.discogs.com/master/123-Ladytron-Witching-Hour", "123"),
+        (Discogs(), "https://www.discogs.com/Ladytron-Witching-Hour/master/123", "123"),
+        (Discogs(), "123", None),
+        (Discogs(), "r123", None),
+        (Discogs(), "https://www.discogs.com/release/123-Ladytron", None),
+        (MANUAL, "m123", None),
+    ],
+)
+def test_each_source_reads_the_ids_of_its_release_groups(
+    source: MetadataSource, text: str, expected: str | None
+) -> None:
+    assert source.group_id(text) == expected

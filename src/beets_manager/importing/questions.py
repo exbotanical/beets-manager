@@ -8,6 +8,7 @@ from beets_manager.importing.sheet import (
     render_sheet,
     with_errors,
 )
+from beets_manager.lookup.groups import SIDED_FIELD
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -58,6 +59,7 @@ class Decision:
             **self.album.source_fields,
             "category": self.category,
             "missing": self.album.missing,
+            SIDED_FIELD: self.album.sided,
             "genres": self.genres,
         }
         if self.album.missing_note:

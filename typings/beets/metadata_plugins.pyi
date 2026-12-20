@@ -15,6 +15,7 @@ from beets.plugins import BeetsPlugin
 type QueryType = Literal["album", "track"]
 
 def album_for_id(_id: str, data_source: str) -> AlbumInfo | None: ...
+def get_metadata_source(name: str) -> MetadataSourcePlugin | None: ...
 
 class MetadataSourcePlugin(BeetsPlugin):
     data_source: str

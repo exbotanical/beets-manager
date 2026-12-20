@@ -100,7 +100,8 @@ class _Asker:
         describe = self.replanner.describe
         if describe is not None and answer.lower() == MANUAL:
             return describe(release)
-        if any(parse_release_id(s, answer) for s in self.sources.searched):
+        searched = self.sources.searched
+        if any(parse_release_id(s, answer) or s.group_id(answer) for s in searched):
             return answer
         self.context.warn(f"{answer} is no {self.sources.describe()} release ID")
         return None

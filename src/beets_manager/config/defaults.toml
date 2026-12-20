@@ -16,6 +16,10 @@ disabled_plugins = ["chroma"]
 [lookup]
 musicbrainz_search_limit = 3
 stop_after_source_errors = 2
+# The most releases of a Discogs master or MusicBrainz release group that a match
+# against the group looks up and scores: born-digital releases first, then those
+# of other media without sides, then those of media with sides.
+group_release_limit = 10
 
 [check]
 audio_extensions = [

@@ -47,7 +47,7 @@ IN_LIBRARY = "it is in the library"
 # The other candidates that a match keeps, after the best one.
 ALTERNATIVES = 2
 MATCH = "match"
-MATCH_VERSION = "3"
+MATCH_VERSION = "4"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +79,8 @@ class MatchResult(Result):
     duplicate_key: tuple[str, ...] = ()
     # The sources whose search or lookup failed.
     failed_sources: tuple[str, ...] = ()
+    # Whether every release of the best candidate's release group has sides.
+    sided: bool = False
 
 
 @dataclass(slots=True)
@@ -198,6 +200,7 @@ class MatchComponent(Component):
             unreplaceable=target.reason if isinstance(target, Unreplaceable) else "",
             duplicate_key=report.duplicate_key,
             failed_sources=report.failed_sources,
+            sided=report.sided,
         )
 
 

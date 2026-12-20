@@ -34,6 +34,11 @@ COMMANDS: tuple[CommandEntry, ...] = (
         "Rewrite the tags of library albums as the source of each release has them.",
     ),
     (
+        "rematch",
+        "beets_manager.cli.commands.rematch:app",
+        "Set the sided field of library albums, and rematch their sided releases.",
+    ),
+    (
         "audit",
         "beets_manager.cli.commands.audit:app",
         "Decode and test the library's files to find damage on disk.",

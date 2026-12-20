@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from beets_manager.importing.apply import AlbumChanges, ApplyReport, FailedAlbum
     from beets_manager.importing.leftovers import Leftovers
     from beets_manager.library.backend import FieldValue
+    from beets_manager.library.rematching import AlbumRematch
     from beets_manager.library.tagging import AlbumTags
     from beets_manager.plan.component import Spec
     from beets_manager.plan.components.checks import FileFinding
@@ -583,6 +584,55 @@ def write_summary(written: int, albums: int, unchanged: int, *, dry_run: bool) -
         f"{verb} {plural(written, 'file')} of {plural(albums, 'album')};"
         f" {plural(unchanged, 'album')} unchanged"
     )
+
+
+def album_rematch(result: AlbumRematch, library_dir: Path) -> list[str]:
+    """Return the sided change, the release change, and each move of an album."""
+    album = result.album
+    lines = [f"{album.albumartist} - {album.album}: {album.path}"]
+    if result.sided is not None and result.sided_before != str(result.sided):
+        lines.append(f"  set sided: {result.sided_before or EMPTY} -> {result.sided}")
+    if (release := result.release) is not None:
+        change = f"{release.before} -> {release.after}"
+        lines.append(f"  release: {change}, {release.similarity:.1%}")
+    lines.extend(
+        f"  {move.source.name} -> {_relative(move.destination, library_dir)}"
+        for move in result.moves
+    )
+    return lines
+
+
+def rematch_review(result: AlbumRematch) -> str:
+    album = result.album
+    return f"review {album.albumartist} - {album.album}: {album.path}: {result.review}"
+
+
+def rematch_summary(results: Sequence[AlbumRematch], *, dry_run: bool) -> str:
+    rematched = sum(result.release is not None for result in results)
+    sided = sum(r.sided is not None and r.sided_before != str(r.sided) for r in results)
+    moved = sum(bool(result.moves) for result in results)
+    review = sum(bool(result.review) for result in results)
+    unchanged = sum(not result.changed and not result.review for result in results)
+    rematch, set_, move = (
+        ("would rematch", "would set", "would move")
+        if dry_run
+        else ("rematched", "set", "moved")
+    )
+    return (
+        f"{rematch} {plural(rematched, 'album')};"
+        f" {set_} sided on {plural(sided, 'album')};"
+        f" {move} the files of {plural(moved, 'album')};"
+        f" {plural(review, 'album')} to review; {plural(unchanged, 'album')} unchanged"
+    )
+
+
+def rematch_shares(targets: Sequence[str]) -> str:
+    commands = ", ".join(f"share sync {target}" for target in targets)
+    return f"the share links name the old paths of moved files; run {commands}"
+
+
+def _relative(path: Path, folder: Path) -> Path:
+    return path.relative_to(folder) if path.is_relative_to(folder) else path
 
 
 def _tag_values(values: tuple[str, ...]) -> str:

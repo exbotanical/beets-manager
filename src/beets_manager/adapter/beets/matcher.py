@@ -14,7 +14,11 @@ from beets.library import Album, Item
 from beets.library.exceptions import ReadError
 
 from beets_manager.adapter.beets.gateway import BeetsLibrary
-from beets_manager.adapter.beets.records import album_record, release_id_text
+from beets_manager.adapter.beets.records import (
+    album_record,
+    assign_fields,
+    release_id_text,
+)
 from beets_manager.errors import LibraryError
 from beets_manager.library.backend import (
     NO_CANDIDATES,
@@ -23,8 +27,10 @@ from beets_manager.library.backend import (
     MatchReport,
     NoMatch,
     PlannedFile,
+    SourceFailure,
     Track,
 )
+from beets_manager.lookup.groups import SIDED_FIELD, Version, candidate_ids, sided
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence
@@ -35,7 +41,10 @@ if TYPE_CHECKING:
 
     from beets_manager.library.backend import MatchOutcome
     from beets_manager.library.records import AlbumRecord
+    from beets_manager.lookup.groups import GroupLookup
     from beets_manager.lookup.sources import MetadataSource, Sources
+
+log = logging.getLogger(__name__)
 
 # beets logs a metadata source's exception with one of these prefixes and drops it:
 # "Error in 'MusicBrainz.candidates': ..." (beets/metadata_plugins.py:74), and
@@ -61,8 +70,10 @@ class _SourceErrors(logging.Handler):
 class BeetsMatcher:
     """Matches folders with beets' autotagger and previews their library paths.
 
-    Only the candidates of registered ``sources`` count. The library is a scratch
-    copy: a preview adds the album to it and removes it again.
+    Only the candidates of registered ``sources`` count. A release ID that names a
+    release group of a searched source matches against the releases of that group
+    that ``groups`` selects. The library is a scratch copy: a preview adds the
+    album to it and removes it again.
     """
 
     def __init__(
@@ -70,24 +81,28 @@ class BeetsMatcher:
         library: Library,
         fork: Callable[[], AbstractContextManager[Library]],
         sources: Sources,
+        groups: GroupLookup,
     ) -> None:
         self._library: Library = library
         self._fork: Callable[[], AbstractContextManager[Library]] = fork
         self._sources: Sources = sources
+        self._groups: GroupLookup = groups
         self._last: AlbumMatch | None = None
+        self._sided: bool = False
 
     def match(self, files: Sequence[Path], release_id: str | None) -> MatchOutcome:
         self._last = None
+        self._sided = False
         try:
             items = [Item.from_path(os.fsencode(path)) for path in files]
         except ReadError as error:
             return NoMatch(f"error: {error}")
         tag_genres = _most_frequent(genre for item in items for genre in item.genres)
+        search_ids = self._search_ids(release_id)
+        if isinstance(search_ids, NoMatch):
+            return search_ids
         with source_errors() as errors:
-            proposal = tag_album(
-                Source.from_items(items),
-                search_ids=[release_id] if release_id else [],
-            )
+            proposal = tag_album(Source.from_items(items), search_ids=search_ids)
         matches = [
             (match, source)
             for match in proposal.candidates
@@ -102,9 +117,43 @@ class BeetsMatcher:
             return NoMatch(NO_CANDIDATES)
         best, source = matches[0]
         self._last = best
+        self._sided = self._release_sided(best.info, source)
         return self._report(
             best, source, [match for match, _ in matches], tag_genres, failed
         )
+
+    def _search_ids(self, release_id: str | None) -> list[str] | NoMatch:
+        """Return the release IDs that beets matches against; none makes it search."""
+        if release_id is None:
+            return []
+        for source in self._sources.searched:
+            group_id = source.group_id(release_id)
+            if group_id is None:
+                continue
+            versions = self._groups.groups.versions(source, group_id)
+            if isinstance(versions, SourceFailure):
+                failure = f"metadata source error: {versions.message}"
+                return NoMatch(failure, (source.label,))
+            if not versions:
+                return NoMatch(f"{source.label} lists no releases of {group_id}")
+            return list(candidate_ids(versions, self._groups.limit))
+        return [release_id]
+
+    def _release_sided(self, info: AlbumInfo, source: MetadataSource) -> bool:
+        """Return whether every release of the group of ``info`` has sides.
+
+        A release of no group is the only release of its music. A group whose
+        releases cannot be listed counts as one without sides.
+        """
+        group_id = info.releasegroup_id
+        if not group_id:
+            alone = Version(release_id_text(info.album_id), (info.media or "",))
+            return sided((alone,))
+        versions = self._groups.groups.versions(source, str(group_id))
+        if isinstance(versions, SourceFailure):
+            log.warning("%s; its tracks are numbered without sides", versions.message)
+            return False
+        return sided(versions)
 
     def _report(
         self,
@@ -140,6 +189,7 @@ class BeetsMatcher:
             duplicate_key=tuple(str(release_album.get(key)) for key in keys),
             minimum_similarity=1 - float(threshold),
             failed_sources=failed,
+            sided=self._sided,
         )
 
     def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
@@ -148,11 +198,11 @@ class BeetsMatcher:
             message = "no match to preview"
             raise LibraryError(message)
         if replacing is None:
-            return _destinations(self._library, match)
+            return _destinations(self._library, match, sided=self._sided)
         # Later folders must still find the album that this one would replace.
         with self._fork() as library:
             BeetsLibrary(library).remove_album(replacing)
-            return _destinations(library, match)
+            return _destinations(library, match, sided=self._sided)
 
     def _release_album(self, info: AlbumInfo) -> Album:
         # As ImportTask.find_duplicates builds it, so that computed fields resolve.
@@ -164,11 +214,15 @@ class BeetsMatcher:
         return tuple(album_record(album) for album in self._library.albums(query))
 
 
-def _destinations(library: Library, match: AlbumMatch) -> tuple[PlannedFile, ...]:
+def _destinations(
+    library: Library, match: AlbumMatch, *, sided: bool
+) -> tuple[PlannedFile, ...]:
     # Adds the album to compute its paths, then removes it again.
     if not match.items:
         return ()
     match.apply_metadata()
+    for item in match.items:
+        assign_fields(item, {SIDED_FIELD: sided})
     album = library.add_album(match.items)
     files = tuple(
         sorted(

@@ -45,6 +45,7 @@ def test_the_options_of_the_sources_set_each_search_limit_and_genres(
         musicbrainz_search_limit=3,
         discogs_search_limit=discogs,
         stop_after_source_errors=2,
+        group_release_limit=10,
     )
     options = {"musicbrainz": {"search_limit": 9}, "discogs": {"search_limit": 7}}
     _restart(beets_env, options, Sources.of(SOURCES).options(lookup))

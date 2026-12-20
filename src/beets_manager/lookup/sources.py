@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, override
@@ -55,6 +56,16 @@ class MetadataSource:
     # The ID field that each ID field of the source's albums is filled from when
     # empty, among the MusicBrainz fields that beets filled.
     id_sources: ClassVar[Mapping[str, str]] = NOTHING
+    # The text that names one of the source's release groups, whose first group is
+    # its ID; None when the source has no release groups.
+    group_pattern: ClassVar[re.Pattern[str] | None] = None
+
+    def group_id(self, text: str) -> str | None:
+        """Return the ID of the release group that ``text`` names, if it names one."""
+        if self.group_pattern is None:
+            return None
+        found = self.group_pattern.search(text)
+        return None if found is None else found[1]
 
     def options(self, settings: LookupSettings) -> dict[str, SourceOption]:
         """Return the beets options that ``settings`` set for this source."""
@@ -77,6 +88,10 @@ class MusicBrainz(MetadataSource):
     name: ClassVar[str] = "musicbrainz"
     label: ClassVar[str] = "MusicBrainz"
     id_field: ClassVar[str] = "mb_albumid"
+    # A bare MBID names a release, so a release group is named by its URL.
+    group_pattern: ClassVar[re.Pattern[str] | None] = re.compile(
+        r"musicbrainz\.org/release-group/(\w{8}(?:-\w{4}){3}-\w{12})"
+    )
 
     @override
     def options(self, settings: LookupSettings) -> dict[str, SourceOption]:
@@ -107,6 +122,10 @@ class Discogs(MetadataSource):
     )
     id_sources: ClassVar[Mapping[str, str]] = MappingProxyType(
         {"discogs_albumid": "mb_albumid", "discogs_artistid": "mb_albumartistid"}
+    )
+    # A master, as m123 or [m123], the form that discogs.com prints, or its URL.
+    group_pattern: ClassVar[re.Pattern[str] | None] = re.compile(
+        r"(?:^\[?m|discogs\.com/(?:[^/]+/)?master/)(\d+)\b"
     )
 
     @override

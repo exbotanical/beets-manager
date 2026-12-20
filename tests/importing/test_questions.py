@@ -277,6 +277,7 @@ def test_fields_are_literal() -> None:
     assert decision.fields() == {
         "category": "50% off",
         "missing": 1,
+        "sided": False,
         "genres": (),
         "missing_note": "missing 1 of 3: #3 100% $5 {x}",
     }
