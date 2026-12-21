@@ -16,16 +16,16 @@ from music_manager_runtime.processes import (
 from music_manager_runtime.scan import PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
-from beets_manager.checks.analyzers import PCM_OUTPUT, decode_argv
-from beets_manager.checks.engine import QUEUED_TASKS_PER_WORKER
-from beets_manager.checks.facts import analyzer_types, required_tools
-from beets_manager.checks.spectrum import CHUNK_BYTES
-from beets_manager.checks.suite import CheckSuite
-from beets_manager.cli.context import AppContext
-from beets_manager.cli.engines import check_engine
-from beets_manager.dirs import BeetsManagerDirs
-from beets_manager.tools import Tool
-from tests.discs.fakes import UnreachableDiscDatabases
+from beets_manager.common.dirs import BeetsManagerDirs
+from beets_manager.common.tools import Tool
+from beets_manager.core.checks.analyzers import PCM_OUTPUT, decode_argv
+from beets_manager.core.checks.engine import QUEUED_TASKS_PER_WORKER
+from beets_manager.core.checks.facts import analyzer_types, required_tools
+from beets_manager.core.checks.spectrum import CHUNK_BYTES
+from beets_manager.core.checks.suite import CheckSuite
+from beets_manager.workflows.context import AppContext
+from beets_manager.workflows.engines import check_engine
+from tests.core.discs.fakes import UnreachableDiscDatabases
 from tests.settings import isolated_settings
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
     from pytest_benchmark.fixture import BenchmarkFixture
 
-    from beets_manager.config.model import Settings
+    from beets_manager.core.config.model import Settings
 
 # The checks whose tools every development machine has; flac and ClamAV are optional.
 BENCHED_CHECKS = frozenset({"content", "decode", "transcode"})
@@ -103,6 +103,7 @@ def _engine_case(state: Path, paths: Sequence[Path], workers: int) -> Generator[
         children=children,
         shutdown=ShutdownController(lambda _: None),
         disc_databases=UnreachableDiscDatabases(),
+        config_file=state / "config.toml",
         quiet=True,
     )
     with context:

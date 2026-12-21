@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from beets_manager.config.model import Settings
+    from beets_manager.core.config.model import Settings
 
 
 @pytest.fixture(scope="session", autouse=True)

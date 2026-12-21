@@ -12,20 +12,25 @@ from music_manager_runtime.processes import (
 from music_manager_runtime.scan import PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
-from beets_manager.checks.flacfile import UNSET_MD5, streaminfo_md5
-from beets_manager.checks.suite import CheckSuite
-from beets_manager.cli.context import AppContext
-from beets_manager.cli.engines import check_engine
-from beets_manager.dirs import BeetsManagerDirs
-from beets_manager.importing.stripping import FAILED_TEST, Kept, Stripped, flac_stripper
-from beets_manager.tools import Tool
+from beets_manager.actions.import_.strip import (
+    FAILED_TEST,
+    Kept,
+    Stripped,
+    flac_stripper,
+)
+from beets_manager.common.dirs import BeetsManagerDirs
+from beets_manager.common.tools import Tool
+from beets_manager.core.checks.flacfile import UNSET_MD5, streaminfo_md5
+from beets_manager.core.checks.suite import CheckSuite
+from beets_manager.workflows.context import AppContext
+from beets_manager.workflows.engines import check_engine
 from tests.audio import apev2, id3v1, id3v2
-from tests.discs.fakes import UnreachableDiscDatabases
+from tests.core.discs.fakes import UnreachableDiscDatabases
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from beets_manager.config.model import Settings
+    from beets_manager.core.config.model import Settings
 
 pytestmark = pytest.mark.integration
 
@@ -59,6 +64,7 @@ def _check(
         children=children,
         shutdown=ShutdownController(lambda _: None),
         disc_databases=UnreachableDiscDatabases(),
+        config_file=tmp_path / "config.toml",
         quiet=True,
     )
     with context:

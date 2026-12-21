@@ -9,21 +9,25 @@ dependencies = [
   "beets[chroma,discogs,fetchart]>=2.14.1,<2.15",
   "cyclopts>=5.5.3",
   "defusedxml>=0.7.1",
-  "music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.2.0",
+  "fastapi>=0.168.3",
+  "music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.3.0",
   "numpy>=2.5.5",
   "packaging>=26.4",
   "pydantic>=2.14.4",
   "rich>=15.0.0",
   "tomlkit>=0.15.3",
+  "uvicorn>=0.58.0",
 ]
 
 [project.scripts]
-beets-manager = "beets_manager.cli.main:main"
+beets-manager = "beets_manager.interfaces.cli.main:main"
 
 [dependency-groups]
 dev = [
   "basedpyright==1.40.2",
   "coverage==7.17.5",
+  "hatchling==1.33.0",
+  "httpx2==2.18.1",
   "hypothesis==6.170.24",
   "import-linter==2.17",
   "pre-commit==4.7.0",
@@ -35,12 +39,26 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14"]
-build-backend = "uv_build"
+requires = ["hatchling>=1.33.0"]
+build-backend = "hatchling.build"
 
-[tool.uv.build-backend]
+[tool.hatch.metadata]
+# The runtime is a git reference to a release tag.
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
 # beets loads a plugin only as a module of the beetsplug namespace package.
-module-name = ["beets_manager", "beetsplug.manualrelease"]
+only-include = ["src/beets_manager", "src/beetsplug/manualrelease"]
+sources = { "src" = "" }
+# The built web app, which git ignores and the build hook writes.
+artifacts = ["src/beets_manager/interfaces/web/static/"]
+
+# hatch_build.py builds the web app with npm for a wheel, but not for an editable
+# install.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "web", "hatch_build.py", "LICENSE"]
 
 [tool.ruff]
 src = ["src", "tests"]
@@ -84,13 +102,13 @@ ignore = [
 runtime-evaluated-base-classes = [
   "pydantic.BaseModel",
   "music_manager_runtime.config.FrozenModel",
-  "beets_manager.checks.measurements.Measurement",
-  "beets_manager.plan.component.Result",
-  "beets_manager.plan.components.checks.CheckResult",
+  "beets_manager.core.checks.measurements.Measurement",
+  "beets_manager.core.plan.component.Result",
+  "beets_manager.core.plan.components.checks.CheckResult",
 ]
 runtime-evaluated-decorators = [
   "cyclopts.App.default",
-  "beets_manager.cli.app.app.meta.default",
+  "beets_manager.interfaces.cli.app.app.meta.default",
 ]
 
 [tool.ruff.lint.pep8-naming]
@@ -103,11 +121,11 @@ classmethod-decorators = ["beets.util.cached_classproperty"]
 [tool.basedpyright]
 typeCheckingMode = "all"
 pythonVersion = "3.14"
-include = ["src", "tests", "scripts"]
+include = ["src", "tests", "scripts", "hatch_build.py"]
 # Corrected types for beets modules whose annotations type checkers cannot read.
 stubPath = "typings"
 executionEnvironments = [
-  { root = "src/beets_manager/adapter/beets", reportAny = "none" },
+  { root = "src/beets_manager/adapters/beets", reportAny = "none" },
 ]
 
 [tool.importlinter]
@@ -126,7 +144,7 @@ forbidden_modules = ["beets_manager", "music_manager_runtime"]
 name = "only the beets adapter imports the manualrelease plugin"
 type = "protected"
 protected_modules = ["beetsplug.manualrelease"]
-allowed_importers = ["beets_manager.adapter.beets"]
+allowed_importers = ["beets_manager.adapters.beets"]
 
 [[tool.importlinter.contracts]]
 name = "beets_manager imports no test helper of the runtime"
@@ -138,7 +156,21 @@ forbidden_modules = ["music_manager_runtime.testing"]
 name = "only the beets adapter and the manualrelease plugin import beets and confuse"
 type = "protected"
 protected_modules = ["beets", "confuse"]
-allowed_importers = ["beets_manager.adapter.beets", "beetsplug.manualrelease"]
+allowed_importers = ["beets_manager.adapters.beets", "beetsplug.manualrelease"]
+
+[[tool.importlinter.contracts]]
+name = "each layer of beets_manager imports only the layers below it"
+type = "layers"
+layers = [
+  "beets_manager.interfaces.cli",
+  "beets_manager.interfaces.web",
+  "beets_manager.workflows",
+  "beets_manager.actions.doctor",
+  "beets_manager.actions.import_ | beets_manager.actions.share",
+  "beets_manager.adapters.beets | beets_manager.adapters.device | beets_manager.adapters.discs",
+  "beets_manager.core",
+  "beets_manager.common",
+]
 
 [tool.pytest]
 minversion = "9.0"
@@ -150,6 +182,8 @@ addopts = [
   "--import-mode=importlib",
 ]
 testpaths = ["tests"]
+# tests/test_hatch_build.py imports hatch_build.py from the project root.
+pythonpath = ["."]
 markers = ["integration: runs the real ffmpeg, ffprobe, flac, file, and clamscan"]
 
 [tool.coverage.run]

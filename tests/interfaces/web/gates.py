@@ -1,0 +1,118 @@
+"""Pauses a run of the browser tests' server at the first file of a phase.
+
+The run goes on when the test opens the phase's gate.
+"""
+
+import dataclasses
+import threading
+from typing import TYPE_CHECKING, override
+
+from fastapi import APIRouter
+from music_manager_runtime.progress import ProgressState
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import PurePath
+
+    from music_manager_runtime.progress import ProgressSnapshot
+    from music_manager_runtime.signals import ShutdownController
+
+    from beets_manager.interfaces.web.run.io import ContextFactory
+
+POLL_SECONDS = 0.05
+
+
+class Gates:
+    """The gate of each phase; a phase that has none is open."""
+
+    def __init__(self, stopping: Callable[[], bool]) -> None:
+        self._stopping: Callable[[], bool] = stopping
+        self._lock: threading.Lock = threading.Lock()
+        # An event that is set is an open gate.
+        self._gates: dict[str, threading.Event] = {}
+
+    def set(self, phase: str, *, closed: bool) -> None:
+        with self._lock:
+            gate = self._gates.setdefault(phase, threading.Event())
+        if closed:
+            gate.clear()
+        else:
+            gate.set()
+
+    def wait(self, phase: str | None, shutdown: ShutdownController) -> None:
+        """Wait while the gate of ``phase`` is closed and the run and server go on."""
+        if phase is None:
+            return
+        with self._lock:
+            gate = self._gates.get(phase)
+        if gate is None:
+            return
+        while not gate.wait(POLL_SECONDS):
+            if shutdown.aborting or self._stopping():
+                return
+
+
+class GatedProgress(ProgressState):
+    """Hands each call to ``inner``; waits at each file while its gate is closed."""
+
+    def __init__(
+        self, inner: ProgressState, gates: Gates, shutdown: ShutdownController
+    ) -> None:
+        super().__init__()
+        self._inner: ProgressState = inner
+        self._gates: Gates = gates
+        self._shutdown: ShutdownController = shutdown
+        self._gated_phase: str | None = None
+
+    @override
+    def begin(
+        self, phase: str, files: int, total_bytes: int, unit: str = "files"
+    ) -> None:
+        self._inner.begin(phase, files, total_bytes, unit)
+        self._gated_phase = phase
+
+    @override
+    def started(self, path: PurePath) -> None:
+        self._inner.started(path)
+        self._gates.wait(self._gated_phase, self._shutdown)
+
+    @override
+    def flushed(self, nbytes: int) -> None:
+        self._inner.flushed(nbytes)
+
+    @override
+    def finished(self, path: PurePath) -> None:
+        self._inner.finished(path)
+        self._gates.wait(self._gated_phase, self._shutdown)
+
+    @override
+    def end(self) -> None:
+        self._inner.end()
+        self._gated_phase = None
+
+    @override
+    def snapshot(self) -> ProgressSnapshot:
+        return self._inner.snapshot()
+
+
+def gated_contexts(contexts: ContextFactory, gates: Gates) -> ContextFactory:
+    """Return ``contexts`` with each run's progress behind ``gates``."""
+    return lambda io: contexts(
+        dataclasses.replace(io, progress=GatedProgress(io.progress, gates, io.shutdown))
+    )
+
+
+class GateChange(BaseModel):
+    phase: str
+    closed: bool
+
+
+def gates_router(gates: Gates) -> APIRouter:
+    router = APIRouter()
+
+    @router.put("/e2e/gates", status_code=204)
+    def put_gate(change: GateChange) -> None:
+        gates.set(change.phase, closed=change.closed)
+
+    return router

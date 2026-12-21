@@ -10,3 +10,7 @@ htmlcov/
 .hypothesis/
 .benchmarks/
 dist/
+node_modules/
+/src/beets_manager/interfaces/web/static/
+playwright-report/
+test-results/

@@ -1,0 +1,114 @@
+import { PiniaColada } from '@pinia/colada'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { describe, expect, it } from 'vitest'
+
+import { client } from '../../../src/api/generated/client.gen'
+import ReleaseCard from '../../../src/components/release/ReleaseCard.vue'
+import {
+    folderDetail,
+    pending,
+    readyRelease,
+    resolved,
+    runView,
+} from '../../support/views'
+
+import type { ReleaseView } from '../../../src/api/generated/types.gen'
+
+const PLANNING = readyRelease('a', {
+    section: 'planning',
+    destination: [
+        pending('$albumartist', 'albumartist'),
+        pending('$album%aunique{}', 'album'),
+    ],
+})
+
+const JSON_HEADERS = { 'content-type': 'application/json' }
+
+/** Answers the folder detail of the release, which lists one audio file. */
+function serving(): void {
+    client.setConfig({
+        baseUrl: 'http://127.0.0.1:8338',
+        fetch: async (input: RequestInfo | URL) => {
+            const request = input instanceof Request ? input : new Request(input)
+            const id = new URL(request.url).pathname.split('/').at(-1) ?? ''
+            return new Response(JSON.stringify(folderDetail(id)), {
+                headers: JSON_HEADERS,
+            })
+        },
+    })
+}
+
+function card(release: ReleaseView, editable: boolean) {
+    serving()
+    const run = runView({ releases: [release] })
+    return mount(ReleaseCard, {
+        props: { release, run, editable },
+        attachTo: document.body,
+        global: { plugins: [createPinia(), PiniaColada] },
+    })
+}
+
+describe('ReleaseCard', () => {
+    it('lists the files of its folder', async () => {
+        const wrapper = card(readyRelease(), false)
+        await flushPromises()
+        expect(wrapper.get('[data-test=files]').text()).toContain('01.flac')
+        wrapper.unmount()
+    })
+
+    it('renders no input on a card that cannot be edited', () => {
+        const wrapper = card(readyRelease(), false)
+        expect([
+            wrapper.find('input').exists(),
+            wrapper.get('[data-test=choice]').text(),
+        ]).toEqual([false, expect.stringContaining('Jazz')])
+        wrapper.unmount()
+    })
+
+    it('shows a planning card with its match skeleton and pending segments', () => {
+        const wrapper = card(PLANNING, false)
+        expect([
+            wrapper.find('[data-test=skeleton]').exists(),
+            wrapper.findAll('[data-test=segment-pending]').map(segment => segment.text()),
+        ]).toEqual([true, ['$albumartist', '$album%aunique{}']])
+        wrapper.unmount()
+    })
+
+    it('reveals every change on Show all changes', async () => {
+        const wrapper = card(readyRelease(), true)
+        const hidden = wrapper.find('[data-test=diff-files]').exists()
+        await wrapper.get('[data-test=show-changes]').trigger('click')
+        expect([hidden, wrapper.find('[data-test=diff-files]').exists()]).toEqual([
+            false,
+            true,
+        ])
+        wrapper.unmount()
+    })
+
+    it('shows the destination of each new view', async () => {
+        const wrapper = card(readyRelease(), true)
+        const release = readyRelease('a', {
+            destination: [resolved('Jazz'), resolved('Drumming')],
+        })
+        await wrapper.setProps({ release })
+        expect(wrapper.get('[data-test=destination]').text()).toBe('Jazz/Drumming')
+        wrapper.unmount()
+    })
+
+    it('asks the page to close the detail', async () => {
+        const wrapper = card(readyRelease(), true)
+        await wrapper.get('[data-test=close]').trigger('click')
+        expect(wrapper.emitted('close')).toEqual([[]])
+        wrapper.unmount()
+    })
+
+    it('marks a planning card busy with placeholders', () => {
+        const wrapper = card(PLANNING, false)
+        expect([
+            wrapper.get('article').attributes('aria-busy'),
+            wrapper.findAll('.skeleton').length > 0,
+        ]).toEqual(['true', true])
+        wrapper.unmount()
+    })
+})

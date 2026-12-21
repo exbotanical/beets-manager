@@ -1,11 +1,11 @@
 from typing import TYPE_CHECKING
 
-from beets_manager.config.loader import load_settings
+from beets_manager.core.config.loader import load_settings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from beets_manager.config.model import Settings
+    from beets_manager.core.config.model import Settings
 
 
 def write_config(directory: Path, *lines: str) -> Path:

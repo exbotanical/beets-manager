@@ -2,8 +2,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.config.loader import load_settings
-from beets_manager.dirs import APP_NAME, BeetsManagerDirs
+from beets_manager.common.dirs import APP_NAME, BeetsManagerDirs
+from beets_manager.core.config.loader import load_settings
 
 if TYPE_CHECKING:
     from pathlib import Path

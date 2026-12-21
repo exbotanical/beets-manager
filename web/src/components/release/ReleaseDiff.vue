@@ -1,0 +1,237 @@
+<script setup lang="ts">
+import {
+    CollapsibleContent,
+    CollapsibleRoot,
+    CollapsibleTrigger,
+    ToggleGroupItem,
+    ToggleGroupRoot,
+} from 'reka-ui'
+import { computed, ref } from 'vue'
+
+import { charSegments } from '../../lib/diff/segments'
+import AppIcon from '../common/AppIcon.vue'
+import PathSegments from '../common/PathSegments.vue'
+
+import type {
+    FilePreviewView,
+    PreviewView,
+    TagRowView,
+} from '../../api/generated/types.gen'
+import type { Segment } from '../../lib/diff/segments'
+
+const props = defineProps<{ preview: PreviewView; replace: boolean }>()
+
+type TagView = 'normalized' | 'raw'
+
+const tagView = ref<TagView>('normalized')
+
+const sharedNote = computed(() => {
+    const others = props.preview.shared_with
+    return others.length > 0
+        ? `also the folder of ${others.join(', ')}; the import settles the names`
+        : null
+})
+
+function chooseView(value: unknown): void {
+    if (value === 'normalized' || value === 'raw') {
+        tagView.value = value
+    }
+}
+
+function rowsOf(file: FilePreviewView): TagRowView[] {
+    return tagView.value === 'normalized' ? file.tags : file.raw_tags
+}
+
+/** Returns a tag key in parts that each end after an underscore, where the key may wrap. */
+function keyParts(tag: string): string[] {
+    return tag.split(/(?<=_)/)
+}
+
+/** Returns a changed row's character differences when each side has one value. */
+function characters(row: TagRowView): null | Segment[] {
+    const [before] = row.before
+    const [after] = row.after
+    return row.change !== 'changed' ||
+        row.before.length !== 1 ||
+        row.after.length !== 1 ||
+        before === undefined ||
+        after === undefined
+        ? null
+        : charSegments(before, after)
+}
+</script>
+
+<template>
+    <div class="changes-body">
+        <ToggleGroupRoot
+            type="single"
+            class="segmented"
+            data-test="tag-view"
+            :model-value="tagView"
+            aria-label="Tag names"
+            @update:model-value="chooseView"
+        >
+            <ToggleGroupItem value="normalized" data-test="tag-view-normalized"
+                >Normalized</ToggleGroupItem
+            >
+            <ToggleGroupItem value="raw" data-test="tag-view-raw">Raw</ToggleGroupItem>
+        </ToggleGroupRoot>
+        <section class="change-section" data-test="diff-files">
+            <h3 class="change-title">
+                File tags <span class="scope-note">(written to the files)</span>
+            </h3>
+            <p class="change-note">
+                Normalized rows use beets' field names, the names that path formats and
+                queries use; Raw rows show each format's own tags.
+            </p>
+            <ol class="file-list">
+                <CollapsibleRoot
+                    v-for="file in preview.files"
+                    :key="file.source"
+                    as="li"
+                    class="file"
+                    :default-open="true"
+                    :data-test="`diff-file-${file.source}`"
+                >
+                    <CollapsibleTrigger class="file-summary">
+                        <span class="group-chevron"><AppIcon name="chevron" /></span>
+                        <span class="file-paths">
+                            <code class="path-from">{{ file.source }}</code>
+                            <AppIcon name="arrow" />
+                            <PathSegments
+                                :segments="file.destination"
+                                :note="sharedNote"
+                            />
+                        </span>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                        <table class="tagdiff">
+                            <tbody>
+                                <tr
+                                    v-for="row in rowsOf(file)"
+                                    :key="row.tag"
+                                    class="diff"
+                                    :data-change="row.change"
+                                    data-test="tag-row"
+                                >
+                                    <th scope="row">
+                                        <template
+                                            v-for="(part, index) in keyParts(row.tag)"
+                                            :key="index"
+                                            >{{ part }}<wbr
+                                        /></template>
+                                    </th>
+                                    <template v-if="characters(row)">
+                                        <td>
+                                            <template
+                                                v-for="(part, index) in characters(row)"
+                                                :key="index"
+                                            >
+                                                <del v-if="part.kind === 'removed'">{{
+                                                    part.text
+                                                }}</del>
+                                                <span v-else-if="part.kind === 'same'">{{
+                                                    part.text
+                                                }}</span>
+                                            </template>
+                                        </td>
+                                        <td>
+                                            <template
+                                                v-for="(part, index) in characters(row)"
+                                                :key="index"
+                                            >
+                                                <ins v-if="part.kind === 'added'">{{
+                                                    part.text
+                                                }}</ins>
+                                                <span v-else-if="part.kind === 'same'">{{
+                                                    part.text
+                                                }}</span>
+                                            </template>
+                                        </td>
+                                    </template>
+                                    <template v-else>
+                                        <td>
+                                            <del v-if="row.before.length > 0">{{
+                                                row.before.join('; ')
+                                            }}</del>
+                                        </td>
+                                        <td>
+                                            <ins v-if="row.after.length > 0">{{
+                                                row.after.join('; ')
+                                            }}</ins>
+                                        </td>
+                                    </template>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p
+                            v-if="file.stripped.length > 0"
+                            class="change-note"
+                            data-test="stripped"
+                        >
+                            removed before import: {{ file.stripped.join(', ') }}
+                        </p>
+                        <p v-if="file.error" class="error">{{ file.error }}</p>
+                    </CollapsibleContent>
+                </CollapsibleRoot>
+            </ol>
+        </section>
+        <section class="change-section library" data-test="diff-fields">
+            <h3 class="change-title">
+                Library fields
+                <span class="scope-note">(beets only, not written to files)</span>
+            </h3>
+            <dl class="libfields">
+                <div v-for="field in preview.fields" :key="field.field">
+                    <dt>{{ field.field }}</dt>
+                    <dd>{{ field.values.join('; ') }}</dd>
+                </div>
+            </dl>
+        </section>
+        <div class="change-grid">
+            <section class="change-section" data-test="diff-images">
+                <h3 class="change-title">Other files of the folder</h3>
+                <p v-if="preview.images.kept_for" class="change-note">
+                    The folder stays, because {{ preview.images.kept_for }} remains in it.
+                </p>
+                <ul class="plain-list">
+                    <li v-for="rename in preview.images.renamed" :key="rename.source">
+                        rename <code class="path-from">{{ rename.source }}</code>
+                        <AppIcon name="arrow" />
+                        <code class="path-to">{{ rename.destination }}</code>
+                    </li>
+                    <li v-for="moved in preview.images.moved" :key="moved.source">
+                        move <code class="path-from">{{ moved.source }}</code>
+                        <AppIcon name="arrow" />
+                        <code class="path-to">{{ moved.destination }}</code>
+                    </li>
+                    <li
+                        v-for="deleted in preview.images.deleted"
+                        :key="deleted"
+                        data-change="removed"
+                    >
+                        delete
+                        <code
+                            ><del>{{ deleted }}</del></code
+                        >
+                    </li>
+                </ul>
+            </section>
+            <section
+                v-if="preview.replacement"
+                class="change-section"
+                data-test="diff-replacement"
+            >
+                <h3 class="change-title">Replaced album</h3>
+                <p>{{ preview.replacement.album }}</p>
+                <p v-if="preview.replacement.moved_to" class="change-note">
+                    Its folder moves to {{ preview.replacement.moved_to }}.
+                </p>
+                <p v-else class="change-note">Its folder stays in place.</p>
+                <p v-if="!replace" class="change-note">
+                    Replace is unchecked, so this release is not imported.
+                </p>
+            </section>
+        </div>
+    </div>
+</template>

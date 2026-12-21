@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING, override
 
 import tomlkit
 
-from beets_manager.errors import NoAnswerError
+from beets_manager.common.errors import NoAnswerError
+from beets_manager.common.text import label
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -66,12 +67,15 @@ def sheet_path(prompt: str) -> Path:
 
 
 def sheet(*albums: tuple[Path, str, Sequence[str] | str]) -> str:
-    """Return an import sheet that sets each folder's category and genres."""
+    """Return an import sheet that sets each folder's category and genres.
+
+    It names each folder by its label, as the sheet that the import writes does.
+    """
     document = tomlkit.document()
     tables = tomlkit.aot()
     for folder, category, genres in albums:
         table = tomlkit.table()
-        _ = table.add("folder", str(folder))
+        _ = table.add("folder", label(folder))
         _ = table.add("category", category)
         _ = table.add("genres", genres if isinstance(genres, str) else list(genres))
         tables.insert(len(tables), table)

@@ -28,3 +28,9 @@ updates:
     patterns:
       - '*'
     multi-ecosystem-group: dependencies
+
+  - package-ecosystem: npm
+    directory: /web
+    patterns:
+      - '*'
+    multi-ecosystem-group: dependencies

@@ -1,0 +1,364 @@
+/* Studio: surface ladder, hairlines, one accent, chrome dimmed below content. */
+:root[data-theme='studio'] {
+    body {
+        font-size: 13.5px;
+        letter-spacing: -0.003em;
+    }
+
+    .appbar {
+        background: color-mix(in oklch, var(--bg) 88%, transparent);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+    }
+    .brand-mark {
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        background: linear-gradient(135deg, var(--accent), var(--surface-3));
+    }
+    .tabs a {
+        border-radius: 6px;
+        font-weight: 500;
+        font-size: 13px;
+    }
+    .tabs a:hover {
+        color: var(--text);
+    }
+    .tabs a[aria-current='page'] {
+        background: var(--surface-2);
+    }
+    .runstat {
+        font-size: 12.5px;
+    }
+    .runstat .lamp,
+    .state-badge .lamp {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--text-3);
+    }
+    .runstat .lamp {
+        background: var(--accent);
+        animation: studio-pulse 2.4s ease-in-out infinite;
+    }
+
+    .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+    }
+    .panel-title {
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+    }
+    .panel-meta {
+        color: var(--text-3);
+        font-size: 12.5px;
+    }
+
+    .btn {
+        height: 30px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--surface-2);
+        font-size: 13px;
+        font-weight: 500;
+        transition:
+            background-color 120ms ease,
+            border-color 120ms ease;
+    }
+    .btn:hover {
+        background: var(--surface-3);
+        border-color: var(--line-strong);
+    }
+    .btn-primary {
+        background: var(--accent);
+        border-color: transparent;
+        color: var(--accent-text);
+    }
+    .btn-primary:hover {
+        background: color-mix(in oklch, var(--accent) 88%, var(--text));
+        border-color: transparent;
+    }
+    .btn-primary kbd {
+        background: color-mix(in oklch, var(--accent-text) 16%, transparent);
+        color: var(--accent-text);
+    }
+    .btn-ghost,
+    .btn-quiet,
+    .btn-bulk {
+        background: transparent;
+        border-color: transparent;
+        color: var(--text-2);
+    }
+    .btn-ghost:hover,
+    .btn-quiet:hover,
+    .btn-bulk:hover {
+        background: var(--surface-3);
+        color: var(--text);
+        border-color: transparent;
+    }
+    .btn-bulk {
+        height: 28px;
+        padding: 4px 8px;
+    }
+    kbd {
+        border-radius: 4px;
+        background: var(--surface-3);
+        color: var(--text-3);
+        font-size: 10.5px;
+    }
+
+    .filter {
+        height: 32px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        color: var(--text-3);
+    }
+    .filter input {
+        color: var(--text);
+    }
+    .bulkbar {
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+    }
+    .bulk-count {
+        font-weight: 500;
+        white-space: nowrap;
+    }
+    .bulk-count .num {
+        color: var(--accent-ink);
+    }
+
+    input[type='checkbox'] {
+        width: 15px;
+        height: 15px;
+        margin: 0;
+        accent-color: var(--accent);
+    }
+    .ftable thead th {
+        height: 30px;
+        font-size: 11.5px;
+        color: var(--text-3);
+        border-bottom: 1px solid var(--line);
+    }
+    .frow td {
+        border-bottom: 1px solid color-mix(in oklch, var(--line) 70%, var(--surface));
+    }
+    .frow {
+        transition: background-color 120ms ease;
+    }
+    .frow:hover {
+        background: var(--surface-2);
+    }
+    .frow[data-selected] {
+        background: color-mix(in oklch, var(--accent) 6%, var(--surface));
+    }
+    .frow[aria-current='true'] td:first-child {
+        box-shadow: inset 2px 0 0 var(--accent);
+    }
+    .frow:focus-visible {
+        outline-offset: -2px;
+    }
+    .cover {
+        border-radius: 4px;
+        box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.06);
+    }
+    .release-text .name {
+        font-weight: 500;
+    }
+    .state-badge {
+        font-size: 12.5px;
+        font-weight: 500;
+    }
+    .state-badge[data-tone='ok'] .lamp {
+        background: var(--ok);
+    }
+    .state-badge[data-tone='warn'] .lamp {
+        background: var(--warn);
+    }
+    .state-badge[data-tone='danger'] {
+        color: var(--danger);
+    }
+    .state-badge[data-tone='danger'] .lamp {
+        background: var(--danger);
+    }
+    .state-badge[data-tone='active'] .lamp {
+        background: var(--accent);
+        animation: studio-pulse 2.4s ease-in-out infinite;
+    }
+    .state-detail {
+        font-size: 12.5px;
+        color: var(--text-3);
+    }
+    progress.meter {
+        width: 96px;
+        height: 4px;
+        border-radius: 2px;
+    }
+    progress.meter::-webkit-progress-bar,
+    progress.meter::-webkit-progress-value {
+        border-radius: 2px;
+    }
+    progress.meter::-moz-progress-bar {
+        border-radius: 2px;
+    }
+    .badge-encoding {
+        margin-left: 6px;
+        padding: 1px 5px;
+        border: 1px solid var(--line-strong);
+        border-radius: 4px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--warn);
+        vertical-align: 1px;
+    }
+    .switch-label {
+        font-size: 12.5px;
+        color: var(--text-2);
+    }
+    .switch {
+        border-radius: 7px;
+        background: var(--surface-3);
+    }
+    .switch-thumb {
+        border-radius: 50%;
+        background: var(--text-3);
+    }
+    .switch[data-state='checked'] {
+        background: var(--accent);
+    }
+    .switch[data-state='checked'] .switch-thumb {
+        background: var(--accent-text);
+    }
+    .group {
+        border-top: 1px solid var(--line);
+    }
+    .group-summary {
+        color: var(--text-2);
+        font-weight: 500;
+    }
+    .group-hint {
+        font-weight: 400;
+        font-size: 12.5px;
+    }
+    .keyhints {
+        border-top: 1px solid var(--line);
+    }
+    .keyhints kbd {
+        background: var(--surface-2);
+    }
+
+    /* Detail */
+    .cover-lg {
+        border-radius: 8px;
+        box-shadow:
+            0 16px 40px -16px var(--shadow),
+            inset 0 0 0 1px oklch(1 0 0 / 0.06);
+    }
+    .detail-title .name {
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+    }
+    .detail-meta {
+        font-size: 12.5px;
+        color: var(--text-3);
+    }
+    .detail-main {
+        border-top: 1px solid var(--line);
+    }
+    .combo,
+    .chips-input {
+        min-height: 34px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+    }
+    .combo {
+        color: var(--text-3);
+    }
+    .combo input {
+        color: var(--text);
+    }
+    .chip {
+        background: var(--surface-3);
+        border-radius: 6px;
+    }
+    .chip-remove:hover {
+        color: var(--text);
+    }
+    .chip-suggest {
+        background: transparent;
+        border: 1px dashed var(--line-strong);
+        color: var(--text-2);
+    }
+    .chip-suggest:hover {
+        border-style: solid;
+        color: var(--text);
+    }
+    .warning {
+        color: var(--text-2);
+    }
+    .reading-value {
+        font-size: 15px;
+        font-weight: 500;
+    }
+    .reading progress.meter {
+        height: 3px;
+    }
+    .detail-actions .btn {
+        height: 32px;
+    }
+
+    .change-title {
+        color: var(--text-2);
+    }
+    .file {
+        border-radius: 8px;
+    }
+    .file-summary {
+        border-radius: 6px;
+    }
+    .file-summary:hover {
+        background: var(--surface-2);
+    }
+    .tagdiff {
+        border-collapse: separate;
+        border-spacing: 0 1px;
+    }
+    .tagdiff tr td:first-child {
+        border-radius: 4px 0 0 4px;
+    }
+    .tagdiff tr td:last-child {
+        border-radius: 0 4px 4px 0;
+    }
+    .library {
+        padding: 12px;
+        border: 1px dashed var(--line-strong);
+        border-radius: 10px;
+    }
+    .library .change-title {
+        color: var(--text);
+    }
+    .libfields div {
+        background: var(--surface-2);
+        border-radius: 6px;
+    }
+    .plain-list li[data-change='removed'] code {
+        border-radius: 4px;
+    }
+
+    .skeleton {
+        border-radius: 4px;
+    }
+}
+
+@keyframes studio-pulse {
+    50% {
+        box-shadow: 0 0 0 4px var(--accent-weak);
+    }
+}

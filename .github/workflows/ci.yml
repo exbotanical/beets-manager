@@ -103,7 +103,11 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
 
+      # The frontend job runs the checks of the web app, which need its npm
+      # dependencies.
       - name: Hooks
+        env:
+          SKIP: web-lint,web-format,web-types
         run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
 
       # The commit bodies of Dependabot can contain lines over 100 characters
@@ -118,3 +122,82 @@ jobs:
         run: >-
           uv run --frozen pre-commit run commitizen-branch --hook-stage pre-push
           --from-ref "$FROM_REF" --to-ref "$TO_REF"
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format
+        run: npm run format:check
+
+      - name: Types
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm run test
+
+      - name: Generated client
+        run: npm run generate && git diff --exit-code -- src/api/generated
+
+      - name: Build
+        run: npm run build
+
+  # The browser tests serve the built pages from a Python server on fixture
+  # data, so the job installs both toolchains.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: '0.13.10'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Install the web app
+        run: npm ci
+        working-directory: web
+
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox
+        working-directory: web
+
+      - name: Browser tests
+        run: npm run test:e2e
+        working-directory: web
+
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report/
+            web/test-results/

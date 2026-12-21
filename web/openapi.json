@@ -1,0 +1,2314 @@
+{
+  "components": {
+    "schemas": {
+      "Appearance": {
+        "enum": [
+          "light",
+          "dark",
+          "system_default"
+        ],
+        "title": "Appearance",
+        "type": "string"
+      },
+      "AppearanceView": {
+        "properties": {
+          "appearance": {
+            "$ref": "#/components/schemas/Appearance"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme"
+          }
+        },
+        "required": [
+          "theme",
+          "appearance"
+        ],
+        "title": "AppearanceView",
+        "type": "object"
+      },
+      "BatchOverride": {
+        "additionalProperties": false,
+        "description": "An override of ``check`` on each of ``releases``, with one justification.",
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "justification": {
+            "default": "",
+            "title": "Justification",
+            "type": "string"
+          },
+          "releases": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Releases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "check",
+          "enabled",
+          "releases"
+        ],
+        "title": "BatchOverride",
+        "type": "object"
+      },
+      "BatchRequest": {
+        "additionalProperties": false,
+        "description": "The overrides, then one change to the choice of each of ``releases``.\n\nA field that is unset changes nothing. Removed genres go first; added genres\njoin the genres that remain.",
+        "properties": {
+          "add_genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Add Genres",
+            "type": "array"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "include": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/BatchOverride"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "releases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "remove_genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Remove Genres",
+            "type": "array"
+          },
+          "replace": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace"
+          }
+        },
+        "title": "BatchRequest",
+        "type": "object"
+      },
+      "CachedMatchView": {
+        "description": "The best candidate of a cached match, and the library folder it would get.",
+        "properties": {
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "similarity": {
+            "title": "Similarity",
+            "type": "number"
+          }
+        },
+        "required": [
+          "candidate",
+          "similarity",
+          "destination"
+        ],
+        "title": "CachedMatchView",
+        "type": "object"
+      },
+      "ChoiceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "include": {
+            "title": "Include",
+            "type": "boolean"
+          },
+          "replace": {
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "genres",
+          "replace",
+          "include"
+        ],
+        "title": "ChoiceRequest",
+        "type": "object"
+      },
+      "ChoiceView": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "include": {
+            "title": "Include",
+            "type": "boolean"
+          },
+          "replace": {
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "genres",
+          "replace",
+          "include"
+        ],
+        "title": "ChoiceView",
+        "type": "object"
+      },
+      "ComponentView": {
+        "description": "A component's outcome for one release, and the override that it takes.\n\n``detail`` is a failure's reason, or the component that blocks this one.",
+        "properties": {
+          "control": {
+            "$ref": "#/components/schemas/Control"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingView"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "justification": {
+            "title": "Justification",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "overridden": {
+            "title": "Overridden",
+            "type": "boolean"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "outcome",
+          "detail",
+          "findings",
+          "control",
+          "suggestion",
+          "overridden",
+          "justification"
+        ],
+        "title": "ComponentView",
+        "type": "object"
+      },
+      "Control": {
+        "enum": [
+          "justify",
+          "incomplete",
+          "none"
+        ],
+        "type": "string"
+      },
+      "EditValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/EditValue"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EditValue"
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "Empty": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Empty",
+        "type": "object"
+      },
+      "FileKind": {
+        "enum": [
+          "audio",
+          "image",
+          "note",
+          "other"
+        ],
+        "type": "string"
+      },
+      "FilePreviewView": {
+        "description": "How importing one file changes it: its path, its tags, and what is stripped.\n\n``tags`` names each tag by its beets field, and ``raw_tags`` by its format's\nkey; ``stripped`` lists the tags outside the FLAC stream that the import\nremoves.",
+        "properties": {
+          "destination": {
+            "items": {
+              "$ref": "#/components/schemas/PathSegmentView"
+            },
+            "title": "Destination",
+            "type": "array"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "raw_tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagRowView"
+            },
+            "title": "Raw Tags",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stripped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stripped",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagRowView"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "destination",
+          "tags",
+          "raw_tags",
+          "stripped",
+          "error"
+        ],
+        "title": "FilePreviewView",
+        "type": "object"
+      },
+      "FindingView": {
+        "description": "A check's finding on one file, by the file's path in its release.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          }
+        },
+        "required": [
+          "severity",
+          "path",
+          "detail"
+        ],
+        "title": "FindingView",
+        "type": "object"
+      },
+      "FolderDetail": {
+        "description": "A folder of web.folder, its files, and its cached plan; nothing runs.\n\n``cached`` is false when no component has a cached result; ``discs`` are the\nfolders in it that are named as discs or sides.",
+        "properties": {
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentView"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "discs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Discs",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileView"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CachedMatchView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_utf8": {
+            "title": "Not Utf8",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "raw_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Name"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FolderState"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "not_utf8",
+          "raw_name",
+          "path",
+          "state",
+          "reason",
+          "files",
+          "discs",
+          "total_bytes",
+          "cached",
+          "components",
+          "match"
+        ],
+        "title": "FolderDetail",
+        "type": "object"
+      },
+      "FolderFileView": {
+        "description": "A file of a folder: its path in the folder, its size in bytes, and its kind.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/FileKind"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "kind"
+        ],
+        "title": "FolderFileView",
+        "type": "object"
+      },
+      "FolderList": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/FolderRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "rows"
+        ],
+        "title": "FolderList",
+        "type": "object"
+      },
+      "FolderRow": {
+        "description": "A release folder, or a folder that is not one, and its plan's state.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_utf8": {
+            "title": "Not Utf8",
+            "type": "boolean"
+          },
+          "raw_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Name"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FolderState"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "not_utf8",
+          "raw_name",
+          "state",
+          "reason"
+        ],
+        "title": "FolderRow",
+        "type": "object"
+      },
+      "FolderState": {
+        "enum": [
+          "accepted",
+          "failed",
+          "stale",
+          "pending",
+          "skipped",
+          "rejected"
+        ],
+        "type": "string"
+      },
+      "GenreOption": {
+        "description": "A genre that the picker offers, and the category it names, if any.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "category"
+        ],
+        "title": "GenreOption",
+        "type": "object"
+      },
+      "GenreRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "genre": {
+            "title": "Genre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "genre"
+        ],
+        "title": "GenreRequest",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "IdentifyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "IdentifyRequest",
+        "type": "object"
+      },
+      "ImagesView": {
+        "description": "What importing the album does to its folder's other files.\n\nThe folder stays whole when ``kept_for``, an audio file, remains in it.",
+        "properties": {
+          "deleted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
+          "kept_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept For"
+          },
+          "moved": {
+            "items": {
+              "$ref": "#/components/schemas/RenameView"
+            },
+            "title": "Moved",
+            "type": "array"
+          },
+          "renamed": {
+            "items": {
+              "$ref": "#/components/schemas/RenameView"
+            },
+            "title": "Renamed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "renamed",
+          "moved",
+          "deleted",
+          "kept_for"
+        ],
+        "title": "ImagesView",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "LibraryFieldView": {
+        "description": "A field that beets stores in its library and does not write to the files.",
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "values"
+        ],
+        "title": "LibraryFieldView",
+        "type": "object"
+      },
+      "ManualSheet": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ManualSheet",
+        "type": "object"
+      },
+      "Outcome": {
+        "enum": [
+          "pass",
+          "fail",
+          "blocked",
+          "not_run"
+        ],
+        "type": "string"
+      },
+      "OverrideRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "justification": {
+            "default": "",
+            "title": "Justification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "enabled"
+        ],
+        "title": "OverrideRequest",
+        "type": "object"
+      },
+      "PathSegmentView": {
+        "description": "A segment of a library path: the text beets renders, or its template.\n\n``waiting_on`` names the fields and functions that a pending segment needs.",
+        "properties": {
+          "pending": {
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "waiting_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Waiting On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text",
+          "pending",
+          "waiting_on"
+        ],
+        "title": "PathSegmentView",
+        "type": "object"
+      },
+      "Phase": {
+        "enum": [
+          "planning",
+          "reviewing",
+          "applying",
+          "finished",
+          "cancelled"
+        ],
+        "title": "Phase",
+        "type": "string"
+      },
+      "PreviewView": {
+        "description": "Every change that importing a ready release makes.\n\n``shared_with`` names the other releases of the run whose album folder is this\none's, whose names the import settles.",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryFieldView"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FilePreviewView"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "images": {
+            "$ref": "#/components/schemas/ImagesView"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplacementView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shared_with": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared With",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "fields",
+          "images",
+          "replacement",
+          "shared_with"
+        ],
+        "title": "PreviewView",
+        "type": "object"
+      },
+      "PrimedGenres": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "title": "PrimedGenres",
+        "type": "object"
+      },
+      "ProposalView": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "ProposalView",
+        "type": "object"
+      },
+      "ReleaseView": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChoiceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentView"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "destination": {
+            "items": {
+              "$ref": "#/components/schemas/PathSegmentView"
+            },
+            "title": "Destination",
+            "type": "array"
+          },
+          "genres": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalView"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_utf8": {
+            "title": "Not Utf8",
+            "type": "boolean"
+          },
+          "others": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "raw_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Name"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "section": {
+            "$ref": "#/components/schemas/Section"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "not_utf8",
+          "raw_name",
+          "path",
+          "section",
+          "reason",
+          "components",
+          "match",
+          "others",
+          "destination",
+          "preview",
+          "category",
+          "genres",
+          "choice"
+        ],
+        "title": "ReleaseView",
+        "type": "object"
+      },
+      "RenameView": {
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ],
+        "title": "RenameView",
+        "type": "object"
+      },
+      "ReplacementView": {
+        "description": "The album that the import replaces, and where its folder goes.",
+        "properties": {
+          "album": {
+            "title": "Album",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "kept_in_place": {
+            "title": "Kept In Place",
+            "type": "boolean"
+          },
+          "moved_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moved To"
+          }
+        },
+        "required": [
+          "album",
+          "folder",
+          "moved_to",
+          "kept_in_place"
+        ],
+        "title": "ReplacementView",
+        "type": "object"
+      },
+      "RunView": {
+        "properties": {
+          "added_genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Genres",
+            "type": "array"
+          },
+          "category_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Category Options",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "genre_options": {
+            "items": {
+              "$ref": "#/components/schemas/GenreOption"
+            },
+            "title": "Genre Options",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "manual": {
+            "default": false,
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseView"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "sources": {
+            "default": "",
+            "title": "Sources",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo"
+          }
+        },
+        "required": [
+          "id",
+          "phase",
+          "error",
+          "sources",
+          "manual",
+          "releases",
+          "genre_options",
+          "category_options",
+          "added_genres",
+          "summary",
+          "undo"
+        ],
+        "title": "RunView",
+        "type": "object"
+      },
+      "Section": {
+        "enum": [
+          "planning",
+          "ready",
+          "unidentified",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "SettingProblemView": {
+        "description": "A validation error of config.toml at ``path``: table names, keys, indexes.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "title": "SettingProblemView",
+        "type": "object"
+      },
+      "SettingsEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "title": "Path",
+            "type": "array"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "value"
+        ],
+        "title": "SettingsEdit",
+        "type": "object"
+      },
+      "SettingsRefused": {
+        "description": "Why a save wrote nothing: the error text, and each error at its key.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/SettingProblemView"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail",
+          "problems"
+        ],
+        "title": "SettingsRefused",
+        "type": "object"
+      },
+      "SettingsSaved": {
+        "properties": {
+          "restart": {
+            "title": "Restart",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restart"
+        ],
+        "title": "SettingsSaved",
+        "type": "object"
+      },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsEdit"
+            },
+            "title": "Edits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "edits"
+        ],
+        "title": "SettingsUpdate",
+        "type": "object"
+      },
+      "SettingsView": {
+        "properties": {
+          "effective": {
+            "$ref": "#/components/schemas/TomlTable"
+          },
+          "schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Schema",
+            "type": "object"
+          },
+          "user": {
+            "$ref": "#/components/schemas/TomlTable"
+          }
+        },
+        "required": [
+          "schema",
+          "effective",
+          "user"
+        ],
+        "title": "SettingsView",
+        "type": "object"
+      },
+      "Severity": {
+        "enum": [
+          "failure",
+          "warning",
+          "info",
+          "overridden"
+        ],
+        "title": "Severity",
+        "type": "string"
+      },
+      "StartRun": {
+        "additionalProperties": false,
+        "properties": {
+          "releases": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Releases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "releases"
+        ],
+        "title": "StartRun",
+        "type": "object"
+      },
+      "SummaryView": {
+        "properties": {
+          "failed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "interrupted": {
+            "title": "Interrupted",
+            "type": "boolean"
+          },
+          "refused": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
+          }
+        },
+        "required": [
+          "imported",
+          "refused",
+          "failed",
+          "interrupted"
+        ],
+        "title": "SummaryView",
+        "type": "object"
+      },
+      "TagRowView": {
+        "properties": {
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "before",
+          "after",
+          "change"
+        ],
+        "title": "TagRowView",
+        "type": "object"
+      },
+      "Theme": {
+        "enum": [
+          "studio",
+          "liner_notes",
+          "instrument_panel"
+        ],
+        "title": "Theme",
+        "type": "string"
+      },
+      "TomlTable": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/TomlValue"
+        },
+        "type": "object"
+      },
+      "TomlValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "format": "date-time",
+            "type": "string"
+          },
+          {
+            "format": "date",
+            "type": "string"
+          },
+          {
+            "format": "time",
+            "type": "string"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/TomlValue"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlValue"
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "FastAPI",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/appearance": {
+      "get": {
+        "description": "Return the web app's theme and appearance from config.toml.",
+        "operationId": "get_appearance",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppearanceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Appearance"
+      }
+    },
+    "/api/folders": {
+      "get": {
+        "description": "List the releases of web.folder and the state of each plan in the cache.\n\nNothing runs: a release without a cached result is pending.",
+        "operationId": "get_folders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Folders"
+      }
+    },
+    "/api/folders/{folder}": {
+      "get": {
+        "description": "Return a folder of web.folder by its ID: its files and its cached plan.\n\nNothing runs; a folder that web.folder does not list is 404.",
+        "operationId": "get_folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Folder",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Folder"
+      }
+    },
+    "/api/releases/{release}/cover": {
+      "get": {
+        "description": "Return the cover image of the release of web.folder named ``release``.",
+        "operationId": "get_cover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Release",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the release has no cover image"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Cover"
+      }
+    },
+    "/api/run": {
+      "get": {
+        "operationId": "get_run",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Run"
+      }
+    },
+    "/api/run/batch": {
+      "post": {
+        "description": "Change each listed release: its override, then its choice, as one change.\n\nUndo restores each listed release as it was before the change.",
+        "operationId": "post_batch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Batch"
+      }
+    },
+    "/api/run/cancel": {
+      "post": {
+        "operationId": "post_cancel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Cancel"
+      }
+    },
+    "/api/run/events": {
+      "get": {
+        "description": "Stream the run's state version, progress, and log lines until it ends.\n\nA reconnecting page's Last-Event-ID, the number of log lines it has, sets\nthe line from which the log resumes.",
+        "operationId": "get_events",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Events"
+      }
+    },
+    "/api/run/genres": {
+      "post": {
+        "operationId": "post_genres",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Genres"
+      }
+    },
+    "/api/run/releases/{release}/choice": {
+      "put": {
+        "operationId": "put_choice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "title": "Release",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Choice"
+      }
+    },
+    "/api/run/releases/{release}/identify": {
+      "post": {
+        "operationId": "post_identify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "title": "Release",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Identify"
+      }
+    },
+    "/api/run/releases/{release}/manual": {
+      "get": {
+        "operationId": "get_manual",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "title": "Release",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualSheet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Manual"
+      },
+      "post": {
+        "operationId": "post_manual",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "title": "Release",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualSheet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Manual"
+      }
+    },
+    "/api/run/releases/{release}/overrides": {
+      "post": {
+        "operationId": "post_override",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "title": "Release",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Override"
+      }
+    },
+    "/api/run/stop": {
+      "post": {
+        "description": "Have the run finish the work in progress; a second stop aborts it.",
+        "operationId": "post_stop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Stop"
+      }
+    },
+    "/api/run/submit": {
+      "post": {
+        "operationId": "post_submit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Submit"
+      }
+    },
+    "/api/run/undo": {
+      "post": {
+        "description": "Restore each release of the last batch as it was before it.",
+        "operationId": "post_undo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Undo"
+      }
+    },
+    "/api/runs": {
+      "post": {
+        "description": "Start a run that plans the releases of web.folder that ``releases`` name.",
+        "operationId": "post_runs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Runs"
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "description": "Return the schema of config.toml, the effective values, and the user's.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings"
+      },
+      "put": {
+        "description": "Save the edits; a change to [beets] or [lookup] restarts the server.\n\nInvalid settings are refused with each validation error at its key.",
+        "operationId": "put_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsRefused"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Put Settings"
+      }
+    },
+    "/api/settings/known-genres": {
+      "post": {
+        "description": "Add the genres of the library's albums to the known genres.",
+        "operationId": "post_known_genres",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrimedGenres"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Known Genres"
+      }
+    }
+  }
+}

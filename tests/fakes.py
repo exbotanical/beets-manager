@@ -8,17 +8,17 @@ from music_manager_runtime.dependencies import inspect_programs
 from music_manager_runtime.processes import FileSlice, StreamedCommand
 from music_manager_runtime.testing import RecordedRunner, Recording, fake_tools
 
-from beets_manager.checks.analyzers import AnalyzerContext
-from beets_manager.errors import EditorError, NoAnswerError, RuleError
-from beets_manager.library.records import AlbumRecord, ItemRecord
-from beets_manager.library.selectors import (
+from beets_manager.common.errors import EditorError, NoAnswerError, RuleError
+from beets_manager.common.tools import Tool, programs
+from beets_manager.core.checks.analyzers import AnalyzerContext
+from beets_manager.core.library.records import AlbumRecord, ItemRecord
+from beets_manager.core.library.selectors import (
     AllOf,
     FieldEquals,
     ItemsUnder,
     QueryWords,
     Selector,
 )
-from beets_manager.tools import Tool, programs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -26,9 +26,9 @@ if TYPE_CHECKING:
 
     from music_manager_runtime.processes import CommandRunner
 
-    from beets_manager.checks.measurements import Measurement
-    from beets_manager.config.model import CheckSettings
-    from beets_manager.library.backend import FieldValue
+    from beets_manager.core.checks.measurements import Measurement
+    from beets_manager.core.config.model import CheckSettings
+    from beets_manager.core.library.backend import FieldValue
 
 ALL_TOOLS = frozenset(Tool)
 

@@ -7,6 +7,7 @@ answers in the shape of beets' Discogs source. As beets' MusicBrainz and Discogs
 sources do, it searches through beets' search API, which logs a failed search.
 """
 
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 
@@ -69,6 +70,12 @@ class FakeCatalog(BaseModel):
     unreachable: bool = False
     # Album IDs are digits, answered as integers, as beets' Discogs source answers.
     integer_ids: bool = False
+    # How many releases a search answers, in place of the limit that beets asks for.
+    search_limit: int | None = None
+    # How long each lookup and each tag write takes, as a remote source and a slow
+    # disk would.
+    lookup_seconds: float = 0
+    write_seconds: float = 0
 
     def info(self, release: FakeRelease) -> AlbumInfo:
         info = release.info()
@@ -81,9 +88,14 @@ class FakeCatalog(BaseModel):
 
 
 class FakeSourcePlugin(SearchApiMetadataSourcePlugin[IDResponse]):
+    def __init__(self) -> None:
+        super().__init__()
+        self.register_listener("write", self._paced_write)
+
     @override
     def album_for_id(self, album_id: str) -> AlbumInfo | None:
         catalog = self._catalog()
+        time.sleep(catalog.lookup_seconds)
         return next(
             (catalog.info(r) for r in catalog.releases if r.album_id == album_id), None
         )
@@ -107,8 +119,14 @@ class FakeSourcePlugin(SearchApiMetadataSourcePlugin[IDResponse]):
     def get_search_response(self, params: SearchParams) -> list[IDResponse]:
         if params.query_type != "album":
             return []
-        releases = self._catalog().releases[: params.limit]
+        catalog = self._catalog()
+        time.sleep(catalog.lookup_seconds)
+        releases = catalog.releases[: catalog.search_limit or params.limit]
         return [IDResponse(id=release.album_id) for release in releases]
+
+    def _paced_write(self) -> None:
+        # beets passes a listener only the arguments that its signature names.
+        time.sleep(self._catalog().write_seconds)
 
     def _catalog(self) -> FakeCatalog:
         path = Path(self.config["releases"].as_filename())

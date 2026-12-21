@@ -1,0 +1,54 @@
+{
+  "name": "beets-manager-web",
+  "type": "module",
+  "private": true,
+  "description": "The web app of beets-manager",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "../scripts/dev.bash",
+    "dev:vite": "vite",
+    "build": "vite build",
+    "typecheck": "vue-tsc --build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:e2e": "vite build && playwright test",
+    "generate": "openapi-ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "@pinia/colada": "^2.0.3",
+    "@vue/devtools-api": "^8.2.1",
+    "diff": "^9.0.0",
+    "geist": "^1.10.0",
+    "pinia": "^4.1.1",
+    "reka-ui": "^2.12.0",
+    "vue": "3.5.48",
+    "vue-router": "^5.7.6"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/compat": "^2.1.1",
+    "@exbotanical/eslint-config": "^3.0.0",
+    "@exbotanical/prettier-config": "^4.0.0",
+    "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vue/test-utils": "^2.6.0",
+    "@vue/tsconfig": "^0.9.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "eslint-processor-vue-blocks": "^2.0.0",
+    "happy-dom": "^21.0.4",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.4"
+  }
+}

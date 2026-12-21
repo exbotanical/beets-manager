@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+
+import HintTooltip from '../common/HintTooltip.vue'
+
+import { stateDescription } from './descriptions'
+import { rowStatus } from './rows'
+import { rowTone } from './tone'
+
+import type { TableRow } from './rows'
+
+const props = defineProps<{ row: TableRow }>()
+
+const status = computed(() => rowStatus(props.row))
+const tone = computed(() => rowTone(props.row))
+const description = computed(() => stateDescription(props.row))
+</script>
+
+<template>
+    <span class="state">
+        <HintTooltip
+            :text="description"
+            :data-test="`state-${row.id}`"
+            class="state-badge"
+            :data-tone="tone"
+            ><span class="lamp" aria-hidden="true" />{{ status.label }}</HintTooltip
+        >
+        <span v-if="status.percent !== null" class="state-detail num"
+            >{{ status.percent }}%</span
+        >
+        <progress
+            v-if="status.percent !== null"
+            class="meter"
+            max="100"
+            :value="status.percent"
+            :aria-label="`${status.label}: ${status.percent}%`"
+        />
+        <progress
+            v-else-if="status.indeterminate"
+            class="meter"
+            :aria-label="status.label"
+        />
+    </span>
+</template>

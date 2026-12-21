@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING
 from beets.library import Item, Library
 from music_manager_runtime.logs import RedactingFilter
 from music_manager_runtime.testing import RecordedRunner
+from pydantic import TypeAdapter
 
-from beets_manager.adapter.beets.compatibility import BeetsGuard
-from beets_manager.adapter.beets.runtime import Additions, BeetsRuntime
-from beets_manager.config.model import BeetsSettings
-from beets_manager.lookup.sources import MANUAL
+from beets_manager.adapters.beets.compatibility import BeetsGuard
+from beets_manager.adapters.beets.runtime import Additions, BeetsRuntime
+from beets_manager.core.config.model import BeetsSettings
+from beets_manager.core.lookup.sources import MANUAL
 from tests.sources import TEST_SOURCES
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from beets_manager.adapter.beets.gateway import BeetsLibrary
+    from beets_manager.adapters.beets.gateway import BeetsLibrary
     from tests.plugins.fakesource import FakeCatalog
 
 PLUGINS = Path(__file__).parent / "plugins"
@@ -106,6 +107,12 @@ class BeetsEnv:
 
     def write_releases(self, catalog: FakeCatalog) -> None:
         _ = self.releases.write_text(catalog.model_dump_json())
+
+    def write_path_format(self, template: str) -> None:
+        """Set the default path format, which beets reads when it next starts."""
+        config_file = self.root / "config.yaml"
+        user = TypeAdapter(dict[str, object]).validate_json(config_file.read_text())
+        _ = config_file.write_text(json.dumps({**user, "paths": {"default": template}}))
 
     def add_album(self, spec: AlbumSpec) -> int:
         library = Library(self.library_path, str(self.music))

@@ -2,14 +2,14 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar
 
-from beets_manager.library.backend import SourceFailure
-from beets_manager.lookup.groups import GroupLookup
-from beets_manager.lookup.sources import SOURCES, Discogs, MetadataSource
+from beets_manager.core.library.backend import SourceFailure
+from beets_manager.core.lookup.groups import GroupLookup
+from beets_manager.core.lookup.sources import SOURCES, Discogs, MetadataSource
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from beets_manager.lookup.groups import Version
+    from beets_manager.core.lookup.groups import Version
 
 
 class FakeSource(MetadataSource):

@@ -9,13 +9,13 @@ from music_manager_runtime.processes import (
     capture,
 )
 
-from beets_manager.checks.flacfile import UNSET_MD5, streaminfo_md5
-from beets_manager.cli.codes import ExitCode
-from beets_manager.cli.commands.write import write
-from beets_manager.tools import Tool
+from beets_manager.common.tools import Tool
+from beets_manager.core.checks.flacfile import UNSET_MD5, streaminfo_md5
+from beets_manager.interfaces.cli.commands.write import write
+from beets_manager.workflows.codes import ExitCode
 from tests.audio import vorbis_comments
 from tests.beets_env import AlbumSpec
-from tests.cli.harness import Harness
+from tests.interfaces.cli.harness import Harness
 from tests.sources import DISCOGS_SOURCES
 
 if TYPE_CHECKING:

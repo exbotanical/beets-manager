@@ -67,6 +67,24 @@ repos:
           - python
           - pyi
         pass_filenames: false
+      - id: web-lint
+        name: web-lint
+        entry: npm --prefix web run lint
+        language: unsupported
+        files: ^web/
+        pass_filenames: false
+      - id: web-format
+        name: web-format
+        entry: npm --prefix web run format:check
+        language: unsupported
+        files: ^web/
+        pass_filenames: false
+      - id: web-types
+        name: web-types
+        entry: npm --prefix web run typecheck
+        language: unsupported
+        files: ^web/
+        pass_filenames: false
 
   - repo: https://github.com/commitizen-tools/commitizen
     rev: v4.20.1

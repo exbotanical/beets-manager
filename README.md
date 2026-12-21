@@ -8,7 +8,9 @@ package manager installs, provides the `beet` command.
 ## Install and update
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), and `ffmpeg`, `ffprobe`, `flac`,
-`file`, and `clamscan` on `PATH`; `clamdscan` is used when clamd answers. Each
+`file`, and `clamscan` on `PATH`; `clamdscan` is used when clamd answers; and
+Node.js 22.18 or later with `npm` on `PATH`, which building the package runs: the
+wheel build runs `npm ci` and `npm run build` in `web/` to build the web app. Each
 command checks only the programs it runs. It stops with exit code 2 when one of
 them is missing, when a version option exits with a nonzero status, or when the
 version option of `beet` prints no version number. When the version option of any
@@ -42,7 +44,7 @@ When the system beets is updated to a version outside the range:
 1. Widen the beets range in `pyproject.toml` to include the new version, and run
    `uv lock --upgrade-package beets` so that the tests run against that version.
 2. Run `scripts/check.bash` and `uv run pytest -m integration`.
-3. Record the passing run in `src/beets_manager/doctor/tested.toml`, as the
+3. Record the passing run in `src/beets_manager/actions/doctor/tested.toml`, as the
    Development section describes.
 4. After the change reaches GitHub, update the installation as the Install and
    update section describes.
@@ -51,7 +53,7 @@ When the system beets is updated to a version outside the range:
 
 The configuration is `~/.config/beets-manager/config.toml`, or the file that the
 global `--config PATH` names; a missing file means the defaults. Every default is
-in `src/beets_manager/config/defaults.toml`, and a user file replaces any of
+in `src/beets_manager/core/config/defaults.toml`, and a user file replaces any of
 them. An invalid file stops every command with exit code 2.
 
 | Table                  | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -62,7 +64,8 @@ them. An invalid file stops every command with exit code 2.
 | `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`, `group_release_limit` (see Metadata sources)                                                                                                                                                                                                                                                                                                                                               |
 | `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `transcode_disc_verification` (`true` or `false`, default `true`; see Disc verification), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
 | `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, share the albums that it imported in every share target and remove the links of the albums that it replaced; the Commands section describes it)                                                                                                                                                                                                |
-| `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them)                                                                                                                                                                                                                                                                                               |
+| `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them), `known_genres` and `known_categories` (the genres and categories that the web app's pickers offer beside the library's, each a list or the path of a file of them; only the web app reads them)                                                                                              |
+| `[web]`                | `folder` (the folder whose releases the web app's home view lists; no default), `port` (default `8338`; a change takes effect at the next start of `serve`), `theme` (`studio`, `liner_notes`, or `instrument_panel`, default `studio`), `appearance` (`light`, `dark`, or `system_default`, default `system_default`, which follows the operating system's colour preference)                                                                                                                                         |
 | `[resources]`          | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `[logging]`            | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `[output]`             | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -174,7 +177,14 @@ caused is not cached, so the next command looks the release up again.
 The results of the checks and of the lookups are kept apart, in one JSON file per
 release each, named by the SHA-256 of the release's path. A file that cannot be
 read skips only its release, with a warning that names the file; deleting the file
-plans the release again.
+plans the release again. A path whose bytes are not UTF-8, as a download's folder name
+can be, is stored in these files and in the import journals as
+`{"bytes": "<hex>"}`, the hex of its bytes; every other path is stored as its
+text. The commands print such a path as its own bytes, as `ls` does.
+
+The match result also keeps, for each file, its beets fields after the match and
+the changes that its import makes to its tags apart from its genres, both by beets'
+field names and by the keys of the file's format; the web app shows them.
 
 ## Metadata sources
 
@@ -201,7 +211,7 @@ then one lookup per candidate. beets sends at most one MusicBrainz request per
 second and retries a failed request up to 6 times.
 
 To add a source, enable its beets plugin, add a subclass of `MetadataSource` to
-`src/beets_manager/lookup/sources.py`, and add an instance of it to `SOURCES`:
+`src/beets_manager/core/lookup/sources.py`, and add an instance of it to `SOURCES`:
 
 ```python
 class FakeSource(MetadataSource):
@@ -337,9 +347,18 @@ beets-manager cache clear
 # and share drift.
 beets-manager doctor
 
+# Serve the web app on http://127.0.0.1:8338/ until a signal stops it.
+beets-manager serve
+
 # Print the bash completion script.
 beets-manager completion > ~/.local/share/bash-completion/completions/beets-manager
 ```
+
+`serve` serves the web app, which [Web app](#web-app) describes, on 127.0.0.1 at
+`web.port` until SIGINT or SIGTERM stops it, and then exits with code 130 or 143.
+It exits with code 75 after a Settings save that changes `[beets]` or `[lookup]`,
+which beets reads once per process, so that its service manager starts it again.
+It stops with exit code 2 when the installation has no built web app.
 
 `check` runs the check components of each release, and no lookup, and ends with
 one notice that counts the releases that passed, failed, and were skipped. It exits
@@ -479,6 +498,11 @@ After Enter, the command reads the sheet; `--dry-run` waits for it as well. Each
 table contains the album's `folder`, its release match as a comment, and its
 proposed `category` and `genres`, each followed by its source as a comment; the
 comments at the top of the file list the categories and genres of library albums.
+A `folder` whose bytes are not UTF-8 is written as its cp1252 reading, as the web
+app shows it, and the table that names that reading sets that folder. When two
+folders of the run read as one name, the sheet gets an `# ERROR:` comment that
+names both by their bytes, each byte that is not ASCII as a `\x` escape, and the
+two releases need separate runs.
 
 ```toml
 [[album]]
@@ -559,7 +583,8 @@ step for that album and for the album that it replaced.
 
 `import`, except with `--dry-run`, `share add|remove|sync`, and `cache prune|clear`
 take an exclusive lock, and first settle any import that a crash or a signal
-interrupted; `import` takes it after its plans and before its questions. A first
+interrupted; `import` takes it after its plans and before its questions, and the
+web app takes it when a run is submitted. A first
 Ctrl+C finishes the release or the album in progress and imports nothing more; a
 second one rolls the album in progress back.
 
@@ -897,6 +922,190 @@ key. A file whose key changed fails again until a new override records it. The
 check summary counts the overridden failures, and the sync summary counts the
 overrides that it recorded.
 
+## Web app
+
+These steps start the web app:
+
+1. Set `web.folder` in config.toml to the folder of the downloads, and optionally
+   `web.theme` and `web.appearance` (see [Configuration](#configuration)).
+2. Run `beets-manager serve`, or install the systemd user unit at the end of this
+   section and run `loginctl enable-linger`.
+3. Open `http://127.0.0.1:8338/`, or the port that `web.port` sets.
+4. To run the build of a branch, install it with
+   `uv tool install --python 3.14 --reinstall git+https://github.com/exbotanical/beets-manager@BRANCH`
+   and start `serve` again.
+
+`beets-manager serve` serves a web app that imports the releases of `web.folder`
+as `import` does, with the questions of `import` asked on its pages. The server
+listens on 127.0.0.1 only and has no authentication: any process and any account
+on the computer can use it. It refuses a request whose `Host` is not `127.0.0.1`
+or `localhost` with 400; a `POST`, `PUT`, `PATCH`, or `DELETE` whose `Origin` is
+not the app's own, `http://127.0.0.1:PORT` or `http://localhost:PORT`, with 403;
+and such a request whose body is not `application/json` with 415. No response
+allows another origin (no CORS headers), and every response carries a content
+security policy that runs only the app's own scripts and applies only the app's own
+style sheets. The served markup has no `<style>` element and no `style` attribute,
+and the policy refuses an inline `<style>` element; the scripts set element styles
+through the CSSOM, which the policy permits. Names, tag values, and path
+segments are shown as text, never as markup. A name that is not UTF-8 shows each
+byte that is not UTF-8 as its cp1252 character, and the five bytes that cp1252
+leaves undefined, 0x81, 0x8D, 0x8F, 0x90, and 0x9D, as U+FFFD; a not UTF-8 badge
+beside it shows the name's bytes on hover. The app names each release by the
+SHA-256 of its path.
+
+The home view is one table of the folders of `web.folder`, with the state of each
+cached plan as `status` prints it; listing them runs nothing, and `paths.ignore`
+leaves folders out. A text filter narrows the table; the checkboxes, a shift-click
+that selects a range, Select all matching, Import selected, and Import all start a
+run of the chosen releases. A click on any name opens the folder's detail, which
+reads the cache and runs nothing: its state, its cached checks with their findings,
+its cached match and library folder, and its files by disc folder with each one's
+kind and size; an importable folder offers Import this folder. A run's detail lists
+the same files. A rejected or skipped folder has a
+disabled checkbox and its reason, in a collapsed Not importable group below the
+table. One run is active at a time, and a second start is refused while one plans,
+is reviewed, or imports. A name, reason, destination, or match that its column
+cannot fit ends in an ellipsis, and hovering or focusing it shows the full text in a
+tooltip.
+
+The pages use the theme that `web.theme` names, in the appearance that
+`web.appearance` names; Settings changes either, and a save applies it at once.
+The Appearance button and Shift+D switch between light and dark in the current
+browser only: the choice is stored in the browser's local storage under
+`beets-manager.appearance`, replaces `web.appearance` in that browser, and is never
+written to config.toml. Each row shows the release's cover: the first image file
+of the release folder, by the names `cover`, `folder`, and `front`, then any other
+name, whose content is a JPEG, PNG, or WebP image. The server names it by the
+release ID alone, reads no file outside the release folder, sends the type that the
+content shows, and refuses other origins' pages. Keys: `/` filters; `j` and `k`
+move; `x` selects; Shift+X selects the range; Enter opens the detail beside the
+table; Esc closes it; Shift+A, `i`, and Shift+I are Select all matching, Import
+selected, and Import all. The fonts are Geist, Geist Mono, Geist Pixel, and
+Newsreader under the SIL Open Font License; the licences are in
+`web/public/licenses/`.
+
+While a run is active, each of its rows shows the release's state: queued; hashing,
+checking, or scanning for malware, with the percent of its files done; looking up;
+preparing; ready, failed, or unidentified; importing, with the percent of its files
+written; and imported, skipped, or error. Once the run is finished or cancelled,
+each row shows its folder's state again. A row fills in as its release is planned,
+and a click on its name opens its detail, which follows the run. The detail lists
+the release's checks, one row per component of its plan with its outcome, its label
+above its name, and a one-line detail: failures first, then overrides, warnings, and the components
+that were blocked or not run. The passed components fold into one row that
+expands, and a row with findings expands to list each file's finding. Ready lists
+the release's match, the library folder it gets, the other candidates, and a
+category and a genre picker that start with the proposals and name their
+sources. The genre picker offers the known genres, the library's genres, and the
+genres added in the run, each once as genres match and without the denied genres;
+a genre that names a category offers Set category. The category picker offers the
+known categories and the library's, and takes any typed category for the run
+alone. Replace, beside the album that the release replaces, is unchecked until it
+is checked, as `replace it? [y/N]` defaults to no. Import this release, checked
+until it is unchecked, skips the release in the import when unchecked.
+Unidentified lists each release whose plan fails only because no release fits it,
+as `import --identify` asks about, with a field for a release or release group ID
+or URL and, when beets loaded the manual source, a sheet that describes the release
+as `m` does. Failed lists every other release with its reason; a failing check that
+an override accepts has a switch and a justification in its row, which the
+suggestion fills in, and a failed completeness has an Import incomplete switch.
+A `malware`, `content`, or `library` failure shows its reason only. An override
+applies to its release and its check alone, as `--skip-check` with that
+justification would, and the import records it in `check_overrides`. A release that
+is ready before an override keeps its category, genres, Replace, and Import this
+release choices; one that becomes ready gets the proposals.
+
+Show all changes lists, for each file of a ready release, its library path and its
+tag changes, each row added, removed, or changed, with the changed characters
+marked. The tags are in a section headed as written to the files, in one of two
+views: the normalized view, the default, names each tag by its beets field, such
+as `genres` and `title`, the names that path formats and queries use; the raw view
+names each by its format's key, such as TCON in ID3, ©gen in MP4, and GENRE in
+Vorbis comments. The `genres` row and the raw genre row follow the chosen genres.
+The section also lists the tags outside a FLAC stream that the import removes from
+its copy. A separate section, Library fields (beets only, not written to files),
+lists the fields that the import stores in the library. Show all changes also lists
+the images that the import renames, as pairs, the images it moves into the album
+folder, the files it deletes, and the album that it replaces, with where that
+album's folder moves or that it stays because other library tracks lie in it.
+
+beets computes each destination: it selects a format from `paths` for the release's
+files and renders it with every field that the import sets, the chosen category
+and genres included. Each `/`-separated segment of the format shows as the text
+that beets renders, or, while a field or a function that the segment names is
+unknown, as its template text; before a release's lookup, every segment of the
+`default` format shows as template text. A segment with a function call that
+contains `/` shows as template text, because the function can emit a separator,
+and so does every segment when the rendered path has another number of segments
+than the format. A change of category or genres renders the path again, without a
+lookup. A taken path gets the name that beets gives it against the files present
+during the review; a folder that two releases of the run share is marked, because
+the import settles the names. Other plugins' import and write listeners are not
+previewed.
+
+Selecting run rows in the review shows a bar with the selection's count, Select
+all matching, and Clear. Two or more selected releases open the bulk editor in
+place of the detail: the selected releases; a category picker that shows the
+category they share, or Mixed with the count of categories; each genre of the
+selected releases as a checkbox that is checked when all have it and mixed when
+some do, with its count, which adds the genre to every release that lacks it or,
+when checked, removes it from all; a genre picker that adds a genre to all; Import
+and Replace as the same checkboxes; and each failed check with the count of
+releases it failed, an override with one justification, which the suggestion fills
+in, or, for a check that takes none, the releases it failed. The category, genres,
+Import, and Replace change the selected releases that are ready. Apply sends the
+listed pending changes as one batch; when one release refuses it, such as an
+override of a check that it passes, no release changes. Undo restores each release
+of the last batch as it was before it; it is offered until the next batch,
+override, identification, or choice.
+
+The detail and the bulk editor are beside the table on a viewport wider than
+1100 px, and a sheet over the table's right side on a narrower one, which leaves
+the table's keys and clicks to the table. An opened detail takes the focus on its
+heading, its row is marked, and Esc or Close returns the focus to the row's name.
+Each state in the table and in the detail, and each check's status, explains
+itself in a tooltip on hover and on focus: what the state means, the failure of
+the first failed check, or where a ready release goes and which album it
+replaces.
+
+Review lists each release that the import includes with its category, genres,
+replacement, and overrides, then the releases skipped in the review; Submit
+imports the included releases and Cancel ends the run and changes nothing. A
+submitted run takes the lock, settles interrupted imports, and admits each plan
+again as `import` does, so that a release that changed since its plan is skipped;
+when another process holds the lock, the run returns to its review with the error.
+Stop finishes the work in progress during planning or importing, and a second press
+aborts it as a second Ctrl+C does; stopping the server stops the run as SIGTERM
+stops `import`. After the import, each genre added in the run that an imported
+album carries is added to `vocabulary.known_genres`: to the file that it names, or
+to its list in config.toml, which a missing key creates.
+
+Settings edits config.toml, or the file that `--config` names, field by field
+from its schema; a save writes only the changed keys, through tomlkit, so the
+file keeps its comments and formatting, and a symlink to it stays a link to the
+file it names. A save that fails validation writes nothing, and the file has mode
+0600 after a save. A save is refused when a table that it edits is written in
+parts that other tables separate; the refusal names the table. A refused save
+lists its errors in the save bar, shows each validation error at its key, and
+counts the errors of each card in its header. A save that
+changes `[beets]` or `[lookup]` restarts the server and is refused while a run is
+active. Add the library's genres to known genres adds the genre spellings of the
+library's albums that are not denied to `vocabulary.known_genres`; known
+categories are edited only in Settings.
+
+Each table is a card that collapses, with its tables as sections inside it; each
+key shows its label, its TOML key, its help, which the schema of config.toml
+describes, and whether its value is the default,
+set in config.toml, or unsaved. A card that is collapsed stays collapsed in that
+browser: the collapsed cards are stored in the browser's local storage under
+`beets-manager.settings-collapsed`. The save bar counts the unsaved changes;
+Discard drops them, Undo drops one, and Reset removes a key from config.toml at the
+next save, so that its default applies.
+
+To run the server at login and keep it running without a session, install a
+systemd user unit that runs `%h/.local/bin/beets-manager serve` with
+`Restart=on-failure`, and run `loginctl enable-linger`.
+
 ## Disc verification
 
 When `check.transcode_disc_verification` is `true`, the default, each release that
@@ -974,6 +1183,7 @@ Each run logs one `perf` record with its timings.
 | 0        | Success; warnings and skipped albums do not count as failures                                                                                                                                       |
 | 1        | A check failed, an import or share change failed, the lock is held, or an unexpected error occurred, logged with its traceback                                                                      |
 | 2        | A usage, configuration, missing-tool, or beets version error, or an `OSError` that the command does not handle, including one raised before the command starts, such as an unwritable log directory |
+| 75       | `serve` stopped to restart after a Settings change to `[beets]` or `[lookup]`                                                                                                                       |
 | 130, 143 | Stopped by SIGINT or SIGTERM                                                                                                                                                                        |
 
 ## Profiling and stalls
@@ -995,12 +1205,83 @@ scripts/check.bash           # runtime reference, lock check, format, lint, type
 uv run pytest -m integration # runs the real tools; skips absent ones
 uv run pytest --benchmark-only --benchmark-autosave
 uv run pytest --benchmark-only --benchmark-compare --benchmark-compare-fail=min:10%
+npm --prefix web ci          # the web app's dependencies
+npm --prefix web run build   # builds the web app into src/beets_manager/interfaces/web/static
+npm --prefix web run dev     # the web app on fixture data: http://127.0.0.1:5173/
+npm --prefix web run dev:vite # the Vite dev server alone; proxies /api to the dev API
+npm --prefix web run lint
+npm --prefix web run format:check
+npm --prefix web run typecheck
+npm --prefix web run test
+npm --prefix web exec -- playwright install --with-deps chromium firefox # the browser tests' browsers, after each Playwright update
+npm --prefix web run test:e2e # builds the pages, then runs the browser tests on them
 ```
+
+`npm --prefix web run dev`, or `npm run dev` in `web/`, runs `scripts/dev.bash`, which
+serves the web app on fixture data, after `uv sync --frozen`
+and `npm --prefix web ci`, on a computer without `beet`, ffmpeg, flac, file, or
+ClamAV. `python -m tests.interfaces.web.dev` serves the API on 127.0.0.1:8339, and the Vite
+dev server serves the pages on `http://127.0.0.1:5173/`, replaces each edited
+module in the open page, and proxies `/api` to the API. Each start builds a new
+environment in a temporary directory, which the stop deletes; Ctrl+C stops both
+servers. The dev API admits a change from the Vite dev server's origin, which
+`serve` refuses. A Settings save that changes `[beets]` or `[lookup]` stops dev
+mode, as it restarts `serve`.
+
+The environment has a beets library of three albums with genres and categories,
+a config.toml with known genres and known categories, and a download folder that
+the home view lists as follows:
+
+| Folder                                   | State                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `Steve Reich - Drumming`                 | Ready; its first file has an ID3v1 tag after its FLAC stream, which the import removes                 |
+| `Steve Reich - Music for 18 Musicians`   | Ready, with a decode warning                                                                           |
+| `Steve Reich - Different Trains`         | Ready; replaces the library's album when Replace is checked, keeps two images, and deletes a text file |
+| `Terry Riley - In C`                     | Failed: one track is missing; Import incomplete makes it Ready                                         |
+| `Kraftwerk - Ralf und Florian`           | Unidentified; the ID `rel-ralf` identifies it                                                          |
+| `Tangerine Dream - Phaedra`              | Failed on decode; an override with a justification makes it Ready                                      |
+| `Cluster - Zuckerzeit`                   | Failed on malware, which no override accepts                                                           |
+| `Caf\xe9 Tacvba - Re`, not UTF-8         | Ready; the pages read its name as cp1252                                                               |
+| `Caf\xe9 Tacvba - Re (scans)`, not UTF-8 | Rejected: it has no audio files                                                                        |
+| `Popol Vuh - Hosianna Mantra`            | Skipped: its lookup cache file cannot be read                                                          |
+| `Untitled`                               | Rejected: it has no files                                                                              |
+
+A folder of `paths.ignore` is in the download folder and not listed. The checks
+read recorded tool output, the metadata source answers from a catalog file, and
+an import copies the files into the temporary library. In dev mode each recorded
+check tool answers after 0.3 s, each lookup after 1 s, and each tag write after
+0.5 s, so that the table shows each state of a run's rows. The tests use the same
+environment through the `seeded` fixture of `tests/interfaces/web/conftest.py`.
+
+`test:e2e` runs the browser tests of `web/e2e/` with Playwright: every test in
+Chromium, and the content security policy tests in Firefox as well. Each test
+starts `python -m tests.interfaces.web.e2e`, which builds the environment above with no pace
+in a new temporary directory, binds a port of 127.0.0.1 that the system assigns,
+and serves the built pages with their content security policy, as `serve` does.
+Each test stops its server, which deletes the directory, so the tests share no run
+or config.toml and run in parallel. The server also accepts `PUT /e2e/gates`,
+which stops a run at the first file of a phase until the test opens the phase's
+gate, so a test observes each row state without a fixed wait; the endpoint is
+defined in `tests/`, which the wheel does not contain. `--with-deps` also installs
+the browsers' system packages on the distributions that Playwright supports:
+Debian 12 and 13, and Ubuntu 22.04, 24.04, and 26.04. On another distribution,
+`playwright install chromium firefox` installs the browsers only. The tests compare
+no screenshots, because a browser renders a page differently on each operating
+system and machine. The axe scan of each main view fails on any WCAG 2.0 or 2.1 A
+or AA violation.
+
+The web app's TypeScript client is generated from the server's OpenAPI schema,
+`web/openapi.json`. After a change to the API, run
+`BEETS_MANAGER_UPDATE_OPENAPI=1 uv run pytest tests/interfaces/web/test_openapi.py`, which
+writes the schema, and then `npm --prefix web run generate`, which writes
+`web/src/api/generated/`; the test fails while the committed schema differs from
+the app's.
 
 Before each commit, the hooks of `.pre-commit-config.yaml` end each text file with
 one newline, remove trailing whitespace, and run `uv lock`, `ruff check --fix`,
 `ruff format`, `tombi format` and `tombi lint` on TOML files, `yamllint` on YAML
-files, `mdformat` on Markdown files, and `lint-imports`; a hook that changes a file
+files, `mdformat` on Markdown files, `lint-imports`, and, when a file in `web/`
+changed, the web app's lint, format check, and type check; a hook that changes a file
 stops the commit so that the change can be staged. The commit-msg hook rejects a
 message that breaks the Conventional Commits rules of
 `@commitlint/config-conventional`, which `[tool.commitizen]` in `pyproject.toml`
@@ -1010,11 +1291,16 @@ On each push to `master` and on each pull request against `master`, GitHub Actio
 runs `scripts/check.bash` in one job. A second job installs ffmpeg, flac, file, and
 ClamAV with its current signatures, then runs the integration tests and the
 benchmarks; it compares no baseline, because each run uses a different machine. A
-third job runs every hook on every file and, on a pull request that Dependabot did
-not open, applies the commit-msg rules to each commit of the pull request.
+third job runs every hook on every file, except the hooks of the web app, and, on
+a pull request that Dependabot did not open, applies the commit-msg rules to each
+commit of the pull request. A fourth job runs the web app's lint, format check,
+type check, and tests, generates the client again and fails when it differs from
+the committed one, and builds the web app. A fifth job builds the pages and runs
+the browser tests in Chromium and Firefox; when a test fails, it uploads the HTML
+report with each failed test's trace, screenshot, and server log.
 
 Each week, Dependabot opens one pull request that updates the actions, the hook
-revisions, the uv dependencies, and `uv.lock`. The `ruff-pre-commit` hook revision
+revisions, the uv dependencies, `uv.lock`, and the npm dependencies of `web/`. The `ruff-pre-commit` hook revision
 names the version of the `ruff==` pin of the dev group, and the pull request moves
 both together when both releases are published. The `uv-pre-commit` revision
 names the uv version of each setup-uv step, which Dependabot does not update; a
@@ -1036,7 +1322,7 @@ baseline.
 
 The integration tests skip each tool that is not installed; the flac and clamscan
 tests run only on a machine that has them. After they pass there, add a `[[run]]`
-table for that machine to `src/beets_manager/doctor/tested.toml`, with the versions
+table for that machine to `src/beets_manager/actions/doctor/tested.toml`, with the versions
 that `beets-manager doctor` prints, so that doctor reports them as tested.
 
 `typings/` contains stubs that correct the beets and pytest-benchmark annotations a

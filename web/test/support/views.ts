@@ -1,0 +1,167 @@
+import type {
+    ComponentView,
+    FolderDetail,
+    FolderRow,
+    PathSegmentView,
+    PreviewView,
+    ReleaseView,
+    RunView,
+} from '../../src/api/generated/types.gen'
+
+export function resolved(text: string): PathSegmentView {
+    return { text, pending: false, waiting_on: [] }
+}
+
+export function pending(text: string, ...waitingOn: string[]): PathSegmentView {
+    return { text, pending: true, waiting_on: waitingOn }
+}
+
+/** The preview of the ready release of `readyRelease`, with the fields a test sets. */
+export function preview(fields: Partial<PreviewView> = {}): PreviewView {
+    return {
+        files: [
+            {
+                source: '01.flac',
+                destination: [
+                    resolved('Steve Reich'),
+                    resolved('Drumming'),
+                    resolved('01 Part I.flac'),
+                ],
+                tags: [
+                    { tag: 'genres', before: [], after: ['Zeuhl'], change: 'added' },
+                    {
+                        tag: 'title',
+                        before: ['Part 1'],
+                        after: ['Part I'],
+                        change: 'changed',
+                    },
+                ],
+                raw_tags: [
+                    { tag: 'GENRE', before: [], after: ['Zeuhl'], change: 'added' },
+                    {
+                        tag: 'TITLE',
+                        before: ['Part 1'],
+                        after: ['Part I'],
+                        change: 'changed',
+                    },
+                ],
+                stripped: ['ID3v1'],
+                error: '',
+            },
+        ],
+        fields: [
+            { field: 'category', values: ['Jazz'] },
+            { field: 'genres', values: ['Zeuhl'] },
+        ],
+        images: {
+            renamed: [{ source: 'cover.png', destination: 'cover.jpg' }],
+            moved: [{ source: 'back.png', destination: 'Steve Reich/Drumming/back.png' }],
+            deleted: ['notes.txt'],
+            kept_for: null,
+        },
+        replacement: {
+            album: 'Steve Reich - Drumming (1971, FLAC) in /music/Steve Reich/Drumming',
+            folder: '/music/Steve Reich/Drumming',
+            moved_to: '/replaced/Steve Reich/Drumming',
+            kept_in_place: false,
+        },
+        shared_with: [],
+        ...fields,
+    }
+}
+
+/** A ready release of a run, with the fields that a test sets. */
+export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): ReleaseView {
+    return {
+        id,
+        name: 'Steve Reich - Drumming',
+        not_utf8: false,
+        raw_name: null,
+        path: '/downloads/Steve Reich - Drumming',
+        section: 'ready',
+        reason: '',
+        components: [],
+        match: 'Steve Reich - Drumming (1974) rel-drumming',
+        others: [],
+        category: null,
+        genres: [],
+        destination: [resolved('Steve Reich'), resolved('Drumming')],
+        choice: { category: 'Jazz', genres: ['Zeuhl'], replace: false, include: true },
+        preview: preview(),
+        ...fields,
+    }
+}
+
+/** A run, reviewing by default, with the fields that a test sets. */
+export function runView(fields: Partial<RunView> = {}): RunView {
+    return {
+        id: 'run',
+        phase: 'reviewing',
+        error: null,
+        sources: 'FakeSource',
+        manual: false,
+        releases: [],
+        genre_options: [],
+        category_options: [],
+        added_genres: [],
+        summary: null,
+        undo: null,
+        ...fields,
+    }
+}
+
+/** The detail of a pending folder with one audio file, with the fields that a test sets. */
+export function folderDetail(
+    id: string,
+    fields: Partial<FolderDetail> = {},
+): FolderDetail {
+    return {
+        id,
+        name: `Release ${id}`,
+        not_utf8: false,
+        raw_name: null,
+        path: `/downloads/Release ${id}`,
+        state: 'pending',
+        reason: '',
+        files: [{ path: '01.flac', size: 2500, kind: 'audio' }],
+        discs: [],
+        total_bytes: 2500,
+        cached: false,
+        components: [],
+        match: null,
+        ...fields,
+    }
+}
+
+/** A row of the folder list, pending by default, with the fields that a test sets. */
+export function folderRow(id: string, fields: Partial<FolderRow> = {}): FolderRow {
+    return {
+        id,
+        name: `Release ${id}`,
+        not_utf8: false,
+        raw_name: null,
+        state: 'pending',
+        reason: '',
+        ...fields,
+    }
+}
+
+/** A component that passes and takes the override `control`, with the fields a test sets. */
+export function component(
+    name: string,
+    control: ComponentView['control'],
+    fields: Partial<ComponentView> = {},
+): ComponentView {
+    return {
+        name,
+        label: `Label of ${name}`,
+        outcome: 'pass',
+        detail: '',
+        findings: [],
+        control,
+        suggestion: null,
+        overridden: false,
+        justification: '',
+        ...fields,
+    }
+}
