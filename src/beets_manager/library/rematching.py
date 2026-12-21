@@ -60,6 +60,16 @@ class Rematcher(Protocol):
         """
         ...
 
+    def rematch_to(
+        self, album_id: int, release_id: str, *, write: bool
+    ) -> AlbumRematch:
+        """Rematch the album against the release, or release group, that ID names.
+
+        The best release replaces the album's release at any similarity when it
+        keeps the track listing; the album gets ``sided`` from that release's group.
+        """
+        ...
+
 
 def listing_change(
     before: Sequence[Path],

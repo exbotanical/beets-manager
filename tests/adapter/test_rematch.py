@@ -216,3 +216,59 @@ def test_a_source_that_stores_no_group_is_asked_for_the_release_s_group(
     )
     result = rematcher.rematch(album_id, keep=False, write=False)
     assert _outcome(result) == (False, "FakeSource 102 (CD)", False)
+
+
+def _poorly_named(album_id: str) -> FakeRelease:
+    return _release(album_id).model_copy(update={"album": "Unrelated Title Entirely"})
+
+
+@pytest.mark.parametrize(
+    ("release_id", "listed", "releases", "expected"),
+    [
+        (
+            "group:g1",
+            {"g1": (VINYL, CD)},
+            [_release("rel-cd")],
+            (False, "FakeSource rel-cd (CD)", False),
+        ),
+        (
+            "group:g1",
+            {"g1": (VINYL, CASSETTE)},
+            [_release("rel-vinyl").model_copy(update={"extra": {"media": "Vinyl"}})],
+            (True, "FakeSource rel-vinyl (Vinyl)", False),
+        ),
+        (
+            "rel-cd",
+            {},
+            [_poorly_named("rel-cd")],
+            (False, "FakeSource rel-cd (CD)", False),
+        ),
+        (
+            "rel-cd",
+            {},
+            [_release("rel-cd", (*TITLES, "Glockenspiels"))],
+            (None, None, True),
+        ),
+        ("group:g1", {"g1": SourceFailure("timed out")}, [], (None, None, True)),
+        ("group:g1", {"g1": ()}, [], (None, None, True)),
+    ],
+    ids=[
+        "group-digital-first",
+        "group-only-sided",
+        "release-at-any-similarity",
+        "release-adds-a-track",
+        "group-not-listed",
+        "group-without-releases",
+    ],
+)
+def test_an_id_rematches_against_its_release_or_the_releases_of_its_group(
+    beets_env: BeetsEnv,
+    release_id: str,
+    listed: dict[str, tuple[Version, ...] | SourceFailure],
+    releases: list[FakeRelease],
+    expected: tuple[bool | None, str | None, bool],
+) -> None:
+    beets_env.write_releases(FakeCatalog(releases=releases))
+    album_id = _add_album(beets_env)
+    result = _rematcher(beets_env, listed).rematch_to(album_id, release_id, write=False)
+    assert _outcome(result) == expected

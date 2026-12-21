@@ -322,6 +322,9 @@ beets-manager write albumartist:Reich
 beets-manager rematch --keep category:Jazz --dry-run
 beets-manager rematch --keep category:Jazz
 
+# Rematch one album against the releases of a Discogs master.
+beets-manager rematch 'album:The Beauty Bath' --id m622000
+
 # Decode and test library files to find damage on disk.
 beets-manager audit 'albumartist:Godz'
 
@@ -651,6 +654,14 @@ the fields of its source's imports, and keep `category`, `genres`, `missing`, an
 the reason as `review ARTIST - ALBUM: FOLDER: REASON`; the album still gets `sided`.
 An album whose group the source cannot list gets no `sided` and is listed for
 review as well.
+
+`--id ID` rematches the one album that the query selects, and rejects `--keep`. ID
+names a release, or a release group as [Metadata sources](#metadata-sources)
+describes, such as the Discogs master `m622000`; a group's releases are scored in
+the order that `import` scores them, those with sides included. The best release
+replaces the album's release at any similarity when it keeps the track listing, and
+the album gets `sided` from that release's group. When the album's source changes,
+the album loses the ID fields of its old source, such as `discogs_albumid`.
 
 The command then writes the tags of each rematched album's files and moves each
 file whose path changes, such as `A1 Seventeen.flac` to `01 Seventeen.flac`, and

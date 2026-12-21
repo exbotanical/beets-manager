@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 from cyclopts import App, Parameter
+from music_manager_runtime.errors import UsageError
 
 from beets_manager.adapter.beets.groups import BeetsReleaseGroups
 from beets_manager.cli import render
@@ -29,6 +30,7 @@ REMATCHING = "rematching library albums"
 def rematch(
     *query: str,
     keep: Annotated[str | None, Parameter(name=["--keep"])] = None,
+    release_id: Annotated[str | None, Parameter(name=["--id", "-i"])] = None,
     dry_run: Flag = False,
     ctx: Annotated[AppContext, Parameter(parse=False)],
 ) -> ExitCode:
@@ -47,12 +49,19 @@ def rematch(
     keep
         The beets query of the albums that keep their release, such as
         category:Jazz; they still get the field sided.
+    release_id
+        Rematch the one album that the query selects against this release, or
+        the releases of this Discogs master or MusicBrainz release group, at any
+        similarity; the album gets sided from the group.
     dry_run
         Print each album's changes, and change no file and no library album.
     ctx
         The services of this invocation.
 
     """
+    if release_id is not None and keep is not None:
+        message = "--keep cannot be given with --id"
+        raise UsageError(message)
     runtime = beets_runtime(ctx)
     sources = Sources.of(ctx.sources).loaded(runtime.loaded_plugins())
     groups = GroupLookup(BeetsReleaseGroups(), ctx.settings.lookup.group_release_limit)
@@ -63,15 +72,19 @@ def rematch(
     )
     library, rematcher = runtime.open_rematcher(sources, groups, scratch)
     selector = library.parse_query(shlex.join(query)) if query else None
+    albums = library.albums(selector)
+    if release_id is not None and len(albums) != 1:
+        message = f"--id takes exactly one album; the query selects {len(albums)}"
+        raise UsageError(message)
     kept = library.albums(library.parse_query(keep)) if keep else []
     with mutating(ctx, lambda: library, dry_run=dry_run):
-        results = _rematch(
-            ctx,
-            rematcher,
-            library.albums(selector),
-            {album.id for album in kept},
-            write=not dry_run,
-        )
+        if release_id is None:
+            kept_ids = {album.id for album in kept}
+            results = _rematch(ctx, rematcher, albums, kept_ids, write=not dry_run)
+        else:
+            results = [
+                rematcher.rematch_to(albums[0].id, release_id, write=not dry_run)
+            ]
     return _report(ctx, results, library.directory, dry_run=dry_run)
 
 
