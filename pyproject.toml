@@ -6,7 +6,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
-  "beets[chroma,discogs,fetchart]>=2.14.1,<2.15",
+  "beets[chroma,discogs,fetchart]>=2.15.0,<2.16",
   "cyclopts>=5.5.3",
   "defusedxml>=0.7.1",
   "fastapi>=0.168.3",

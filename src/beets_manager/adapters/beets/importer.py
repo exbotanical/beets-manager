@@ -135,7 +135,7 @@ class ManagedImportTask(ImportTask):
                 if not (
                     path := _path(
                         self.album.art_destination(
-                            b"cover." + extension, os.fsencode(album_dir)
+                            os.fsencode(f"cover{extension}"), os.fsencode(album_dir)
                         )
                     )
                 ).exists()
@@ -259,7 +259,7 @@ class BeetsAlbumImporter:
     ) -> None:
         relay = event_relay()
         config_view(("import", "search_ids")).set([request.release_id])
-        library_dir = _path(self._library.directory)
+        library_dir = self._library.directory
         relay.album = AlbumObserver(request.fields, observe, library_dir)
         keep = frozenset(() if request.replacing is None else (request.replacing,))
         try:

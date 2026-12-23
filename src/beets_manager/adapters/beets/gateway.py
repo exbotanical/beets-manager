@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from beets.dbcore.query import ParsingError, PathQuery
@@ -15,6 +14,7 @@ from beets_manager.core.library.selectors import QueryWords
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from beets.library import Album, Library
 
@@ -31,7 +31,7 @@ class BeetsLibrary:
 
     @property
     def directory(self) -> Path:
-        return Path(os.fsdecode(self._library.directory))
+        return self._library.directory
 
     def albums(self, selector: Selector | None = None) -> list[AlbumRecord]:
         query = beets_query(selector)

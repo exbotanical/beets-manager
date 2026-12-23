@@ -319,7 +319,7 @@ def _chosen(
     album = library.add_album(items)
     assign_fields(album, album_fields(fields))
     album.store()
-    directory = Path(os.fsdecode(library.directory))
+    directory = library.directory
     genres = fields.get(GENRES, ())
     chosen = tuple(
         _chosen_file(
