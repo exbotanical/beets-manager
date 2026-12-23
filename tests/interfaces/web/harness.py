@@ -20,7 +20,7 @@ from beets_manager.interfaces.web.models import Phase
 from beets_manager.interfaces.web.run.io import RunIO
 from beets_manager.interfaces.web.run.log import RunLog
 from beets_manager.interfaces.web.run.manager import RunManager
-from beets_manager.interfaces.web.security import own_origins
+from beets_manager.interfaces.web.security import own_hosts, own_origins
 from beets_manager.interfaces.web.services import Services
 from beets_manager.workflows.context import AppContext
 from beets_manager.workflows.library import beets_runtime
@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
 PORT = 8338
 ORIGIN = f"http://127.0.0.1:{PORT}"
+HOST = "beets-manager"
 INDEX = '<!doctype html><script type="module" src="/assets/app.js"></script>\n'
 WAIT_SECONDS = 20
 DAMAGED_FRAME = (
@@ -197,7 +198,9 @@ class WebHarness:
         )
 
     def app(self, services: Services) -> FastAPI:
-        return create_app(services, self.static, own_origins(PORT))
+        return create_app(
+            services, self.static, own_origins(PORT, HOST), own_hosts(HOST)
+        )
 
     def client(self, services: Services) -> TestClient:
         return TestClient(

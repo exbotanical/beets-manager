@@ -106,11 +106,14 @@ backup_count = 5
 heartbeat_seconds = 10
 
 # The web app that "beets-manager serve" serves on 127.0.0.1: folder, the folder
-# whose releases its home view lists, has no default; a change to port takes effect
-# at the next start. theme is studio, liner_notes, or instrument_panel; appearance
-# is light, dark, or system_default, which follows the operating system; the
-# toggle on the pages replaces appearance in one browser only.
+# whose releases its home view lists, has no default; a change to port or host takes
+# effect at the next start. host is the name, besides 127.0.0.1 and localhost, at
+# which a browser opens the app, such as http://beets-manager through a proxy on
+# port 80. theme is studio, liner_notes, or instrument_panel; appearance is light,
+# dark, or system_default, which follows the operating system; the toggle on the
+# pages replaces appearance in one browser only.
 [web]
 port = 8338
+host = "beets-manager"
 theme = "studio"
 appearance = "system_default"

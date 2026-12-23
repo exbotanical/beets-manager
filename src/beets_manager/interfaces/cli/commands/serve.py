@@ -10,7 +10,7 @@ from beets_manager.core.config.store import SettingsStore
 from beets_manager.interfaces.web.app import create_app
 from beets_manager.interfaces.web.contexts import live_contexts
 from beets_manager.interfaces.web.run.manager import RunManager
-from beets_manager.interfaces.web.security import own_origins
+from beets_manager.interfaces.web.security import own_hosts, own_origins
 from beets_manager.interfaces.web.services import Services
 from beets_manager.workflows.codes import ExitCode
 from beets_manager.workflows.context import AppContext
@@ -65,9 +65,10 @@ def server_config(web: FastAPI, port: int) -> uvicorn.Config:
 def serve(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
     """Serve the web app on 127.0.0.1, port web.port, until a signal stops it.
 
-    The app has no authentication: any process on this computer can use it. A
-    Settings change to [beets] or [lookup] stops the server with exit code 75, for
-    its service manager to start it again.
+    The app answers at 127.0.0.1, localhost, and web.host, and has no
+    authentication: any process on this computer can use it. A Settings change to
+    [beets] or [lookup] stops the server with exit code 75, for its service manager
+    to start it again.
 
     Parameters
     ----------
@@ -92,7 +93,10 @@ def serve_from(ctx: AppContext, static: Path) -> ExitCode:
         settings=SettingsStore(ctx.config_file),
         port=ctx.settings.web.port,
     )
-    web = create_app(services, static, own_origins(services.port))
+    host = ctx.settings.web.host
+    web = create_app(
+        services, static, own_origins(services.port, host), own_hosts(host)
+    )
     return serve_app(web, services, control)
 
 

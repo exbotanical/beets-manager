@@ -19,9 +19,19 @@ FOREIGN_ORIGIN = "the request does not come from the web app's own page"
 NOT_JSON = f"the request body must be {JSON_MEDIA_TYPE}"
 
 
-def own_origins(port: int) -> frozenset[str]:
-    """Return the origins of the web app's own page, on each loopback host."""
-    return frozenset(f"http://{host}:{port}" for host in LOOPBACK_HOSTS)
+def own_hosts(host: str) -> tuple[str, ...]:
+    """Return the names that the web app serves: each loopback name, and ``host``."""
+    return (*LOOPBACK_HOSTS, host)
+
+
+def own_origins(port: int, host: str) -> frozenset[str]:
+    """Return the origins of the web app's own page.
+
+    The page is the app's own at ``port`` on each name of ``own_hosts``, and at
+    ``host`` on port 80, where a proxy serves the app.
+    """
+    direct = (f"http://{name}:{port}" for name in own_hosts(host))
+    return frozenset((*direct, f"http://{host}"))
 
 
 class RequestGuard:

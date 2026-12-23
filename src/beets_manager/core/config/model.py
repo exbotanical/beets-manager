@@ -117,6 +117,19 @@ class Appearance(StrEnum):
 # A target's name is the stem of its rules file.
 type TargetName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
 
+# A lowercase DNS name (RFC 1123): dot-separated labels of letters, digits, and
+# inner hyphens, each of at most 63 characters.
+type HostName = Annotated[
+    str,
+    Field(
+        max_length=253,
+        pattern=(
+            r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+            r"(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+        ),
+    ),
+]
+
 
 def _absolute_device_path(path: PurePosixPath) -> PurePosixPath:
     if not path.is_absolute():
@@ -365,6 +378,16 @@ class WebSettings(FrozenModel):
             ),
         ),
     ]
+    host: Annotated[
+        HostName,
+        Field(
+            description=(
+                "The name, besides 127.0.0.1 and localhost, at which a browser opens"
+                " the web app, such as through a proxy on port 80; a change takes"
+                " effect the next time beets-manager serve starts."
+            ),
+        ),
+    ]
     theme: Theme
     appearance: Annotated[
         Appearance,
@@ -439,7 +462,8 @@ class Settings(FrozenModel):
         WebSettings,
         Field(
             description=(
-                "The home view's folder, the port, the theme, and the appearance."
+                "The home view's folder, the port, the host name, the theme, and the"
+                " appearance."
             )
         ),
     ]

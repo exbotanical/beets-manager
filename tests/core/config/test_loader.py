@@ -219,9 +219,10 @@ def test_missing_explicit_file_raises(tmp_path: Path) -> None:
 
 def test_the_web_defaults_are_no_folder_port_8338_studio_and_system_default() -> None:
     web = load_settings(None).web
-    assert (web.folder, web.port, web.theme, web.appearance) == (
+    assert (web.folder, web.port, web.host, web.theme, web.appearance) == (
         None,
         8338,
+        "beets-manager",
         Theme.STUDIO,
         Appearance.SYSTEM_DEFAULT,
     )
@@ -256,6 +257,23 @@ def test_the_web_folder_expands_the_home_directory(tmp_path: Path) -> None:
 def test_a_web_port_outside_1_to_65535_raises(tmp_path: Path, port: int) -> None:
     with pytest.raises(ConfigError):
         _ = load_settings(_write(tmp_path, f"[web]\nport = {port}\n"))
+
+
+@pytest.mark.parametrize("host", ["music", "beets-manager.home.arpa", "a" * 63])
+def test_a_dns_name_loads_as_the_web_host(tmp_path: Path, host: str) -> None:
+    text = f'[web]\nhost = "{host}"\n'
+    assert load_settings(_write(tmp_path, text)).web.host == host
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["", "Beets", "-beets", "beets-", "beets..manager", "beets_manager", "a" * 64],
+)
+def test_a_web_host_that_is_not_a_lowercase_dns_name_raises(
+    tmp_path: Path, host: str
+) -> None:
+    with pytest.raises(ConfigError):
+        _ = load_settings(_write(tmp_path, f'[web]\nhost = "{host}"\n'))
 
 
 @pytest.mark.parametrize("listed", [False, True], ids=["list", "file"])

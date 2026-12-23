@@ -28,7 +28,7 @@ from beets_manager.interfaces.cli.commands.serve import (
     server_config,
 )
 from beets_manager.interfaces.web.app import create_app
-from beets_manager.interfaces.web.security import own_origins
+from beets_manager.interfaces.web.security import own_hosts, own_origins
 from tests.beets_env import BeetsEnv
 from tests.interfaces.web.fixtures import environment
 from tests.interfaces.web.gates import Gates, gated_contexts, gates_router
@@ -67,7 +67,10 @@ def main(argv: Sequence[str]) -> int:
             control=control,
             port=port,
         )
-        app = create_app(services, Path(static), own_origins(port))
+        host = services.settings.load().web.host
+        app = create_app(
+            services, Path(static), own_origins(port, host), own_hosts(host)
+        )
         app.include_router(gates_router(gates))
         ready = {"origin": f"http://{HOST}:{port}", "config": str(web.config_file)}
         _ = sys.stdout.write(json.dumps(ready) + "\n")

@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from beets_manager.interfaces.web.security import CSP
-from tests.interfaces.web.harness import ORIGIN, WebHarness
+from tests.interfaces.web.harness import HOST, ORIGIN, PORT, WebHarness
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,9 +21,16 @@ def client(beets_env: BeetsEnv, tmp_path: Path) -> TestClient:
 
 @pytest.mark.parametrize(
     ("host", "status"),
-    [("evil.example", 400), ("127.0.0.1:8338", 200), ("localhost:8338", 200)],
+    [
+        ("evil.example", 400),
+        ("127.0.0.1:8338", 200),
+        ("localhost:8338", 200),
+        (HOST, 200),
+        (f"{HOST}:8338", 200),
+        (f"{HOST}.evil.example", 400),
+    ],
 )
-def test_only_a_loopback_host_is_served(
+def test_only_a_loopback_host_or_the_web_host_is_served(
     client: TestClient, host: str, status: int
 ) -> None:
     assert client.get("/", headers={"host": host}).status_code == status
@@ -35,8 +42,24 @@ CHANGES = ["/api/run/stop", "/api/run/batch", "/api/run/undo"]
 @pytest.mark.parametrize("path", CHANGES)
 @pytest.mark.parametrize(
     ("origin", "forbidden"),
-    [(None, True), ("http://evil.example", True), (ORIGIN, False)],
-    ids=["absent", "foreign", "own"],
+    [
+        (None, True),
+        ("http://evil.example", True),
+        (f"http://{HOST}:{PORT + 1}", True),
+        (f"https://{HOST}", True),
+        (ORIGIN, False),
+        (f"http://{HOST}", False),
+        (f"http://{HOST}:{PORT}", False),
+    ],
+    ids=[
+        "absent",
+        "foreign",
+        "host-other-port",
+        "host-https",
+        "own",
+        "host-proxied",
+        "host-direct",
+    ],
 )
 def test_a_change_needs_the_app_s_own_origin(
     client: TestClient, path: str, origin: str | None, *, forbidden: bool

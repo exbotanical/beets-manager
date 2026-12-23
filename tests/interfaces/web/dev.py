@@ -18,7 +18,7 @@ from music_manager_runtime.testing import isolate_environment
 
 from beets_manager.interfaces.cli.commands.serve import UvicornControl, serve_app
 from beets_manager.interfaces.web.app import create_app
-from beets_manager.interfaces.web.security import own_origins
+from beets_manager.interfaces.web.security import own_hosts, own_origins
 from tests.beets_env import BeetsEnv
 from tests.interfaces.web.fixtures import DEV_PACE, environment
 
@@ -43,8 +43,9 @@ def main() -> int:
         web = environment(env, root, f"web.port = {API_PORT}", pace=DEV_PACE).web
         control = UvicornControl()
         services = dataclasses.replace(web.services(), control=control, port=API_PORT)
-        origins = own_origins(API_PORT) | own_origins(VITE_PORT)
-        app = create_app(services, web.static, origins)
+        host = services.settings.load().web.host
+        origins = own_origins(API_PORT, host) | own_origins(VITE_PORT, host)
+        app = create_app(services, web.static, origins, own_hosts(host))
         return serve_app(app, services, control)
 
 

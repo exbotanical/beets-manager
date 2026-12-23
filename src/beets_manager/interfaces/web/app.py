@@ -10,15 +10,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from beets_manager.interfaces.web.covers import covers_router
 from beets_manager.interfaces.web.folders import folders_router
 from beets_manager.interfaces.web.runs import runs_router
-from beets_manager.interfaces.web.security import (
-    LOOPBACK_HOSTS,
-    RequestGuard,
-    SecurityHeaders,
-)
+from beets_manager.interfaces.web.security import RequestGuard, SecurityHeaders
 from beets_manager.interfaces.web.settings import settings_router
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Sequence
     from pathlib import Path
 
     from fastapi.routing import APIRoute
@@ -29,10 +25,15 @@ if TYPE_CHECKING:
 PAGES = ("/", "/run/review", "/settings")
 
 
-def create_app(services: Services, static: Path, origins: frozenset[str]) -> FastAPI:
+def create_app(
+    services: Services,
+    static: Path,
+    origins: frozenset[str],
+    hosts: Sequence[str],
+) -> FastAPI:
     """Return the web app: its API, and the built pages in ``static``.
 
-    The middleware refuses a Host other than a loopback name, refuses a request
+    The middleware refuses a Host not in ``hosts``, refuses a request
     that changes state from an origin not in ``origins`` or without a JSON body,
     and adds the content security policy to every response, those refusals
     included.
@@ -52,7 +53,7 @@ def create_app(services: Services, static: Path, origins: frozenset[str]) -> Fas
         generate_unique_id_function=_operation_id,
     )
     app.add_middleware(RequestGuard, origins=origins)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOOPBACK_HOSTS)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.add_middleware(SecurityHeaders)
     app.include_router(folders_router(services))
     app.include_router(runs_router(services))
