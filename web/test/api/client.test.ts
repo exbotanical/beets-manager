@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ApiError, configureClient } from '../../src/api/client'
 import { client } from '../../src/api/generated/client.gen'
 import { postClear } from '../../src/api/generated/sdk.gen'
+import { setBase } from '../support/base'
 
 const ORIGIN = 'http://127.0.0.1:8338'
 
@@ -26,6 +27,26 @@ function respond(status: number, body: unknown): { requests: Request[] } {
 describe('the API client', () => {
     afterEach(() => {
         client.interceptors.error.clear()
+        setBase(null)
+    })
+
+    it.each([
+        [null, '/api/queue/clear'],
+        ['/apps/beets-manager/', '/apps/beets-manager/api/queue/clear'],
+    ])('sends a request below the base element %s: %s', async (href, path) => {
+        setBase(href)
+        const requests: Request[] = []
+        configureClient()
+        client.setConfig({
+            fetch: async (input: RequestInfo | URL) => {
+                requests.push(input instanceof Request ? input : new Request(input))
+                return new Response('null', {
+                    headers: { 'content-type': 'application/json' },
+                })
+            },
+        })
+        await postClear({ body: {}, throwOnError: true })
+        expect(requests.map(request => new URL(request.url).pathname)).toEqual([path])
     })
 
     it('sends a JSON body as application/json', async () => {

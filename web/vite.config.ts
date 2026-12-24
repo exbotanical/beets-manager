@@ -7,6 +7,9 @@ import { defineConfig } from 'vitest/config'
 const api = 'http://127.0.0.1:8339'
 
 export default defineConfig({
+    // The built pages load their assets relative to the page's base element, which
+    // the server sets to the path that a proxy serves the app below.
+    base: './',
     plugins: [vue()],
     build: {
         outDir: fileURLToPath(

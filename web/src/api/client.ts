@@ -1,3 +1,4 @@
+import { basePath } from './base'
 import { client } from './generated/client.gen'
 
 /** An HTTP error of the API, with the server's `detail` and the body it came in. */
@@ -31,9 +32,9 @@ export function detailOf(body: unknown, fallback: string): string {
     return fallback
 }
 
-/** Sends every request to this page's origin and raises an `ApiError` for an error status. */
+/** Sends every request below this page's base URL and raises an `ApiError` for an error status. */
 export function configureClient(): void {
-    client.setConfig({ baseUrl: '' })
+    client.setConfig({ baseUrl: basePath() })
     client.interceptors.error.use(
         (error, response) =>
             new ApiError(

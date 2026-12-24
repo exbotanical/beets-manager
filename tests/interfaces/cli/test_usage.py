@@ -90,6 +90,9 @@ def _exit_code(arguments: list[str]) -> object:
         ["--bogus", "check", "."],
         ["check", "absent"],
         ["status", "absent"],
+        ["serve", "--port", "0"],
+        ["serve", "--port", "65536"],
+        ["serve", "--port", "http"],
     ],
 )
 def test_usage_errors_exit_2(environment: Path, arguments: list[str]) -> None:

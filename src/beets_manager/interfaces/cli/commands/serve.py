@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import uvicorn
 from cyclopts import App, Parameter
+from cyclopts.validators import Number
 from music_manager_runtime.errors import UsageError
 from music_manager_runtime.priority import worker_count
 
@@ -64,8 +65,12 @@ def server_config(web: FastAPI, port: int) -> uvicorn.Config:
 
 
 @app.default
-def serve(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
-    """Serve the web app on 127.0.0.1, port web.port, until a signal stops it.
+def serve(
+    *,
+    port: Annotated[int | None, Parameter(validator=Number(gte=1, lte=65535))] = None,
+    ctx: Annotated[AppContext, Parameter(parse=False)],
+) -> ExitCode:
+    """Serve the web app on 127.0.0.1 at --port or web.port until a signal stops it.
 
     The app answers at 127.0.0.1, localhost, and web.host, and has no
     authentication: any process on this computer can use it. A Settings change to
@@ -74,15 +79,20 @@ def serve(*, ctx: Annotated[AppContext, Parameter(parse=False)]) -> ExitCode:
 
     Parameters
     ----------
+    port
+        The port to listen on in place of web.port.
     ctx
         The services of this invocation.
 
     """
-    return serve_from(ctx, STATIC)
+    return serve_from(ctx, STATIC, port)
 
 
-def serve_from(ctx: AppContext, static: Path) -> ExitCode:
-    """Serve the web app whose built pages are in ``static``."""
+def serve_from(ctx: AppContext, static: Path, port: int | None) -> ExitCode:
+    """Serve the web app whose built pages are in ``static``.
+
+    The server listens on ``port``, or on web.port when ``port`` is None.
+    """
     if not (static / "index.html").is_file():
         raise UsageError(NOT_BUILT)
     runtime = beets_runtime(ctx, import_overlay(ctx))
@@ -99,7 +109,7 @@ def serve_from(ctx: AppContext, static: Path) -> ExitCode:
         control=control,
         queue=queue,
         settings=settings,
-        port=ctx.settings.web.port,
+        port=ctx.settings.web.port if port is None else port,
     )
     host = ctx.settings.web.host
     web = create_app(

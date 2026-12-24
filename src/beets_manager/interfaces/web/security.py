@@ -13,7 +13,7 @@ JSON_MEDIA_TYPE = "application/json"
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self';"
     " img-src 'self' data:; connect-src 'self'; object-src 'none';"
-    " base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    " base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 )
 FOREIGN_ORIGIN = "the request does not come from the web app's own page"
 NOT_JSON = f"the request body must be {JSON_MEDIA_TYPE}"

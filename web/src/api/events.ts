@@ -1,3 +1,5 @@
+import { basePath } from './base'
+
 /** The states of a job of the import queue, as the server names them. */
 export const JOB_STATES = [
     'queued',
@@ -51,7 +53,7 @@ export interface EventStream {
     close: () => void
 }
 
-const EVENTS_URL = '/api/queue/events'
+const EVENTS_PATH = 'api/queue/events'
 
 /**
  * Subscribes to the events of the import queue and returns the function that ends the
@@ -60,7 +62,7 @@ const EVENTS_URL = '/api/queue/events'
  */
 export function subscribeQueue(
     handlers: QueueHandlers,
-    open: () => EventStream = () => new EventSource(EVENTS_URL),
+    open: () => EventStream = () => new EventSource(`${basePath()}${EVENTS_PATH}`),
 ): () => void {
     const stream = open()
     stream.addEventListener('state', event => {

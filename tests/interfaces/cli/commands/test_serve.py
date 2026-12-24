@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from tests.beets_env import BeetsEnv
 
 DYNAMIC_PORTS = range(49152, 65536)
+# A port that an unprivileged process cannot bind.
+PRIVILEGED_PORT = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +97,7 @@ def test_a_restart_stops_the_bound_server() -> None:
 def test_serving_an_unbuilt_app_is_a_usage_error(tmp_path: Path) -> None:
     harness = Harness(tmp_path)
     with pytest.raises(UsageError):
-        _ = harness.run(lambda ctx: serve_from(ctx, tmp_path / "static"))
+        _ = harness.run(lambda ctx: serve_from(ctx, tmp_path / "static", None))
 
 
 def _free_port() -> int:
@@ -123,16 +125,19 @@ def _folders_when_up(client: httpx2.Client) -> FolderList:
         return FolderList.model_validate_json(response.content)
 
 
+@pytest.mark.parametrize("overridden", [False, True], ids=["web.port", "--port"])
 def test_the_served_app_lists_the_downloads_and_restarts_for_a_beets_change(
-    beets_env: BeetsEnv, tmp_path: Path
+    beets_env: BeetsEnv, tmp_path: Path, *, overridden: bool
 ) -> None:
     port = _free_port()
-    seeded = environment(beets_env, tmp_path, f"web.port = {port}")
+    configured = PRIVILEGED_PORT if overridden else port
+    seeded = environment(beets_env, tmp_path, f"web.port = {configured}")
     web = seeded.web
+    flag = port if overridden else None
     codes: list[ExitCode] = []
 
     def serve() -> None:
-        codes.append(web.harness.run(lambda ctx: serve_from(ctx, web.static)))
+        codes.append(web.harness.run(lambda ctx: serve_from(ctx, web.static, flag)))
 
     server = threading.Thread(target=serve)
     server.start()
@@ -189,7 +194,7 @@ def test_the_served_app_refuses_foreign_requests_and_listens_on_127_0_0_1_only(
     codes: list[ExitCode] = []
 
     def serve() -> None:
-        codes.append(web.harness.run(lambda ctx: serve_from(ctx, web.static)))
+        codes.append(web.harness.run(lambda ctx: serve_from(ctx, web.static, None)))
 
     server = threading.Thread(target=serve)
     server.start()

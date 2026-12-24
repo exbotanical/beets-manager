@@ -1,4 +1,4 @@
-import { detail, expectPlanned, openDetail, reviewAll, row } from './app.ts'
+import { detail, expectPlanned, nav, openDetail, reviewAll, row } from './app.ts'
 import { expect, test } from './fixtures.ts'
 import { IMPORTABLE, READY } from './names.ts'
 
@@ -18,10 +18,6 @@ function watchErrors(page: Page): string[] {
     })
     page.on('pageerror', error => errors.push(error.message))
     return errors
-}
-
-function nav(page: Page, name: string) {
-    return page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name })
 }
 
 function title(page: Page) {

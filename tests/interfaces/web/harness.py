@@ -53,7 +53,10 @@ if TYPE_CHECKING:
 PORT = 8338
 ORIGIN = f"http://127.0.0.1:{PORT}"
 HOST = "beets-manager"
-INDEX = '<!doctype html><script type="module" src="/assets/app.js"></script>\n'
+INDEX = (
+    '<!doctype html><head><base href="/" /></head>'
+    '<script type="module" src="/assets/app.js"></script>\n'
+)
 WAIT_SECONDS = 20
 DAMAGED_FRAME = (
     b"[aist#0:0/mp3 @ 0x5555] Error submitting packet to decoder: Invalid data\n"

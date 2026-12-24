@@ -26,6 +26,11 @@ export function row(page: Page, name: string): Locator {
         .filter({ has: page.getByText(name, { exact: true }) })
 }
 
+/** Returns the link of the view `name` in the app's navigation. */
+export function nav(page: Page, name: string): Locator {
+    return page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name })
+}
+
 export function badge(page: Page, name: string): Locator {
     return row(page, name).locator('.state-badge')
 }

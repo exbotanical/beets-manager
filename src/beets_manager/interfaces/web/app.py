@@ -2,14 +2,19 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from beets_manager.interfaces.web.covers import covers_router
 from beets_manager.interfaces.web.folders import folders_router
 from beets_manager.interfaces.web.jobs import jobs_router
+from beets_manager.interfaces.web.pages import (
+    PREFIX_HEADER,
+    forwarded_prefix,
+    with_base,
+)
 from beets_manager.interfaces.web.security import RequestGuard, SecurityHeaders
 from beets_manager.interfaces.web.settings import settings_router
 
@@ -36,7 +41,9 @@ def create_app(
     The middleware refuses a Host not in ``hosts``, refuses a request
     that changes state from an origin not in ``origins`` or without a JSON body,
     and adds the content security policy to every response, those refusals
-    included.
+    included. Each page's base element is at the path prefix that the
+    X-Forwarded-Prefix header names, so that a proxy can serve the app below a
+    path.
     """
 
     @asynccontextmanager
@@ -49,6 +56,8 @@ def create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url="/api/openapi.json",
+        # The location of a redirect would lack the path prefix of a proxy.
+        redirect_slashes=False,
         # The generated client names each function by its operation ID.
         generate_unique_id_function=_operation_id,
     )
@@ -62,8 +71,9 @@ def create_app(
     app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
     index = static / "index.html"
 
-    def page() -> FileResponse:
-        return FileResponse(index)
+    def page(request: Request) -> HTMLResponse:
+        prefix = forwarded_prefix(request.headers.get(PREFIX_HEADER))
+        return HTMLResponse(with_base(index.read_text(encoding="utf-8"), prefix))
 
     for path in PAGES:
         app.add_api_route(path, page, methods=["GET"], include_in_schema=False)
