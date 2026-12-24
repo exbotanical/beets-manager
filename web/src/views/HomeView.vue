@@ -11,8 +11,10 @@ import QueueLog from '../components/queue/QueueLog.vue'
 import FolderCard from '../components/release/FolderCard.vue'
 import ReleaseCard from '../components/release/ReleaseCard.vue'
 import FolderTable from '../components/table/FolderTable.vue'
+import { sortedRows } from '../components/table/order'
 import {
     ended,
+    jobState,
     live,
     notImportable,
     reviewable,
@@ -23,6 +25,7 @@ import { useFolders } from '../queries/folders'
 import { useQueueStore } from '../stores/queue'
 
 import type { JobView } from '../api/generated/types.gen'
+import type { SortOrder } from '../components/table/order'
 import type { TableRow } from '../components/table/rows'
 
 const folders = useFolders()
@@ -41,6 +44,9 @@ const queue = computed(() => store.view)
 const rows = computed(() =>
     tableRows(folders.data.value?.rows ?? [], queue.value?.jobs ?? [], store.progress),
 )
+// An imported release leaves the table; its folder has moved into the library.
+const shown = computed(() => rows.value.filter(row => jobState(row) !== 'imported'))
+const order = ref<null | SortOrder>(null)
 const openedRow = computed(() => rows.value.find(row => row.id === opened.value))
 // A live job, or one whose folder is gone, shows its review; else the folder shows.
 const openedJob = computed(() => {
@@ -48,9 +54,16 @@ const openedJob = computed(() => {
     return row?.job && (live(row) || row.folderState === null) ? row.job : null
 })
 // The rows that Previous and Next step through: the importable ones, then the others.
+// The rows that Previous and Next step through, in the table's order.
 const stepped = computed(() => [
-    ...rows.value.filter(row => !notImportable(row)),
-    ...rows.value.filter(row => notImportable(row)),
+    ...sortedRows(
+        shown.value.filter(row => !notImportable(row)),
+        order.value,
+    ),
+    ...sortedRows(
+        shown.value.filter(row => notImportable(row)),
+        order.value,
+    ),
 ])
 const chosen = computed(() => rows.value.filter(row => selected.value.includes(row.id)))
 const reviewed = computed(() =>
@@ -186,7 +199,8 @@ async function review(chosenRows: TableRow[]): Promise<void> {
                 <FolderTable
                     ref="table"
                     v-model:selected="selected"
-                    :rows="rows"
+                    v-model:order="order"
+                    :rows="shown"
                     :loading="folders.data.value === undefined"
                     :opened="openedRow === undefined ? null : opened"
                     @import="enqueue"

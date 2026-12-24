@@ -55,6 +55,16 @@ export async function startAll(page: Page, server: E2eServer): Promise<void> {
 }
 
 /** Waits until the job of each of `names` is planned and in review. */
+/** Waits until the home table lists none of `names`: an imported release leaves it. */
+export async function expectLeft(page: Page, names: readonly string[]): Promise<void> {
+    await expect(page.locator('table.ftable').first()).toBeVisible({
+        timeout: PLANNING_MS,
+    })
+    for (const name of names) {
+        await expect(row(page, name)).toHaveCount(0, { timeout: PLANNING_MS })
+    }
+}
+
 export async function expectPlanned(
     page: Page,
     names: readonly string[] = IMPORTABLE,

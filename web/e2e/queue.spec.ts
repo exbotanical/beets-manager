@@ -1,5 +1,6 @@
 import {
     badge,
+    expectLeft,
     expectPlanned,
     libraryAlbums,
     openDetail,
@@ -94,7 +95,7 @@ test('a ready job imports while another still looks up and a third waits', async
     await expect(badge(page, REPLACING)).toHaveText('looking up')
     await reviewSelected(page, [READY])
     await page.getByTestId('import-ready').click()
-    await expect(badge(page, READY)).toHaveText('imported', { timeout: PLANNING_MS })
+    await expectLeft(page, [READY])
     await expect(badge(page, REPLACING)).toHaveText('looking up')
     await expect(badge(page, WARNED)).toHaveText('queued')
     await server.setGate('looking up releases', false)
@@ -149,11 +150,16 @@ test('the genres reach the imported album in the order set in its detail', async
     await reviewSelected(page, [READY])
     await expect(page.getByTestId('review-genres')).toHaveText('Krautrock, Zeuhl')
     await page.getByTestId('import-ready').click()
-    await expect(badge(page, READY)).toHaveText('imported', { timeout: PLANNING_MS })
-    const drumming = (await libraryAlbums(page, server)).find(
-        album => album.album === 'Drumming',
-    )
-    expect(drumming?.genres).toEqual(['Krautrock', 'Zeuhl'])
+    await expectLeft(page, [READY])
+    await expect
+        .poll(
+            async () =>
+                (await libraryAlbums(page, server)).find(
+                    album => album.album === 'Drumming',
+                )?.genres,
+            { timeout: PLANNING_MS },
+        )
+        .toEqual(['Krautrock', 'Zeuhl'])
 })
 
 test('each file of Show all changes starts collapsed, and Expand all and Collapse all toggle them', async ({

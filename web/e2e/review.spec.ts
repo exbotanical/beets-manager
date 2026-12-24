@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises'
 import {
     badge,
     detail,
+    expectLeft,
     openDetail,
-    PLANNING_MS,
     reviewAll,
     reviewSelected,
     row,
@@ -385,9 +385,7 @@ test('Review selected imports the selected ready releases alone', async ({ page 
     await expect(included.filter({ hasText: 'Replaces' })).toHaveCount(1)
     await expect(page.getByTestId('unready')).toContainText(INFECTED)
     await page.getByTestId('import-ready').click()
-    for (const name of [READY, REPLACING]) {
-        await expect(badge(page, name)).toHaveText('imported', { timeout: PLANNING_MS })
-    }
+    await expectLeft(page, [READY, REPLACING])
     await expect(badge(page, WARNED)).toHaveText('ready')
     await expect(badge(page, INFECTED)).toHaveText('failed')
 })

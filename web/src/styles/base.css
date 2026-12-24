@@ -446,6 +446,41 @@ kbd {
 .frow {
     height: 52px;
 }
+.sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+.sort-icon {
+    width: 12px;
+    height: 12px;
+    color: var(--text-3);
+}
+.sort-icon[data-direction='ascending'] {
+    transform: rotate(180deg);
+}
+.sort-icon[data-direction='ascending'],
+.sort-icon[data-direction='descending'] {
+    color: var(--text);
+}
+.pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
+}
+.pager-status {
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
 .frow:focus {
     outline: none;
 }

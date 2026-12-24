@@ -58,6 +58,80 @@ function shown(wrapper: ReturnType<typeof table>): (string | undefined)[] {
 }
 
 describe('FolderTable', () => {
+    it('sorts by a column on a click on its header, and says so', async () => {
+        const wrapper = mount(FolderTable, {
+            props: {
+                'rows': ROWS,
+                'order': null,
+                'onUpdate:order': async (order: unknown) =>
+                    wrapper.setProps({ order: order as never }),
+            },
+        })
+        const header = wrapper.get('th.c-release')
+        await wrapper.get('[data-test=sort-name]').trigger('click')
+        const ascending = [header.attributes('aria-sort'), shown(wrapper)]
+        await wrapper.get('[data-test=sort-name]').trigger('click')
+        expect([ascending, header.attributes('aria-sort'), shown(wrapper)]).toEqual([
+            ['ascending', ['row-d', 'row-f', 'row-b', 'row-a']],
+            'descending',
+            ['row-a', 'row-b', 'row-f', 'row-d'],
+        ])
+    })
+
+    it('pages the rows fifty at a time, Previous and Next disabled at the ends', async () => {
+        const many = Array.from({ length: 120 }, (_, index) =>
+            row(`r${String(index)}`, `Release ${String(index).padStart(3, '0')}`),
+        )
+        const wrapper = table(many)
+        const previous = wrapper.get('[data-test=page-previous]')
+        const next = wrapper.get('[data-test=page-next]')
+        const pages: [number, string | undefined, string, boolean, boolean][] = []
+        const record = (): void => {
+            pages.push([
+                shown(wrapper).length,
+                shown(wrapper)[0],
+                wrapper.get('[data-test=page-status]').text(),
+                previous.attributes('disabled') !== undefined,
+                next.attributes('disabled') !== undefined,
+            ])
+        }
+        record()
+        await next.trigger('click')
+        record()
+        await next.trigger('click')
+        record()
+        expect(pages).toEqual([
+            [50, 'row-r0', '1–50 of 120 · page 1 of 3', true, false],
+            [50, 'row-r50', '51–100 of 120 · page 2 of 3', false, false],
+            [20, 'row-r100', '101–120 of 120 · page 3 of 3', false, true],
+        ])
+    })
+
+    it('starts a new filter on the first page', async () => {
+        const many = Array.from({ length: 60 }, (_, index) =>
+            row(`r${String(index)}`, `Release ${String(index)}`),
+        )
+        const wrapper = table(many)
+        await wrapper.get('[data-test=page-next]').trigger('click')
+        await wrapper.get('input[type=search]').setValue('Release')
+        expect(shown(wrapper)[0]).toBe('row-r0')
+    })
+
+    it('turns the page when j moves past its last row', async () => {
+        const many = Array.from({ length: 55 }, (_, index) =>
+            row(`r${String(index)}`, `Release ${String(index)}`),
+        )
+        const wrapper = table(many, true)
+        for (let count = 0; count < 51; count += 1) {
+            await press('j')
+        }
+        expect([
+            wrapper.get('[data-test=page-status]').text(),
+            wrapper.get('[aria-current]').attributes('data-test'),
+        ]).toEqual(['51–55 of 55 · page 2 of 2', 'row-r50'])
+        wrapper.unmount()
+    })
+
     it.each([
         ['Dr', ['a']],
         ['trains', ['b']],

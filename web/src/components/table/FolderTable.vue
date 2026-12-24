@@ -15,11 +15,13 @@ import ActionButton from '../common/ActionButton.vue'
 import AppIcon from '../common/AppIcon.vue'
 import KeyHint from '../common/KeyHint.vue'
 
+import { nextOrder, sortedRows } from './order'
 import ReleaseRow from './ReleaseRow.vue'
 import { cancellable, ended, importable, notImportable, reviewable } from './rows'
 import { ranged, toggled } from './selection'
 
 import type { Shortcut } from '../../lib/keys/shortcuts'
+import type { SortOrder } from './order'
 import type { TableRow } from './rows'
 
 const props = withDefaults(
@@ -42,12 +44,16 @@ const emit = defineEmits<{
     close: []
 }>()
 const selected = defineModel<string[]>('selected', { default: () => [] })
+// The column and direction of the sort; null keeps the order of `rows`.
+const order = defineModel<null | SortOrder>('order', { default: null })
 
 const SKELETON_ROWS = 6
+const PAGE_SIZE = 50
 // Enter on these activates them, so it opens no detail.
 const ACTIVATED_BY_ENTER = 'a, button, summary, [role=button]'
 
 const filter = ref('')
+const page = ref(0)
 const anchor = ref<null | string>(null)
 const current = ref<null | string>(null)
 const filterInput = useTemplateRef<HTMLInputElement>('filter-input')
@@ -57,8 +63,35 @@ const matching = computed(() => {
     const text = filter.value.toLowerCase()
     return props.rows.filter(row => row.name.toLowerCase().includes(text))
 })
-const listed = computed(() => matching.value.filter(row => !notImportable(row)))
-const refused = computed(() => matching.value.filter(row => notImportable(row)))
+const listed = computed(() =>
+    sortedRows(
+        matching.value.filter(row => !notImportable(row)),
+        order.value,
+    ),
+)
+const refused = computed(() =>
+    sortedRows(
+        matching.value.filter(row => notImportable(row)),
+        order.value,
+    ),
+)
+const pages = computed(() => Math.max(1, Math.ceil(listed.value.length / PAGE_SIZE)))
+const paged = computed(() =>
+    listed.value.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE),
+)
+const pageSummary = computed(() => {
+    const count = listed.value.length
+    const first = count === 0 ? 0 : page.value * PAGE_SIZE + 1
+    const last = Math.min(count, (page.value + 1) * PAGE_SIZE)
+    return `${String(first)}–${String(last)} of ${String(count)}`
+})
+// A new filter or sort starts on the first page; a page that no longer exists, on the last.
+watch([filter, order], () => {
+    page.value = 0
+})
+watch(pages, count => {
+    page.value = Math.min(page.value, count - 1)
+})
 const importableRows = computed(() => props.rows.filter(row => importable(row)))
 const currentRow = computed(() => listed.value.find(row => row.id === current.value))
 // The opened row is the current one, so j and k step from it.
@@ -67,6 +100,7 @@ watch(
     opened => {
         if (opened !== null) {
             current.value = opened
+            showPageOf(opened)
         }
     },
 )
@@ -77,6 +111,22 @@ const canReviewSelected = computed(() => chosen.value.some(row => reviewable(row
 const canCancelSelected = computed(() => chosen.value.some(row => cancellable(row)))
 const canCancelAll = computed(() => props.rows.some(row => cancellable(row)))
 const canClear = computed(() => props.rows.some(row => ended(row)))
+
+/** Turns to the page that lists the row `id`, if the table lists it. */
+function showPageOf(id: string): void {
+    const index = listed.value.findIndex(row => row.id === id)
+    if (index !== -1) {
+        page.value = Math.floor(index / PAGE_SIZE)
+    }
+}
+
+function sortBy(column: SortOrder['column']): void {
+    order.value = nextOrder(order.value, column)
+}
+
+function ariaSort(column: SortOrder['column']): 'ascending' | 'descending' | 'none' {
+    return order.value?.column === column ? order.value.direction : 'none'
+}
 
 // Every row of the table is selectable, whatever its job does.
 function selectable(row: TableRow): boolean {
@@ -153,6 +203,7 @@ async function move(step: number): Promise<void> {
         return
     }
     current.value = next
+    showPageOf(next)
     if (props.opened !== null && listed.value.some(row => row.id === next)) {
         emit('open', next)
     }
@@ -322,8 +373,34 @@ onUnmounted(() => {
         <thead>
             <tr>
                 <th scope="col" class="c-check"><span class="sr-only">Select</span></th>
-                <th scope="col" class="c-release">Release</th>
-                <th scope="col" class="c-state">State</th>
+                <th scope="col" class="c-release" :aria-sort="ariaSort('name')">
+                    <button
+                        type="button"
+                        class="sort"
+                        data-test="sort-name"
+                        @click="sortBy('name')"
+                    >
+                        Release<AppIcon
+                            class="sort-icon"
+                            :name="order?.column === 'name' ? 'chevron' : 'sort'"
+                            :data-direction="ariaSort('name')"
+                        />
+                    </button>
+                </th>
+                <th scope="col" class="c-state" :aria-sort="ariaSort('state')">
+                    <button
+                        type="button"
+                        class="sort"
+                        data-test="sort-state"
+                        @click="sortBy('state')"
+                    >
+                        State<AppIcon
+                            class="sort-icon"
+                            :name="order?.column === 'state' ? 'chevron' : 'sort'"
+                            :data-direction="ariaSort('state')"
+                        />
+                    </button>
+                </th>
             </tr>
         </thead>
         <tbody v-if="loading">
@@ -335,7 +412,7 @@ onUnmounted(() => {
         </tbody>
         <tbody v-else ref="body">
             <ReleaseRow
-                v-for="row in listed"
+                v-for="row in paged"
                 :key="row.id"
                 :row="row"
                 :selectable="selectable(row)"
@@ -347,6 +424,29 @@ onUnmounted(() => {
             />
         </tbody>
     </table>
+    <nav class="pager" aria-label="Pages of the table" data-test="pager">
+        <button
+            type="button"
+            class="btn btn-quiet"
+            data-test="page-previous"
+            :disabled="page === 0"
+            @click="page -= 1"
+        >
+            <AppIcon name="arrow-left" />Previous
+        </button>
+        <span class="pager-status" aria-live="polite" data-test="page-status"
+            >{{ pageSummary }} · page {{ page + 1 }} of {{ pages }}</span
+        >
+        <button
+            type="button"
+            class="btn btn-quiet"
+            data-test="page-next"
+            :disabled="page >= pages - 1"
+            @click="page += 1"
+        >
+            Next<AppIcon name="arrow" />
+        </button>
+    </nav>
     <CollapsibleRoot v-if="refused.length > 0" class="group">
         <CollapsibleTrigger class="group-summary" data-test="not-importable"
             ><span class="group-chevron"><AppIcon name="chevron" /></span>Not importable
