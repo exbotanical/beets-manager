@@ -11,6 +11,7 @@ import BulkActions from '../components/run/BulkActions.vue'
 import BulkEditor from '../components/run/BulkEditor.vue'
 import RunControls from '../components/run/RunControls.vue'
 import RunLog from '../components/run/RunLog.vue'
+import { importBlocked } from '../components/table/descriptions'
 import FolderTable from '../components/table/FolderTable.vue'
 import { notImportable, tableRows } from '../components/table/rows'
 import { SHEET_MAX_WIDTH, useMediaQuery } from '../lib/layout/media'
@@ -189,7 +190,7 @@ async function startRun(ids: string[]): Promise<void> {
                     v-else-if="openedRow"
                     :key="openedRow.id"
                     :row="openedRow"
-                    :imports="mode === 'import'"
+                    :blocked="importBlocked(active)"
                     @import="id => startRun([id])"
                     @previous="step(-1)"
                     @next="step(1)"

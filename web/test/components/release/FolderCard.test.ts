@@ -17,7 +17,9 @@ const DECODE = component('decode', 'justify', {
     detail: '01.flac: 51 damaged frames',
 })
 
-function card(row: FolderRow, detail: FolderDetail, imports = true) {
+const BLOCKED = 'Importing is unavailable while a run is in review.'
+
+function card(row: FolderRow, detail: FolderDetail, blocked: null | string = null) {
     client.setConfig({
         baseUrl: 'http://127.0.0.1:8338',
         fetch: async () =>
@@ -28,7 +30,7 @@ function card(row: FolderRow, detail: FolderDetail, imports = true) {
         throw new Error('a row was expected')
     }
     return mount(FolderCard, {
-        props: { row: tableRow, imports },
+        props: { row: tableRow, blocked },
         global: { plugins: [createPinia(), PiniaColada] },
     })
 }
@@ -45,8 +47,13 @@ describe('FolderCard', () => {
             wrapper.get('[data-check=decode]').attributes('data-status'),
             wrapper.get('[data-test=folder-reason]').text(),
             wrapper.get('[data-test=files]').text(),
-            wrapper.find('[data-test=import-folder]').exists(),
-        ]).toEqual(['fail', 'decode failed', expect.stringContaining('01.flac'), true])
+            wrapper.get('[data-test=import-folder]').attributes('disabled'),
+        ]).toEqual([
+            'fail',
+            'decode failed',
+            expect.stringContaining('01.flac'),
+            undefined,
+        ])
     })
 
     it.each([
@@ -72,10 +79,21 @@ describe('FolderCard', () => {
             await flushPromises()
             expect([
                 wrapper.get('[data-test=no-cached-plan]').text(),
-                wrapper.find('[data-test=import-folder]').exists(),
+                wrapper.get('[data-test=import-folder]').attributes('disabled') ===
+                    undefined,
             ]).toEqual([text, offered])
         },
     )
+
+    it('disables the import while a run is active and says why', async () => {
+        const wrapper = card(folderRow('a'), folderDetail('a'), BLOCKED)
+        const button = wrapper.get('[data-test=import-folder]')
+        expect([
+            button.attributes('disabled'),
+            button.attributes('aria-describedby'),
+            wrapper.get('#folder-import-blocked').text(),
+        ]).toEqual(['', 'folder-import-blocked', BLOCKED])
+    })
 
     it('asks the page to import the folder', async () => {
         const wrapper = card(folderRow('a'), folderDetail('a'))

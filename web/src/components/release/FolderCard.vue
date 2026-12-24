@@ -16,12 +16,13 @@ import type { TableRow } from '../table/rows'
 
 // The detail of a folder outside a run: its state, its cached checks, its cached
 // match, and its files; an importable folder offers its import.
-const props = defineProps<{ row: TableRow; imports: boolean }>()
+// `blocked` says why no folder can be imported now; null when one can.
+const props = defineProps<{ row: TableRow; blocked: null | string }>()
 const emit = defineEmits<{ import: [id: string]; previous: []; next: []; close: [] }>()
 
 const folder = useFolderDetail(() => props.row.id)
 const detail = computed(() => folder.data.value ?? null)
-const offered = computed(() => props.imports && importable(props.row))
+const offered = computed(() => props.blocked === null && importable(props.row))
 </script>
 
 <template>
@@ -60,15 +61,25 @@ const offered = computed(() => props.imports && importable(props.row))
             <p v-if="row.reason" class="detail-reason" data-test="folder-reason">
                 {{ row.reason }}
             </p>
-            <div v-if="offered" class="detail-actions">
+            <div class="detail-actions">
                 <button
                     type="button"
                     class="btn btn-primary"
                     data-test="import-folder"
+                    :disabled="!offered"
+                    :aria-describedby="blocked ? 'folder-import-blocked' : undefined"
                     @click="emit('import', row.id)"
                 >
                     Import this folder
                 </button>
+                <p
+                    v-if="blocked"
+                    id="folder-import-blocked"
+                    class="field-source"
+                    data-test="folder-import-blocked"
+                >
+                    {{ blocked }}
+                </p>
             </div>
             <template v-if="detail">
                 <dl v-if="detail.match" class="facts">

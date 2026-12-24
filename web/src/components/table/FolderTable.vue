@@ -14,6 +14,7 @@ import { shortcutOf } from '../../lib/keys/shortcuts'
 import AppIcon from '../common/AppIcon.vue'
 import KeyHint from '../common/KeyHint.vue'
 
+import { importBlocked } from './descriptions'
 import ReleaseRow from './ReleaseRow.vue'
 import { importable, notImportable, reviewable } from './rows'
 import { ranged, toggled } from './selection'
@@ -63,6 +64,7 @@ watch(
         }
     },
 )
+const blocked = computed(() => importBlocked(props.run))
 const canSelectMatching = computed(() => props.mode === 'import')
 const canImportSelected = computed(
     () => props.mode === 'import' && selected.value.length > 0,
@@ -234,13 +236,14 @@ onUnmounted(() => {
             />
             <KeyHint :keys="['/']" />
         </label>
-        <div v-if="mode !== 'review'" class="toolbar-actions">
+        <div class="toolbar-actions">
             <button
                 type="button"
                 class="btn"
                 data-test="select-matching"
                 aria-keyshortcuts="Shift+A"
                 :disabled="!canSelectMatching"
+                :aria-describedby="blocked ? 'import-blocked' : undefined"
                 @click="selectMatching"
             >
                 Select all matching<KeyHint :keys="['⇧A']" />
@@ -251,6 +254,7 @@ onUnmounted(() => {
                 data-test="import-selected"
                 aria-keyshortcuts="I"
                 :disabled="!canImportSelected"
+                :aria-describedby="blocked ? 'import-blocked' : undefined"
                 @click="importSelected"
             >
                 Import selected<KeyHint :keys="['I']" />
@@ -261,20 +265,28 @@ onUnmounted(() => {
                 data-test="import-all"
                 aria-keyshortcuts="Shift+I"
                 :disabled="!canImportAll"
+                :aria-describedby="blocked ? 'import-blocked' : undefined"
                 @click="importAll"
             >
                 Import all<KeyHint :keys="['⇧I']" />
             </button>
         </div>
     </div>
+    <p
+        v-if="blocked"
+        id="import-blocked"
+        class="import-blocked"
+        role="status"
+        data-test="import-blocked"
+    >
+        <AppIcon name="alert" />{{ blocked }}
+    </p>
     <table class="ftable" :aria-busy="loading || undefined">
         <thead>
             <tr>
                 <th scope="col" class="c-check"><span class="sr-only">Select</span></th>
                 <th scope="col" class="c-release">Release</th>
                 <th scope="col" class="c-state">State</th>
-                <th scope="col" class="c-dest">Destination</th>
-                <th scope="col" class="c-match">Match</th>
             </tr>
         </thead>
         <tbody v-if="loading">
@@ -282,8 +294,6 @@ onUnmounted(() => {
                 <td class="c-check" />
                 <td class="c-release"><span class="skeleton" /></td>
                 <td class="c-state"><span class="skeleton" /></td>
-                <td class="c-dest"><span class="skeleton" /></td>
-                <td class="c-match"><span class="skeleton" /></td>
             </tr>
         </tbody>
         <tbody v-else ref="body">

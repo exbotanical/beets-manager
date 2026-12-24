@@ -1,4 +1,4 @@
-import { badge, badges, expectReview, row, startAll } from './app.ts'
+import { badge, badges, expectReview, openDetail, startAll } from './app.ts'
 import { expect, test } from './fixtures.ts'
 import { IMPORTABLE, READY } from './names.ts'
 
@@ -61,7 +61,7 @@ test('a pending destination shows its template until the lookup resolves it', as
     await server.setGate('looking up releases', true)
     await startAll(page, server)
     await expect(lookingUp(page)).toHaveCount(1)
-    const ready = row(page, READY)
+    const ready = await openDetail(page, READY)
     const pending = ready.getByTestId('segment-pending')
     await expect(pending).toHaveText(['$albumartist', '$album%aunique{}'])
     for (const segment of await pending.all()) {
@@ -80,7 +80,7 @@ test('reduced motion stops the shimmer and the meter animation', async ({
     await server.setGate('looking up releases', true)
     await startAll(page, server)
     await expect(lookingUp(page)).toHaveCount(1)
-    const shimmer = page.getByTestId('segment-pending').first()
+    const shimmer = (await openDetail(page, READY)).getByTestId('segment-pending').first()
     const meter = page.locator('table.ftable progress.meter:not([value])').first()
     expect(await animationOf(shimmer)).not.toBe('none')
     expect(await animationOf(meter)).not.toBe('none')

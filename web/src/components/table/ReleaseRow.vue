@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import CoverImage from '../common/CoverImage.vue'
 import EncodingBadge from '../common/EncodingBadge.vue'
-import { pathText } from '../common/path'
-import PathSegments from '../common/PathSegments.vue'
 import TruncatedText from '../common/TruncatedText.vue'
 
 import RowState from './RowState.vue'
@@ -63,28 +61,5 @@ const emit = defineEmits<{ select: [event: MouseEvent]; name: [] }>()
             </div>
         </td>
         <td class="c-state"><RowState :row="row" /></td>
-        <td class="c-dest">
-            <TruncatedText
-                v-if="row.release"
-                data-test="destination"
-                :text="pathText(row.release.destination)"
-                ><PathSegments :segments="row.release.destination"
-            /></TruncatedText>
-        </td>
-        <td class="c-match">
-            <template v-if="row.release">
-                <span
-                    v-if="row.release.section === 'planning'"
-                    class="skeleton"
-                    aria-busy="true"
-                    data-test="skeleton"
-                />
-                <TruncatedText
-                    v-else
-                    class="match-text"
-                    :text="row.release.match ?? ''"
-                />
-            </template>
-        </td>
     </tr>
 </template>

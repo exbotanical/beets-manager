@@ -1,14 +1,6 @@
 import { readFile } from 'node:fs/promises'
 
-import {
-    badge,
-    detail,
-    openDetail,
-    openTooltip,
-    reviewAll,
-    row,
-    WARNED_DESTINATION,
-} from './app.ts'
+import { badge, detail, openDetail, reviewAll, row } from './app.ts'
 import { expect, test } from './fixtures.ts'
 import {
     FAILED_RELEASES,
@@ -132,26 +124,6 @@ test('a justified override readies a failed check, and malware offers no overrid
     await expect(malware.getByRole('textbox')).toHaveCount(0)
 })
 
-test('a cut destination ends in an ellipsis and shows in full on hover and on focus', async ({
-    page,
-}) => {
-    await openDetail(page, READY)
-    const destination = row(page, WARNED).getByTestId('destination')
-    const cut = await destination
-        .locator('.truncate')
-        .evaluate(element => [
-            element.scrollWidth > element.clientWidth,
-            getComputedStyle(element).textOverflow,
-        ])
-    const tooltip = await openTooltip(page)
-    await expect(page.getByRole('tooltip')).toHaveText(WARNED_DESTINATION)
-    await page.mouse.move(0, 0)
-    await expect(tooltip).toBeHidden()
-    await destination.focus()
-    await expect(tooltip).toContainText(WARNED_DESTINATION)
-    expect(cut).toEqual([true, 'ellipsis'])
-})
-
 test('a review state and a check status explain themselves in a tooltip', async ({
     page,
 }) => {
@@ -163,12 +135,6 @@ test('a review state and a check status explain themselves in a tooltip', async 
     await expect(page.getByRole('tooltip')).toContainText(
         'The check failed: 01.flac: 51 damaged frames. An override accepts it.',
     )
-})
-
-test('a destination that fits is no tab stop', async ({ page }) => {
-    const destination = row(page, READY).getByTestId('destination')
-    await expect(destination).toContainText('Steve Reich/Drumming')
-    await expect(destination).not.toHaveAttribute('tabindex')
 })
 
 test('Import incomplete readies a release with a missing track', async ({ page }) => {

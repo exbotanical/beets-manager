@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { shortReason, stateDescription } from '../../../src/components/table/descriptions'
+import {
+    importBlocked,
+    shortReason,
+    stateDescription,
+} from '../../../src/components/table/descriptions'
 import { releaseRow, tableRows } from '../../../src/components/table/rows'
-import { component, folderRow, readyRelease } from '../../support/views'
+import { component, folderRow, readyRelease, runView } from '../../support/views'
 
 import type { ReleaseProgress } from '../../../src/api/events'
 import type { FolderRow, ReleaseView } from '../../../src/api/generated/types.gen'
@@ -125,4 +129,21 @@ describe('shortReason', () => {
     ])('cuts %j to %j', (reason, text) => {
         expect(shortReason(reason)).toBe(text)
     })
+})
+
+describe('importBlocked', () => {
+    it.each([
+        ['planning', /while a run plans its releases/],
+        ['reviewing', /while a run is in review/],
+        ['applying', /while a run imports its releases/],
+    ] as const)('says why a %s run blocks an import', (phase, text) => {
+        expect(importBlocked(runView({ phase }))).toMatch(text)
+    })
+
+    it.each([null, runView({ phase: 'finished' })])(
+        'blocks no import without an active run',
+        run => {
+            expect(importBlocked(run)).toBeNull()
+        },
+    )
 })

@@ -274,10 +274,11 @@ function addGenre(genre: string): Promise<void> {
                 </p>
                 <template v-if="release.section === 'unidentified' && editable">
                     <IdentifyForm :release="release" :sources="run.sources" />
-                    <div v-if="run.manual" class="detail-actions">
+                    <div class="detail-actions">
                         <button
                             type="button"
                             class="btn"
+                            :disabled="!run.manual"
                             @click="describing = !describing"
                         >
                             Describe by hand

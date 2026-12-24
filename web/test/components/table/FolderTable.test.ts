@@ -142,6 +142,37 @@ describe('FolderTable', () => {
         expect(badge.attributes('title')).toBe(String.raw`bytes: Caf\xe9`)
     })
 
+    it.each([
+        ['locked', 'planning'],
+        ['review', 'reviewing'],
+    ] as const)(
+        'keeps the import buttons in %s mode, disabled, and says why',
+        (mode, phase) => {
+            const release = readyRelease()
+            const wrapper = table(
+                [row('a', 'Drumming', { release })],
+                mode,
+                runView({ phase, releases: [release] }),
+            )
+            const buttons = ['select-matching', 'import-selected', 'import-all'].map(id =>
+                wrapper.get(`[data-test=${id}]`),
+            )
+            expect([
+                buttons.map(button => button.attributes('disabled')),
+                buttons.map(button => button.attributes('aria-describedby')),
+                wrapper.get('#import-blocked').text(),
+            ]).toEqual([
+                ['', '', ''],
+                ['import-blocked', 'import-blocked', 'import-blocked'],
+                expect.stringContaining('Importing is unavailable'),
+            ])
+        },
+    )
+
+    it('says nothing about a blocked import without a run', () => {
+        expect(table().find('[data-test=import-blocked]').exists()).toBe(false)
+    })
+
     it('opens the detail of a run row on a click on its name', async () => {
         const release = readyRelease()
         const run = runView({ phase: 'planning', releases: [release] })

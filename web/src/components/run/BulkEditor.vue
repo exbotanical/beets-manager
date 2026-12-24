@@ -284,13 +284,13 @@ async function undo(): Promise<void> {
                         Apply
                     </button>
                     <button
-                        v-if="run.undo"
                         type="button"
                         class="btn btn-ghost"
                         data-test="undo"
+                        :disabled="!run.undo"
                         @click="undo"
                     >
-                        Undo: {{ run.undo }}
+                        {{ run.undo ? `Undo: ${run.undo}` : 'Undo' }}
                     </button>
                 </div>
                 <p v-if="refused" class="error" role="alert">{{ refused }}</p>

@@ -95,7 +95,7 @@ test('a rejected and a skipped folder open their detail with their reason and fi
         await expect(pane.locator('.detail-title .name')).toHaveText(name)
         await expect(pane.getByTestId('folder-reason')).toHaveText(/.+/)
         await expect(pane.getByTestId('files')).toBeVisible()
-        await expect(pane.getByTestId('import-folder')).toHaveCount(0)
+        await expect(pane.getByTestId('import-folder')).toBeDisabled()
     }
 })
 

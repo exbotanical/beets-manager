@@ -245,9 +245,9 @@ function reset(): void {
         <div class="setting-source">
             <span class="source-tag" :data-source="source">{{ SOURCES[source] }}</span>
             <button
-                v-if="source !== 'default'"
                 type="button"
                 class="btn btn-quiet btn-compact"
+                :disabled="source === 'default'"
                 :aria-label="
                     undoes
                         ? `Undo the change to ${label}`

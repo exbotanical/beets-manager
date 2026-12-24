@@ -24,7 +24,7 @@ function toggled(enabled: boolean): void {
     <div class="override">
         <template v-if="component.control === 'justify'">
             <label class="switch-label">
-                Override
+                Import anyway
                 <SwitchRoot
                     :model-value="component.overridden"
                     class="switch"
@@ -38,6 +38,7 @@ function toggled(enabled: boolean): void {
                 class="input"
                 type="text"
                 aria-label="Justification"
+                placeholder="Why the failure is acceptable"
                 :disabled="component.overridden"
             />
         </template>

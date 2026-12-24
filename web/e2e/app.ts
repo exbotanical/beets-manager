@@ -34,18 +34,15 @@ export function badges(page: Page, label: string): Locator {
         .filter({ hasText: new RegExp(`^${label}$`) })
 }
 
-// The full text of WARNED's destination, which its column cuts while a detail is open.
-export const WARNED_DESTINATION = 'Steve Reich/Music for 18 Musicians'
-
 export function detail(page: Page): Locator {
     return page.getByRole('complementary', { name: 'Release detail' })
 }
 
-/** Hovers WARNED's cut destination and waits for its tooltip; a detail must be open. */
+/** Hovers WARNED's state and waits for the tooltip that explains it. */
 export async function openTooltip(page: Page): Promise<Locator> {
-    await row(page, WARNED).getByTestId('destination').hover()
+    await badge(page, WARNED).hover()
     const tooltip = page.locator('.tooltip')
-    await expect(tooltip).toContainText(WARNED_DESTINATION)
+    await expect(tooltip).toBeVisible()
     return tooltip
 }
 

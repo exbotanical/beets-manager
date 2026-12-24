@@ -286,6 +286,15 @@ kbd {
     gap: 8px;
     margin-left: auto;
 }
+.import-blocked {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0 16px 12px;
+    color: var(--text-2);
+    font-size: 12.5px;
+}
 .bulkbar {
     display: flex;
     flex-wrap: wrap;
@@ -324,12 +333,15 @@ kbd {
 .file-name {
     min-width: 0;
 }
+.file-table td + td {
+    padding-left: 16px;
+}
 .file-kind {
-    width: 4.5rem;
+    width: calc(4.5rem + 16px);
     color: var(--text-2);
 }
 .file-size {
-    width: 6.5rem;
+    width: calc(6.5rem + 16px);
     color: var(--text-2);
     text-align: right;
 }
@@ -424,16 +436,10 @@ kbd {
     padding-right: 0;
 }
 .ftable .c-release {
-    width: 34%;
-}
-.ftable .c-state {
-    width: 22%;
-}
-.ftable .c-dest {
     width: auto;
 }
-.ftable .c-match {
-    width: 18%;
+.ftable .c-state {
+    width: 32%;
 }
 .frow {
     height: 52px;

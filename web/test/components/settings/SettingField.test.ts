@@ -49,10 +49,10 @@ const SHAPES: [string, SchemaNode, TomlValue | undefined, string][] = [
 ]
 
 // The source of a value, and what the field shows and offers for it.
-const SOURCES: [string, TomlValue | undefined, boolean, string, string[]][] = [
-    ['the default', undefined, false, 'Default', []],
-    ['config.toml', 'x', false, 'In config.toml', ['Reset']],
-    ['an unsaved edit', 'x', true, 'Unsaved', ['Undo']],
+const SOURCES: [string, TomlValue | undefined, boolean, string, [string, boolean][]][] = [
+    ['the default', undefined, false, 'Default', [['Reset', true]]],
+    ['config.toml', 'x', false, 'In config.toml', [['Reset', false]]],
+    ['an unsaved edit', 'x', true, 'Unsaved', [['Undo', false]]],
 ]
 
 describe('SettingField', () => {
@@ -82,7 +82,12 @@ describe('SettingField', () => {
             await wrapper.vm.$nextTick()
             expect([
                 wrapper.get('.source-tag').text(),
-                wrapper.findAll('button').map(button => button.text()),
+                wrapper
+                    .findAll('button')
+                    .map(button => [
+                        button.text(),
+                        button.attributes('disabled') !== undefined,
+                    ]),
             ]).toEqual([tag, buttons])
         },
     )

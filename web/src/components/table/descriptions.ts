@@ -1,11 +1,31 @@
 import { pathText } from '../common/path'
 
 import type { ReleaseProgress } from '../../api/events'
-import type { FolderRow, ReleaseView } from '../../api/generated/types.gen'
+import type {
+    FolderRow,
+    Phase,
+    ReleaseView,
+    RunView,
+} from '../../api/generated/types.gen'
 import type { TableRow } from './rows'
 
 // The most characters of a reason that a description quotes.
 const REASON_LENGTH = 160
+
+// Why no folder can be imported in each phase of an active run.
+const IMPORT_BLOCKED: Readonly<Partial<Record<Phase, string>>> = {
+    planning:
+        'Importing is unavailable while a run plans its releases; submit or cancel its review to import more folders.',
+    reviewing:
+        'Importing is unavailable while a run is in review; submit or cancel it to import more folders.',
+    applying:
+        'Importing is unavailable while a run imports its releases; more folders can be imported after it finishes.',
+}
+
+/** Returns why no folder can be imported while `run` is active; null without one. */
+export function importBlocked(run: null | RunView): null | string {
+    return run === null ? null : (IMPORT_BLOCKED[run.phase] ?? null)
+}
 
 const FOLDER_STATES: Readonly<Record<FolderRow['state'], string>> = {
     accepted: 'Its cached plan passes every check, so an import imports it.',
