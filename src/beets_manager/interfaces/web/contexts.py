@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.processes import ChildRegistry, SubprocessRunner
@@ -6,13 +8,13 @@ from music_manager_runtime.signals import ShutdownController
 from rich.console import Console
 
 from beets_manager.common.errors import NoAnswerError
-from beets_manager.interfaces.web.run.io import RunIO
-from beets_manager.interfaces.web.run.log import RunLog
+from beets_manager.interfaces.web.queue.io import ContextIO
+from beets_manager.interfaces.web.queue.log import QueueLog
 from beets_manager.workflows.context import AppContext
 
 if TYPE_CHECKING:
     from beets_manager.core.config.model import Settings
-    from beets_manager.interfaces.web.run.io import ContextFactory
+    from beets_manager.interfaces.web.queue.io import ContextFactory
     from beets_manager.interfaces.web.services import Services
 
 UNANSWERED = "the web app answers no question in a terminal"
@@ -26,8 +28,8 @@ class Unanswered:
         raise NoAnswerError(UNANSWERED)
 
 
-def log_console(io: RunIO) -> Console:
-    """Return the console that prints to a run's log as plain text.
+def log_console(io: ContextIO) -> Console:
+    """Return the console that prints to the queue's log as plain text.
 
     The page shows the log as text, so the console writes no escape sequence,
     whatever FORCE_COLOR or TTY_COMPATIBLE say.
@@ -38,11 +40,11 @@ def log_console(io: RunIO) -> Console:
 def live_contexts(base: AppContext) -> ContextFactory:
     """Return a factory of contexts that share ``base``'s directories and sources.
 
-    Each context prints to its run's log, reports progress to its run's state, and
-    runs its tools as its own children.
+    Each context prints to the queue's log, reports progress to its job's state,
+    shares the file slots of the queue, and runs its tools as its own children.
     """
 
-    def context(io: RunIO) -> AppContext:
+    def context(io: ContextIO) -> AppContext:
         children = ChildRegistry()
         console = log_console(io)
         return AppContext(
@@ -59,7 +61,9 @@ def live_contexts(base: AppContext) -> ContextFactory:
             redactor=base.redactor,
             output=console,
             notices=console,
+            started=io.started,
             progress_state=io.progress,
+            file_slots=io.file_slots,
         )
 
     return context
@@ -67,5 +71,12 @@ def live_contexts(base: AppContext) -> ContextFactory:
 
 def request_context(services: Services, settings: Settings) -> AppContext:
     """Return a context for one request, which runs no tool and prints to no one."""
-    io = RunIO(settings, ShutdownController(lambda _: None), RunLog(), ProgressState())
+    io = ContextIO(
+        settings,
+        ShutdownController(lambda _: None),
+        QueueLog(),
+        ProgressState(),
+        datetime.now(UTC).astimezone(),
+        nullcontext(),
+    )
     return services.contexts(io)

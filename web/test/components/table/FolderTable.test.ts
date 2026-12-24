@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import FolderTable from '../../../src/components/table/FolderTable.vue'
-import { readyRelease, runView } from '../../support/views'
+import { jobView, readyRelease } from '../../support/views'
 
-import type { RunView } from '../../../src/api/generated/types.gen'
-import type { TableMode, TableRow } from '../../../src/components/table/rows'
+import type { JobState } from '../../../src/api/events'
+import type { TableRow } from '../../../src/components/table/rows'
 
 function row(id: string, name: string, fields: Partial<TableRow> = {}): TableRow {
     return {
@@ -16,7 +16,7 @@ function row(id: string, name: string, fields: Partial<TableRow> = {}): TableRow
         rawName: null,
         folderState: 'pending',
         reason: '',
-        release: null,
+        job: null,
         progress: null,
         ...fields,
     }
@@ -34,16 +34,15 @@ const ROWS: TableRow[] = [
     row('f', 'Café', { notUtf8: true, rawName: String.raw`Caf\xe9` }),
 ]
 
-function table(
-    rows = ROWS,
-    mode: TableMode = 'import',
-    run: null | RunView = null,
-    attached = false,
-) {
+function table(rows = ROWS, attached = false) {
     return mount(FolderTable, {
-        props: { rows, mode, run },
+        props: { rows },
         ...(attached ? { attachTo: document.body } : {}),
     })
+}
+
+function withJob(id: string, state: JobState): TableRow {
+    return row(id, `Release ${id}`, { job: jobView(readyRelease(id), { state }) })
 }
 
 async function press(key: string): Promise<void> {
@@ -110,7 +109,7 @@ describe('FolderTable', () => {
     )
 
     it('opens the detail of the current folder row on Enter', async () => {
-        const wrapper = table(ROWS, 'import', null, true)
+        const wrapper = table(ROWS, true)
         await press('j')
         await press('Enter')
         expect(wrapper.emitted('open')).toEqual([['a']])
@@ -143,53 +142,76 @@ describe('FolderTable', () => {
     })
 
     it.each([
-        ['locked', 'planning'],
-        ['review', 'reviewing'],
-    ] as const)(
-        'keeps the import buttons in %s mode, disabled, and says why',
-        (mode, phase) => {
-            const release = readyRelease()
-            const wrapper = table(
-                [row('a', 'Drumming', { release })],
-                mode,
-                runView({ phase, releases: [release] }),
-            )
-            const buttons = ['select-matching', 'import-selected', 'import-all'].map(id =>
-                wrapper.get(`[data-test=${id}]`),
-            )
+        ['import-selected', 'Select a folder that has no job in the queue to import it.'],
+        [
+            'review-selected',
+            'Select a release that is ready, unidentified, or failed to review it.',
+        ],
+        ['cancel-selected', 'Select a job that has not begun importing to cancel it.'],
+        ['cancel-all', 'No job waits, plans, or is in review.'],
+        ['clear-finished', 'No job has ended.'],
+    ])(
+        'renders %s disabled without a job or a selection, and says why',
+        (test, reason) => {
+            const button = table().get(`[data-test=${test}]`)
+            const described = button.attributes('aria-describedby') ?? ''
             expect([
-                buttons.map(button => button.attributes('disabled')),
-                buttons.map(button => button.attributes('aria-describedby')),
-                wrapper.get('#import-blocked').text(),
-            ]).toEqual([
-                ['', '', ''],
-                ['import-blocked', 'import-blocked', 'import-blocked'],
-                expect.stringContaining('Importing is unavailable'),
-            ])
+                button.attributes('disabled'),
+                table().find(`[data-test=${test}-reason]`).text(),
+                described === '' ? null : 'described',
+            ]).toEqual(['', reason, 'described'])
         },
     )
 
-    it('says nothing about a blocked import without a run', () => {
-        expect(table().find('[data-test=import-blocked]').exists()).toBe(false)
+    it('selects a row whose job plans or is in review, and imports only the free folders', async () => {
+        const wrapper = table([
+            withJob('a', 'hashing'),
+            withJob('b', 'ready'),
+            row('c', 'Free'),
+        ])
+        await wrapper.get('[data-test=select-matching]').trigger('click')
+        await wrapper.get('[data-test=import-selected]').trigger('click')
+        await wrapper.get('[data-test=import-all]').trigger('click')
+        expect(wrapper.emitted('import')).toEqual([[['c']], [['c']]])
     })
 
-    it('opens the detail of a run row on a click on its name', async () => {
-        const release = readyRelease()
-        const run = runView({ phase: 'planning', releases: [release] })
-        const wrapper = table([row('a', 'Drumming', { release })], 'locked', run)
+    it.each<[string, JobState[], string[]]>([
+        ['review-selected', ['ready', 'hashing', 'failed'], ['a', 'c']],
+        ['cancel-selected', ['importing', 'queued', 'imported'], ['b']],
+    ])('%s sends the selected jobs it applies to', async (test, states, ids) => {
+        const rows = states.map((state, index) => withJob('abc'.charAt(index), state))
+        const wrapper = table(rows)
+        await wrapper.get('[data-test=select-matching]').trigger('click')
+        await wrapper.get(`[data-test=${test}]`).trigger('click')
+        const event = test === 'review-selected' ? 'review' : 'cancel'
+        const sent = wrapper.emitted<[TableRow[]]>(event)?.[0]?.[0] ?? []
+        expect(sent.map(sentRow => sentRow.id)).toEqual(ids)
+    })
+
+    it.each<[string, JobState, string]>([
+        ['cancel-all', 'ready', 'cancelAll'],
+        ['clear-finished', 'cancelled', 'clear'],
+    ])('%s acts once a job allows it', async (test, state, event) => {
+        const wrapper = table([withJob('a', state)])
+        await wrapper.get(`[data-test=${test}]`).trigger('click')
+        expect(wrapper.emitted(event)).toEqual([[]])
+    })
+
+    it('opens the detail of a row whose job plans on a click on its name', async () => {
+        const wrapper = table([withJob('a', 'hashing')])
         await wrapper.get('[data-test=name-a]').trigger('click')
         expect(wrapper.emitted('open')).toEqual([['a']])
     })
 
     it('marks the first importable row current on the j key', async () => {
-        const wrapper = table(ROWS, 'import', null, true)
+        const wrapper = table(ROWS, true)
         await press('j')
         expect(wrapper.get('[data-test=row-a]').attributes('aria-current')).toBe('true')
         wrapper.unmount()
     })
 
     it('selects the current row on the x key', async () => {
-        const wrapper = table(ROWS, 'import', null, true)
+        const wrapper = table(ROWS, true)
         await press('j')
         await press('x')
         expect(
@@ -198,10 +220,8 @@ describe('FolderTable', () => {
         wrapper.unmount()
     })
 
-    it('opens the detail of the current run row on Enter', async () => {
-        const release = readyRelease()
-        const run = runView({ phase: 'reviewing', releases: [release] })
-        const wrapper = table([row('a', 'Drumming', { release })], 'review', run, true)
+    it('opens the detail of the current row of a job on Enter', async () => {
+        const wrapper = table([withJob('a', 'ready')], true)
         await press('j')
         await press('Enter')
         expect(wrapper.emitted('open')).toEqual([['a']])
@@ -209,7 +229,7 @@ describe('FolderTable', () => {
     })
 
     it('takes a j typed into the filter as text', async () => {
-        const wrapper = table(ROWS, 'import', null, true)
+        const wrapper = table(ROWS, true)
         const filter = wrapper.get('input[type=search]').element
         filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
         await nextTick()
@@ -219,7 +239,7 @@ describe('FolderTable', () => {
 
     it('shows six placeholder rows while the folders load', () => {
         const wrapper = mount(FolderTable, {
-            props: { rows: [], mode: 'import', run: null, loading: true },
+            props: { rows: [], loading: true },
         })
         expect(
             wrapper
@@ -237,15 +257,8 @@ describe('FolderTable', () => {
     })
 
     it('leaves Escape in an open dialog to the dialog', async () => {
-        const release = readyRelease()
-        const run = runView({ phase: 'reviewing', releases: [release] })
         const wrapper = mount(FolderTable, {
-            props: {
-                rows: [row('a', 'Drumming', { release })],
-                mode: 'review',
-                run,
-                opened: 'a',
-            },
+            props: { rows: [withJob('a', 'ready')], opened: 'a' },
             attachTo: document.body,
         })
         const dialog = document.createElement('div')

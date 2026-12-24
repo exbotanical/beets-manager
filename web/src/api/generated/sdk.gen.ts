@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetManualData, GetManualErrors, GetManualResponses, GetRunData, GetRunResponses, GetSettingsData, GetSettingsResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostRunsData, PostRunsErrors, PostRunsResponses, PostStopData, PostStopErrors, PostStopResponses, PostSubmitData, PostSubmitErrors, PostSubmitResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
+import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetManualData, GetManualErrors, GetManualResponses, GetQueueData, GetQueueResponses, GetSettingsData, GetSettingsResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostClearData, PostClearErrors, PostClearResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostImportData, PostImportErrors, PostImportResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostQueueData, PostQueueErrors, PostQueueResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -44,72 +44,12 @@ export const getFolders = <ThrowOnError extends boolean = false>(options?: Optio
 export const getFolder = <ThrowOnError extends boolean = false>(options: Options<GetFolderData, ThrowOnError>): RequestResult<GetFolderResponses, GetFolderErrors, ThrowOnError> => (options.client ?? client).get<GetFolderResponses, GetFolderErrors, ThrowOnError>({ url: '/api/folders/{folder}', ...options });
 
 /**
- * Get Cover
- *
- * Return the cover image of the release of web.folder named ``release``.
- */
-export const getCover = <ThrowOnError extends boolean = false>(options: Options<GetCoverData, ThrowOnError>): RequestResult<GetCoverResponses, GetCoverErrors, ThrowOnError> => (options.client ?? client).get<GetCoverResponses, GetCoverErrors, ThrowOnError>({ url: '/api/releases/{release}/cover', ...options });
-
-/**
- * Get Run
- */
-export const getRun = <ThrowOnError extends boolean = false>(options?: Options<GetRunData, ThrowOnError>): RequestResult<GetRunResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetRunResponses, unknown, ThrowOnError>({ url: '/api/run', ...options });
-
-/**
- * Post Batch
- *
- * Change each listed release: its override, then its choice, as one change.
- *
- * Undo restores each listed release as it was before the change.
- */
-export const postBatch = <ThrowOnError extends boolean = false>(options: Options<PostBatchData, ThrowOnError>): RequestResult<PostBatchResponses, PostBatchErrors, ThrowOnError> => (options.client ?? client).post<PostBatchResponses, PostBatchErrors, ThrowOnError>({
-    url: '/api/run/batch',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Post Cancel
- */
-export const postCancel = <ThrowOnError extends boolean = false>(options: Options<PostCancelData, ThrowOnError>): RequestResult<PostCancelResponses, PostCancelErrors, ThrowOnError> => (options.client ?? client).post<PostCancelResponses, PostCancelErrors, ThrowOnError>({
-    url: '/api/run/cancel',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Get Events
- *
- * Stream the run's state version, progress, and log lines until it ends.
- *
- * A reconnecting page's Last-Event-ID, the number of log lines it has, sets
- * the line from which the log resumes.
- */
-export const getEvents = <ThrowOnError extends boolean = false>(options?: Options<GetEventsData, ThrowOnError, unknown>): Promise<ServerSentEventsResult<GetEventsResponses>> => (options?.client ?? client).sse.get<GetEventsResponses, GetEventsErrors, ThrowOnError>({ url: '/api/run/events', ...options });
-
-/**
- * Post Genres
- */
-export const postGenres = <ThrowOnError extends boolean = false>(options: Options<PostGenresData, ThrowOnError>): RequestResult<PostGenresResponses, PostGenresErrors, ThrowOnError> => (options.client ?? client).post<PostGenresResponses, PostGenresErrors, ThrowOnError>({
-    url: '/api/run/genres',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
  * Put Choice
+ *
+ * Set how the job's album is imported; the genres apply in their order.
  */
 export const putChoice = <ThrowOnError extends boolean = false>(options: Options<PutChoiceData, ThrowOnError>): RequestResult<PutChoiceResponses, PutChoiceErrors, ThrowOnError> => (options.client ?? client).put<PutChoiceResponses, PutChoiceErrors, ThrowOnError>({
-    url: '/api/run/releases/{release}/choice',
+    url: '/api/jobs/{job}/choice',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -121,7 +61,7 @@ export const putChoice = <ThrowOnError extends boolean = false>(options: Options
  * Post Identify
  */
 export const postIdentify = <ThrowOnError extends boolean = false>(options: Options<PostIdentifyData, ThrowOnError>): RequestResult<PostIdentifyResponses, PostIdentifyErrors, ThrowOnError> => (options.client ?? client).post<PostIdentifyResponses, PostIdentifyErrors, ThrowOnError>({
-    url: '/api/run/releases/{release}/identify',
+    url: '/api/jobs/{job}/identify',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -132,13 +72,13 @@ export const postIdentify = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Get Manual
  */
-export const getManual = <ThrowOnError extends boolean = false>(options: Options<GetManualData, ThrowOnError>): RequestResult<GetManualResponses, GetManualErrors, ThrowOnError> => (options.client ?? client).get<GetManualResponses, GetManualErrors, ThrowOnError>({ url: '/api/run/releases/{release}/manual', ...options });
+export const getManual = <ThrowOnError extends boolean = false>(options: Options<GetManualData, ThrowOnError>): RequestResult<GetManualResponses, GetManualErrors, ThrowOnError> => (options.client ?? client).get<GetManualResponses, GetManualErrors, ThrowOnError>({ url: '/api/jobs/{job}/manual', ...options });
 
 /**
  * Post Manual
  */
 export const postManual = <ThrowOnError extends boolean = false>(options: Options<PostManualData, ThrowOnError>): RequestResult<PostManualResponses, PostManualErrors, ThrowOnError> => (options.client ?? client).post<PostManualResponses, PostManualErrors, ThrowOnError>({
-    url: '/api/run/releases/{release}/manual',
+    url: '/api/jobs/{job}/manual',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -150,7 +90,7 @@ export const postManual = <ThrowOnError extends boolean = false>(options: Option
  * Post Override
  */
 export const postOverride = <ThrowOnError extends boolean = false>(options: Options<PostOverrideData, ThrowOnError>): RequestResult<PostOverrideResponses, PostOverrideErrors, ThrowOnError> => (options.client ?? client).post<PostOverrideResponses, PostOverrideErrors, ThrowOnError>({
-    url: '/api/run/releases/{release}/overrides',
+    url: '/api/jobs/{job}/overrides',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -159,12 +99,21 @@ export const postOverride = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 /**
- * Post Stop
+ * Get Queue
  *
- * Have the run finish the work in progress; a second stop aborts it.
+ * Return every job of the queue, in the order in which each was queued.
  */
-export const postStop = <ThrowOnError extends boolean = false>(options: Options<PostStopData, ThrowOnError>): RequestResult<PostStopResponses, PostStopErrors, ThrowOnError> => (options.client ?? client).post<PostStopResponses, PostStopErrors, ThrowOnError>({
-    url: '/api/run/stop',
+export const getQueue = <ThrowOnError extends boolean = false>(options?: Options<GetQueueData, ThrowOnError>): RequestResult<GetQueueResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetQueueResponses, unknown, ThrowOnError>({ url: '/api/queue', ...options });
+
+/**
+ * Post Queue
+ *
+ * Queue a job for each release of web.folder that ``folders`` name.
+ *
+ * A folder whose job has not ended is refused, and nothing is queued.
+ */
+export const postQueue = <ThrowOnError extends boolean = false>(options: Options<PostQueueData, ThrowOnError>): RequestResult<PostQueueResponses, PostQueueErrors, ThrowOnError> => (options.client ?? client).post<PostQueueResponses, PostQueueErrors, ThrowOnError>({
+    url: '/api/queue',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -173,10 +122,80 @@ export const postStop = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
- * Post Submit
+ * Post Batch
+ *
+ * Change each listed job: its override, then its choice, as one change.
+ *
+ * Undo restores each listed job as it was before the change.
  */
-export const postSubmit = <ThrowOnError extends boolean = false>(options: Options<PostSubmitData, ThrowOnError>): RequestResult<PostSubmitResponses, PostSubmitErrors, ThrowOnError> => (options.client ?? client).post<PostSubmitResponses, PostSubmitErrors, ThrowOnError>({
-    url: '/api/run/submit',
+export const postBatch = <ThrowOnError extends boolean = false>(options: Options<PostBatchData, ThrowOnError>): RequestResult<PostBatchResponses, PostBatchErrors, ThrowOnError> => (options.client ?? client).post<PostBatchResponses, PostBatchErrors, ThrowOnError>({
+    url: '/api/queue/batch',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Cancel
+ *
+ * Cancel ``jobs``, or every job, that has not begun importing.
+ *
+ * The album that is importing finishes; the other jobs go on.
+ */
+export const postCancel = <ThrowOnError extends boolean = false>(options: Options<PostCancelData, ThrowOnError>): RequestResult<PostCancelResponses, PostCancelErrors, ThrowOnError> => (options.client ?? client).post<PostCancelResponses, PostCancelErrors, ThrowOnError>({
+    url: '/api/queue/cancel',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Clear
+ *
+ * Remove the ended jobs from the queue.
+ */
+export const postClear = <ThrowOnError extends boolean = false>(options: Options<PostClearData, ThrowOnError>): RequestResult<PostClearResponses, PostClearErrors, ThrowOnError> => (options.client ?? client).post<PostClearResponses, PostClearErrors, ThrowOnError>({
+    url: '/api/queue/clear',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Events
+ *
+ * Stream the queue's version, its jobs' progress, and its log lines.
+ *
+ * A reconnecting page's Last-Event-ID, the number of log lines it has, sets
+ * the line from which the log resumes.
+ */
+export const getEvents = <ThrowOnError extends boolean = false>(options?: Options<GetEventsData, ThrowOnError, unknown>): Promise<ServerSentEventsResult<GetEventsResponses>> => (options?.client ?? client).sse.get<GetEventsResponses, GetEventsErrors, ThrowOnError>({ url: '/api/queue/events', ...options });
+
+/**
+ * Post Genres
+ */
+export const postGenres = <ThrowOnError extends boolean = false>(options: Options<PostGenresData, ThrowOnError>): RequestResult<PostGenresResponses, PostGenresErrors, ThrowOnError> => (options.client ?? client).post<PostGenresResponses, PostGenresErrors, ThrowOnError>({
+    url: '/api/queue/genres',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Import
+ *
+ * Queue each ready job of ``jobs`` for import, after those queued before.
+ */
+export const postImport = <ThrowOnError extends boolean = false>(options: Options<PostImportData, ThrowOnError>): RequestResult<PostImportResponses, PostImportErrors, ThrowOnError> => (options.client ?? client).post<PostImportResponses, PostImportErrors, ThrowOnError>({
+    url: '/api/queue/import',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -187,10 +206,10 @@ export const postSubmit = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Post Undo
  *
- * Restore each release of the last batch as it was before it.
+ * Restore each job of the last batch as it was before it.
  */
 export const postUndo = <ThrowOnError extends boolean = false>(options: Options<PostUndoData, ThrowOnError>): RequestResult<PostUndoResponses, PostUndoErrors, ThrowOnError> => (options.client ?? client).post<PostUndoResponses, PostUndoErrors, ThrowOnError>({
-    url: '/api/run/undo',
+    url: '/api/queue/undo',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -199,18 +218,11 @@ export const postUndo = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
- * Post Runs
+ * Get Cover
  *
- * Start a run that plans the releases of web.folder that ``releases`` name.
+ * Return the cover image of the release of web.folder named ``release``.
  */
-export const postRuns = <ThrowOnError extends boolean = false>(options: Options<PostRunsData, ThrowOnError>): RequestResult<PostRunsResponses, PostRunsErrors, ThrowOnError> => (options.client ?? client).post<PostRunsResponses, PostRunsErrors, ThrowOnError>({
-    url: '/api/runs',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
+export const getCover = <ThrowOnError extends boolean = false>(options: Options<GetCoverData, ThrowOnError>): RequestResult<GetCoverResponses, GetCoverErrors, ThrowOnError> => (options.client ?? client).get<GetCoverResponses, GetCoverErrors, ThrowOnError>({ url: '/api/releases/{release}/cover', ...options });
 
 /**
  * Get Settings

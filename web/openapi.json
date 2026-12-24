@@ -28,7 +28,7 @@
       },
       "BatchOverride": {
         "additionalProperties": false,
-        "description": "An override of ``check`` on each of ``releases``, with one justification.",
+        "description": "An override of ``check`` on each of ``jobs``, with one justification.",
         "properties": {
           "check": {
             "title": "Check",
@@ -38,31 +38,31 @@
             "title": "Enabled",
             "type": "boolean"
           },
-          "justification": {
-            "default": "",
-            "title": "Justification",
-            "type": "string"
-          },
-          "releases": {
+          "jobs": {
             "items": {
               "type": "string"
             },
             "minItems": 1,
-            "title": "Releases",
+            "title": "Jobs",
             "type": "array"
+          },
+          "justification": {
+            "default": "",
+            "title": "Justification",
+            "type": "string"
           }
         },
         "required": [
           "check",
           "enabled",
-          "releases"
+          "jobs"
         ],
         "title": "BatchOverride",
         "type": "object"
       },
       "BatchRequest": {
         "additionalProperties": false,
-        "description": "The overrides, then one change to the choice of each of ``releases``.\n\nA field that is unset changes nothing. Removed genres go first; added genres\njoin the genres that remain.",
+        "description": "The overrides, then one change to the choice of each of ``jobs``.\n\nA field that is unset changes nothing. Removed genres go first; added genres\nfollow the genres that remain, in order.",
         "properties": {
           "add_genres": {
             "items": {
@@ -82,29 +82,18 @@
             ],
             "title": "Category"
           },
-          "include": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Include"
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
           },
           "overrides": {
             "items": {
               "$ref": "#/components/schemas/BatchOverride"
             },
             "title": "Overrides",
-            "type": "array"
-          },
-          "releases": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Releases",
             "type": "array"
           },
           "remove_genres": {
@@ -160,6 +149,26 @@
         "title": "CachedMatchView",
         "type": "object"
       },
+      "CancelRequest": {
+        "additionalProperties": false,
+        "description": "The jobs to cancel, or, with ``all``, every job that has not begun importing.",
+        "properties": {
+          "all": {
+            "default": false,
+            "title": "All",
+            "type": "boolean"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "title": "CancelRequest",
+        "type": "object"
+      },
       "ChoiceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -174,10 +183,6 @@
             "title": "Genres",
             "type": "array"
           },
-          "include": {
-            "title": "Include",
-            "type": "boolean"
-          },
           "replace": {
             "title": "Replace",
             "type": "boolean"
@@ -186,8 +191,7 @@
         "required": [
           "category",
           "genres",
-          "replace",
-          "include"
+          "replace"
         ],
         "title": "ChoiceRequest",
         "type": "object"
@@ -205,10 +209,6 @@
             "title": "Genres",
             "type": "array"
           },
-          "include": {
-            "title": "Include",
-            "type": "boolean"
-          },
           "replace": {
             "title": "Replace",
             "type": "boolean"
@@ -217,8 +217,7 @@
         "required": [
           "category",
           "genres",
-          "replace",
-          "include"
+          "replace"
         ],
         "title": "ChoiceView",
         "type": "object"
@@ -325,6 +324,24 @@
         "additionalProperties": false,
         "properties": {},
         "title": "Empty",
+        "type": "object"
+      },
+      "EnqueueRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "EnqueueRequest",
         "type": "object"
       },
       "FileKind": {
@@ -717,6 +734,95 @@
         "title": "ImagesView",
         "type": "object"
       },
+      "JobState": {
+        "description": "Where a job of the import queue is: planned, reviewed, imported, or ended.",
+        "enum": [
+          "queued",
+          "hashing",
+          "checking",
+          "scanning",
+          "looking_up",
+          "preparing",
+          "ready",
+          "unidentified",
+          "failed",
+          "import_queued",
+          "importing",
+          "imported",
+          "skipped",
+          "error",
+          "cancelled"
+        ],
+        "title": "JobState",
+        "type": "string"
+      },
+      "JobView": {
+        "description": "A job of the import queue: one release folder, its state, and its review.\n\n``place`` is the job's place among the queued jobs, or in the import lane, from\n1; ``done`` and ``total`` count the files of its stage. ``reason`` says why the\njob ended as it did, or why it waits.",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "release": {
+            "$ref": "#/components/schemas/ReleaseView"
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "place",
+          "done",
+          "total",
+          "reason",
+          "release"
+        ],
+        "title": "JobView",
+        "type": "object"
+      },
+      "JobsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "title": "JobsRequest",
+        "type": "object"
+      },
       "JsonValue": {},
       "LibraryFieldView": {
         "description": "A field that beets stores in its library and does not write to the files.",
@@ -814,19 +920,8 @@
         "title": "PathSegmentView",
         "type": "object"
       },
-      "Phase": {
-        "enum": [
-          "planning",
-          "reviewing",
-          "applying",
-          "finished",
-          "cancelled"
-        ],
-        "title": "Phase",
-        "type": "string"
-      },
       "PreviewView": {
-        "description": "Every change that importing a ready release makes.\n\n``shared_with`` names the other releases of the run whose album folder is this\none's, whose names the import settles.",
+        "description": "Every change that importing a ready release makes.\n\n``shared_with`` names the other ready releases of the queue that share its album\nfolder, whose names the import settles.",
         "properties": {
           "fields": {
             "items": {
@@ -905,6 +1000,75 @@
           "source"
         ],
         "title": "ProposalView",
+        "type": "object"
+      },
+      "QueueView": {
+        "properties": {
+          "added_genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Genres",
+            "type": "array"
+          },
+          "category_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Category Options",
+            "type": "array"
+          },
+          "genre_options": {
+            "items": {
+              "$ref": "#/components/schemas/GenreOption"
+            },
+            "title": "Genre Options",
+            "type": "array"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "manual": {
+            "default": false,
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "sources": {
+            "default": "",
+            "title": "Sources",
+            "type": "string"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "jobs",
+          "sources",
+          "manual",
+          "genre_options",
+          "category_options",
+          "added_genres",
+          "undo"
+        ],
+        "title": "QueueView",
         "type": "object"
       },
       "ReleaseView": {
@@ -1087,102 +1251,6 @@
         "title": "ReplacementView",
         "type": "object"
       },
-      "RunView": {
-        "properties": {
-          "added_genres": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Added Genres",
-            "type": "array"
-          },
-          "category_options": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Category Options",
-            "type": "array"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "genre_options": {
-            "items": {
-              "$ref": "#/components/schemas/GenreOption"
-            },
-            "title": "Genre Options",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "manual": {
-            "default": false,
-            "title": "Manual",
-            "type": "boolean"
-          },
-          "phase": {
-            "$ref": "#/components/schemas/Phase"
-          },
-          "releases": {
-            "items": {
-              "$ref": "#/components/schemas/ReleaseView"
-            },
-            "title": "Releases",
-            "type": "array"
-          },
-          "sources": {
-            "default": "",
-            "title": "Sources",
-            "type": "string"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SummaryView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "undo": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Undo"
-          }
-        },
-        "required": [
-          "id",
-          "phase",
-          "error",
-          "sources",
-          "manual",
-          "releases",
-          "genre_options",
-          "category_options",
-          "added_genres",
-          "summary",
-          "undo"
-        ],
-        "title": "RunView",
-        "type": "object"
-      },
       "Section": {
         "enum": [
           "planning",
@@ -1335,58 +1403,6 @@
         ],
         "title": "Severity",
         "type": "string"
-      },
-      "StartRun": {
-        "additionalProperties": false,
-        "properties": {
-          "releases": {
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Releases",
-            "type": "array"
-          }
-        },
-        "required": [
-          "releases"
-        ],
-        "title": "StartRun",
-        "type": "object"
-      },
-      "SummaryView": {
-        "properties": {
-          "failed": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Failed",
-            "type": "array"
-          },
-          "imported": {
-            "title": "Imported",
-            "type": "integer"
-          },
-          "interrupted": {
-            "title": "Interrupted",
-            "type": "boolean"
-          },
-          "refused": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Refused",
-            "type": "array"
-          }
-        },
-        "required": [
-          "imported",
-          "refused",
-          "failed",
-          "interrupted"
-        ],
-        "title": "SummaryView",
-        "type": "object"
       },
       "TagRowView": {
         "properties": {
@@ -1609,33 +1625,35 @@
         "summary": "Get Folder"
       }
     },
-    "/api/releases/{release}/cover": {
-      "get": {
-        "description": "Return the cover image of the release of web.folder named ``release``.",
-        "operationId": "get_cover",
+    "/api/jobs/{job}/choice": {
+      "put": {
+        "description": "Set how the job's album is imported; the genres apply in their order.",
+        "operationId": "put_choice",
         "parameters": [
           {
             "in": "path",
-            "name": "release",
+            "name": "job",
             "required": true,
             "schema": {
-              "pattern": "^[0-9a-f]{64}$",
-              "title": "Release",
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Job",
               "type": "string"
             }
           }
         ],
-        "responses": {
-          "200": {
-            "content": {
-              "image/jpeg": {},
-              "image/png": {},
-              "image/webp": {}
-            },
-            "description": "Successful Response"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoiceRequest"
+              }
+            }
           },
-          "404": {
-            "description": "the release has no cover image"
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -1648,30 +1666,235 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Cover"
+        "summary": "Put Choice"
       }
     },
-    "/api/run": {
+    "/api/jobs/{job}/identify": {
+      "post": {
+        "operationId": "post_identify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Job",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Identify"
+      }
+    },
+    "/api/jobs/{job}/manual": {
       "get": {
-        "operationId": "get_run",
+        "operationId": "get_manual",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Job",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunView"
+                  "$ref": "#/components/schemas/ManualSheet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Manual"
+      },
+      "post": {
+        "operationId": "post_manual",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Job",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualSheet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Manual"
+      }
+    },
+    "/api/jobs/{job}/overrides": {
+      "post": {
+        "operationId": "post_override",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Job",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Override"
+      }
+    },
+    "/api/queue": {
+      "get": {
+        "description": "Return every job of the queue, in the order in which each was queued.",
+        "operationId": "get_queue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueView"
                 }
               }
             },
             "description": "Successful Response"
           }
         },
-        "summary": "Get Run"
+        "summary": "Get Queue"
+      },
+      "post": {
+        "description": "Queue a job for each release of web.folder that ``folders`` name.\n\nA folder whose job has not ended is refused, and nothing is queued.",
+        "operationId": "post_queue",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnqueueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Queue"
       }
     },
-    "/api/run/batch": {
+    "/api/queue/batch": {
       "post": {
-        "description": "Change each listed release: its override, then its choice, as one change.\n\nUndo restores each listed release as it was before the change.",
+        "description": "Change each listed job: its override, then its choice, as one change.\n\nUndo restores each listed job as it was before the change.",
         "operationId": "post_batch",
         "requestBody": {
           "content": {
@@ -1684,12 +1907,7 @@
           "required": true
         },
         "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -1706,26 +1924,22 @@
         "summary": "Post Batch"
       }
     },
-    "/api/run/cancel": {
+    "/api/queue/cancel": {
       "post": {
+        "description": "Cancel ``jobs``, or every job, that has not begun importing.\n\nThe album that is importing finishes; the other jobs go on.",
         "operationId": "post_cancel",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Empty"
+                "$ref": "#/components/schemas/CancelRequest"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -1742,9 +1956,41 @@
         "summary": "Post Cancel"
       }
     },
-    "/api/run/events": {
+    "/api/queue/clear": {
+      "post": {
+        "description": "Remove the ended jobs from the queue.",
+        "operationId": "post_clear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Clear"
+      }
+    },
+    "/api/queue/events": {
       "get": {
-        "description": "Stream the run's state version, progress, and log lines until it ends.\n\nA reconnecting page's Last-Event-ID, the number of log lines it has, sets\nthe line from which the log resumes.",
+        "description": "Stream the queue's version, its jobs' progress, and its log lines.\n\nA reconnecting page's Last-Event-ID, the number of log lines it has, sets\nthe line from which the log resumes.",
         "operationId": "get_events",
         "parameters": [
           {
@@ -1805,7 +2051,7 @@
         "summary": "Get Events"
       }
     },
-    "/api/run/genres": {
+    "/api/queue/genres": {
       "post": {
         "operationId": "post_genres",
         "requestBody": {
@@ -1819,12 +2065,7 @@
           "required": true
         },
         "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -1841,37 +2082,22 @@
         "summary": "Post Genres"
       }
     },
-    "/api/run/releases/{release}/choice": {
-      "put": {
-        "operationId": "put_choice",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "release",
-            "required": true,
-            "schema": {
-              "title": "Release",
-              "type": "string"
-            }
-          }
-        ],
+    "/api/queue/import": {
+      "post": {
+        "description": "Queue each ready job of ``jobs`` for import, after those queued before.",
+        "operationId": "post_import",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChoiceRequest"
+                "$ref": "#/components/schemas/JobsRequest"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -1885,263 +2111,12 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Put Choice"
+        "summary": "Post Import"
       }
     },
-    "/api/run/releases/{release}/identify": {
+    "/api/queue/undo": {
       "post": {
-        "operationId": "post_identify",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "release",
-            "required": true,
-            "schema": {
-              "title": "Release",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentifyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Identify"
-      }
-    },
-    "/api/run/releases/{release}/manual": {
-      "get": {
-        "operationId": "get_manual",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "release",
-            "required": true,
-            "schema": {
-              "title": "Release",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ManualSheet"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Manual"
-      },
-      "post": {
-        "operationId": "post_manual",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "release",
-            "required": true,
-            "schema": {
-              "title": "Release",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ManualSheet"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Manual"
-      }
-    },
-    "/api/run/releases/{release}/overrides": {
-      "post": {
-        "operationId": "post_override",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "release",
-            "required": true,
-            "schema": {
-              "title": "Release",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OverrideRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Override"
-      }
-    },
-    "/api/run/stop": {
-      "post": {
-        "description": "Have the run finish the work in progress; a second stop aborts it.",
-        "operationId": "post_stop",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Empty"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Stop"
-      }
-    },
-    "/api/run/submit": {
-      "post": {
-        "operationId": "post_submit",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Empty"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Submit"
-      }
-    },
-    "/api/run/undo": {
-      "post": {
-        "description": "Restore each release of the last batch as it was before it.",
+        "description": "Restore each job of the last batch as it was before it.",
         "operationId": "post_undo",
         "requestBody": {
           "content": {
@@ -2154,12 +2129,7 @@
           "required": true
         },
         "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -2176,30 +2146,33 @@
         "summary": "Post Undo"
       }
     },
-    "/api/runs": {
-      "post": {
-        "description": "Start a run that plans the releases of web.folder that ``releases`` name.",
-        "operationId": "post_runs",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartRun"
-              }
+    "/api/releases/{release}/cover": {
+      "get": {
+        "description": "Return the cover image of the release of web.folder named ``release``.",
+        "operationId": "get_cover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Release",
+              "type": "string"
             }
-          },
-          "required": true
-        },
+          }
+        ],
         "responses": {
-          "201": {
+          "200": {
             "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunView"
-                }
-              }
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "the release has no cover image"
           },
           "422": {
             "content": {
@@ -2212,7 +2185,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Post Runs"
+        "summary": "Get Cover"
       }
     },
     "/api/settings": {

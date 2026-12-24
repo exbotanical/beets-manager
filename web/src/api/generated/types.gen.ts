@@ -20,7 +20,7 @@ export type AppearanceView = {
 /**
  * BatchOverride
  *
- * An override of ``check`` on each of ``releases``, with one justification.
+ * An override of ``check`` on each of ``jobs``, with one justification.
  */
 export type BatchOverride = {
     /**
@@ -32,22 +32,22 @@ export type BatchOverride = {
      */
     enabled: boolean;
     /**
+     * Jobs
+     */
+    jobs: Array<string>;
+    /**
      * Justification
      */
     justification?: string;
-    /**
-     * Releases
-     */
-    releases: Array<string>;
 };
 
 /**
  * BatchRequest
  *
- * The overrides, then one change to the choice of each of ``releases``.
+ * The overrides, then one change to the choice of each of ``jobs``.
  *
  * A field that is unset changes nothing. Removed genres go first; added genres
- * join the genres that remain.
+ * follow the genres that remain, in order.
  */
 export type BatchRequest = {
     /**
@@ -59,17 +59,13 @@ export type BatchRequest = {
      */
     category?: string | null;
     /**
-     * Include
+     * Jobs
      */
-    include?: boolean | null;
+    jobs?: Array<string>;
     /**
      * Overrides
      */
     overrides?: Array<BatchOverride>;
-    /**
-     * Releases
-     */
-    releases?: Array<string>;
     /**
      * Remove Genres
      */
@@ -101,6 +97,22 @@ export type CachedMatchView = {
 };
 
 /**
+ * CancelRequest
+ *
+ * The jobs to cancel, or, with ``all``, every job that has not begun importing.
+ */
+export type CancelRequest = {
+    /**
+     * All
+     */
+    all?: boolean;
+    /**
+     * Jobs
+     */
+    jobs?: Array<string>;
+};
+
+/**
  * ChoiceRequest
  */
 export type ChoiceRequest = {
@@ -112,10 +124,6 @@ export type ChoiceRequest = {
      * Genres
      */
     genres: Array<string>;
-    /**
-     * Include
-     */
-    include: boolean;
     /**
      * Replace
      */
@@ -134,10 +142,6 @@ export type ChoiceView = {
      * Genres
      */
     genres: Array<string>;
-    /**
-     * Include
-     */
-    include: boolean;
     /**
      * Replace
      */
@@ -195,6 +199,16 @@ export type EditValue = string | number | number | boolean | Array<EditValue> | 
  */
 export type Empty = {
     [key: string]: never;
+};
+
+/**
+ * EnqueueRequest
+ */
+export type EnqueueRequest = {
+    /**
+     * Folders
+     */
+    folders: Array<string>;
 };
 
 export type FileKind = 'audio' | 'image' | 'note' | 'other';
@@ -443,6 +457,57 @@ export type ImagesView = {
     renamed: Array<RenameView>;
 };
 
+/**
+ * JobState
+ *
+ * Where a job of the import queue is: planned, reviewed, imported, or ended.
+ */
+export type JobState = 'queued' | 'hashing' | 'checking' | 'scanning' | 'looking_up' | 'preparing' | 'ready' | 'unidentified' | 'failed' | 'import_queued' | 'importing' | 'imported' | 'skipped' | 'error' | 'cancelled';
+
+/**
+ * JobView
+ *
+ * A job of the import queue: one release folder, its state, and its review.
+ *
+ * ``place`` is the job's place among the queued jobs, or in the import lane, from
+ * 1; ``done`` and ``total`` count the files of its stage. ``reason`` says why the
+ * job ended as it did, or why it waits.
+ */
+export type JobView = {
+    /**
+     * Done
+     */
+    done: number;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Place
+     */
+    place: number | null;
+    /**
+     * Reason
+     */
+    reason: string;
+    release: ReleaseView;
+    state: JobState;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * JobsRequest
+ */
+export type JobsRequest = {
+    /**
+     * Jobs
+     */
+    jobs: Array<string>;
+};
+
 export type JsonValue = unknown;
 
 /**
@@ -514,17 +579,12 @@ export type PathSegmentView = {
 };
 
 /**
- * Phase
- */
-export type Phase = 'planning' | 'reviewing' | 'applying' | 'finished' | 'cancelled';
-
-/**
  * PreviewView
  *
  * Every change that importing a ready release makes.
  *
- * ``shared_with`` names the other releases of the run whose album folder is this
- * one's, whose names the import settles.
+ * ``shared_with`` names the other ready releases of the queue that share its album
+ * folder, whose names the import settles.
  */
 export type PreviewView = {
     /**
@@ -565,6 +625,44 @@ export type ProposalView = {
      * Value
      */
     value: string;
+};
+
+/**
+ * QueueView
+ */
+export type QueueView = {
+    /**
+     * Added Genres
+     */
+    added_genres: Array<string>;
+    /**
+     * Category Options
+     */
+    category_options: Array<string>;
+    /**
+     * Genre Options
+     */
+    genre_options: Array<GenreOption>;
+    /**
+     * Jobs
+     */
+    jobs: Array<JobView>;
+    /**
+     * Manual
+     */
+    manual: boolean;
+    /**
+     * Sources
+     */
+    sources: string;
+    /**
+     * Undo
+     */
+    undo: string | null;
+    /**
+     * Version
+     */
+    version: number;
 };
 
 /**
@@ -659,50 +757,6 @@ export type ReplacementView = {
     moved_to: string | null;
 };
 
-/**
- * RunView
- */
-export type RunView = {
-    /**
-     * Added Genres
-     */
-    added_genres: Array<string>;
-    /**
-     * Category Options
-     */
-    category_options: Array<string>;
-    /**
-     * Error
-     */
-    error: string | null;
-    /**
-     * Genre Options
-     */
-    genre_options: Array<GenreOption>;
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Manual
-     */
-    manual: boolean;
-    phase: Phase;
-    /**
-     * Releases
-     */
-    releases: Array<ReleaseView>;
-    /**
-     * Sources
-     */
-    sources: string;
-    summary: SummaryView | null;
-    /**
-     * Undo
-     */
-    undo: string | null;
-};
-
 export type Section = 'planning' | 'ready' | 'unidentified' | 'failed';
 
 /**
@@ -786,38 +840,6 @@ export type SettingsView = {
  * Severity
  */
 export type Severity = 'failure' | 'warning' | 'info' | 'overridden';
-
-/**
- * StartRun
- */
-export type StartRun = {
-    /**
-     * Releases
-     */
-    releases: Array<string>;
-};
-
-/**
- * SummaryView
- */
-export type SummaryView = {
-    /**
-     * Failed
-     */
-    failed: Array<string>;
-    /**
-     * Imported
-     */
-    imported: number;
-    /**
-     * Interrupted
-     */
-    interrupted: boolean;
-    /**
-     * Refused
-     */
-    refused: Array<string>;
-};
 
 /**
  * TagRowView
@@ -944,6 +966,376 @@ export type GetFolderResponses = {
 
 export type GetFolderResponse = GetFolderResponses[keyof GetFolderResponses];
 
+export type PutChoiceData = {
+    body: ChoiceRequest;
+    path: {
+        /**
+         * Job
+         */
+        job: string;
+    };
+    query?: never;
+    url: '/api/jobs/{job}/choice';
+};
+
+export type PutChoiceErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PutChoiceError = PutChoiceErrors[keyof PutChoiceErrors];
+
+export type PutChoiceResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PutChoiceResponse = PutChoiceResponses[keyof PutChoiceResponses];
+
+export type PostIdentifyData = {
+    body: IdentifyRequest;
+    path: {
+        /**
+         * Job
+         */
+        job: string;
+    };
+    query?: never;
+    url: '/api/jobs/{job}/identify';
+};
+
+export type PostIdentifyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostIdentifyError = PostIdentifyErrors[keyof PostIdentifyErrors];
+
+export type PostIdentifyResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostIdentifyResponse = PostIdentifyResponses[keyof PostIdentifyResponses];
+
+export type GetManualData = {
+    body?: never;
+    path: {
+        /**
+         * Job
+         */
+        job: string;
+    };
+    query?: never;
+    url: '/api/jobs/{job}/manual';
+};
+
+export type GetManualErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetManualError = GetManualErrors[keyof GetManualErrors];
+
+export type GetManualResponses = {
+    /**
+     * Successful Response
+     */
+    200: ManualSheet;
+};
+
+export type GetManualResponse = GetManualResponses[keyof GetManualResponses];
+
+export type PostManualData = {
+    body: ManualSheet;
+    path: {
+        /**
+         * Job
+         */
+        job: string;
+    };
+    query?: never;
+    url: '/api/jobs/{job}/manual';
+};
+
+export type PostManualErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostManualError = PostManualErrors[keyof PostManualErrors];
+
+export type PostManualResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostManualResponse = PostManualResponses[keyof PostManualResponses];
+
+export type PostOverrideData = {
+    body: OverrideRequest;
+    path: {
+        /**
+         * Job
+         */
+        job: string;
+    };
+    query?: never;
+    url: '/api/jobs/{job}/overrides';
+};
+
+export type PostOverrideErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostOverrideError = PostOverrideErrors[keyof PostOverrideErrors];
+
+export type PostOverrideResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostOverrideResponse = PostOverrideResponses[keyof PostOverrideResponses];
+
+export type GetQueueData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/queue';
+};
+
+export type GetQueueResponses = {
+    /**
+     * Successful Response
+     */
+    200: QueueView;
+};
+
+export type GetQueueResponse = GetQueueResponses[keyof GetQueueResponses];
+
+export type PostQueueData = {
+    body: EnqueueRequest;
+    path?: never;
+    query?: never;
+    url: '/api/queue';
+};
+
+export type PostQueueErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostQueueError = PostQueueErrors[keyof PostQueueErrors];
+
+export type PostQueueResponses = {
+    /**
+     * Successful Response
+     */
+    201: QueueView;
+};
+
+export type PostQueueResponse = PostQueueResponses[keyof PostQueueResponses];
+
+export type PostBatchData = {
+    body: BatchRequest;
+    path?: never;
+    query?: never;
+    url: '/api/queue/batch';
+};
+
+export type PostBatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostBatchError = PostBatchErrors[keyof PostBatchErrors];
+
+export type PostBatchResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostBatchResponse = PostBatchResponses[keyof PostBatchResponses];
+
+export type PostCancelData = {
+    body: CancelRequest;
+    path?: never;
+    query?: never;
+    url: '/api/queue/cancel';
+};
+
+export type PostCancelErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostCancelError = PostCancelErrors[keyof PostCancelErrors];
+
+export type PostCancelResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostCancelResponse = PostCancelResponses[keyof PostCancelResponses];
+
+export type PostClearData = {
+    body: Empty;
+    path?: never;
+    query?: never;
+    url: '/api/queue/clear';
+};
+
+export type PostClearErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostClearError = PostClearErrors[keyof PostClearErrors];
+
+export type PostClearResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostClearResponse = PostClearResponses[keyof PostClearResponses];
+
+export type GetEventsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Last-Event-Id
+         */
+        'last-event-id'?: number | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/queue/events';
+};
+
+export type GetEventsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetEventsError = GetEventsErrors[keyof GetEventsErrors];
+
+export type GetEventsResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type PostGenresData = {
+    body: GenreRequest;
+    path?: never;
+    query?: never;
+    url: '/api/queue/genres';
+};
+
+export type PostGenresErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostGenresError = PostGenresErrors[keyof PostGenresErrors];
+
+export type PostGenresResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostGenresResponse = PostGenresResponses[keyof PostGenresResponses];
+
+export type PostImportData = {
+    body: JobsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/queue/import';
+};
+
+export type PostImportErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostImportError = PostImportErrors[keyof PostImportErrors];
+
+export type PostImportResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostImportResponse = PostImportResponses[keyof PostImportResponses];
+
+export type PostUndoData = {
+    body: Empty;
+    path?: never;
+    query?: never;
+    url: '/api/queue/undo';
+};
+
+export type PostUndoErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostUndoError = PostUndoErrors[keyof PostUndoErrors];
+
+export type PostUndoResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostUndoResponse = PostUndoResponses[keyof PostUndoResponses];
+
 export type GetCoverData = {
     body?: never;
     path: {
@@ -975,356 +1367,6 @@ export type GetCoverResponses = {
      */
     200: unknown;
 };
-
-export type GetRunData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/run';
-};
-
-export type GetRunResponses = {
-    /**
-     * Successful Response
-     */
-    200: RunView;
-};
-
-export type GetRunResponse = GetRunResponses[keyof GetRunResponses];
-
-export type PostBatchData = {
-    body: BatchRequest;
-    path?: never;
-    query?: never;
-    url: '/api/run/batch';
-};
-
-export type PostBatchErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostBatchError = PostBatchErrors[keyof PostBatchErrors];
-
-export type PostBatchResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PostCancelData = {
-    body: Empty;
-    path?: never;
-    query?: never;
-    url: '/api/run/cancel';
-};
-
-export type PostCancelErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostCancelError = PostCancelErrors[keyof PostCancelErrors];
-
-export type PostCancelResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type GetEventsData = {
-    body?: never;
-    headers?: {
-        /**
-         * Last-Event-Id
-         */
-        'last-event-id'?: number | null;
-    };
-    path?: never;
-    query?: never;
-    url: '/api/run/events';
-};
-
-export type GetEventsErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetEventsError = GetEventsErrors[keyof GetEventsErrors];
-
-export type GetEventsResponses = {
-    /**
-     * Successful Response
-     */
-    200: unknown;
-};
-
-export type PostGenresData = {
-    body: GenreRequest;
-    path?: never;
-    query?: never;
-    url: '/api/run/genres';
-};
-
-export type PostGenresErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostGenresError = PostGenresErrors[keyof PostGenresErrors];
-
-export type PostGenresResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PutChoiceData = {
-    body: ChoiceRequest;
-    path: {
-        /**
-         * Release
-         */
-        release: string;
-    };
-    query?: never;
-    url: '/api/run/releases/{release}/choice';
-};
-
-export type PutChoiceErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PutChoiceError = PutChoiceErrors[keyof PutChoiceErrors];
-
-export type PutChoiceResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PostIdentifyData = {
-    body: IdentifyRequest;
-    path: {
-        /**
-         * Release
-         */
-        release: string;
-    };
-    query?: never;
-    url: '/api/run/releases/{release}/identify';
-};
-
-export type PostIdentifyErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostIdentifyError = PostIdentifyErrors[keyof PostIdentifyErrors];
-
-export type PostIdentifyResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type GetManualData = {
-    body?: never;
-    path: {
-        /**
-         * Release
-         */
-        release: string;
-    };
-    query?: never;
-    url: '/api/run/releases/{release}/manual';
-};
-
-export type GetManualErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type GetManualError = GetManualErrors[keyof GetManualErrors];
-
-export type GetManualResponses = {
-    /**
-     * Successful Response
-     */
-    200: ManualSheet;
-};
-
-export type GetManualResponse = GetManualResponses[keyof GetManualResponses];
-
-export type PostManualData = {
-    body: ManualSheet;
-    path: {
-        /**
-         * Release
-         */
-        release: string;
-    };
-    query?: never;
-    url: '/api/run/releases/{release}/manual';
-};
-
-export type PostManualErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostManualError = PostManualErrors[keyof PostManualErrors];
-
-export type PostManualResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PostOverrideData = {
-    body: OverrideRequest;
-    path: {
-        /**
-         * Release
-         */
-        release: string;
-    };
-    query?: never;
-    url: '/api/run/releases/{release}/overrides';
-};
-
-export type PostOverrideErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostOverrideError = PostOverrideErrors[keyof PostOverrideErrors];
-
-export type PostOverrideResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PostStopData = {
-    body: Empty;
-    path?: never;
-    query?: never;
-    url: '/api/run/stop';
-};
-
-export type PostStopErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostStopError = PostStopErrors[keyof PostStopErrors];
-
-export type PostStopResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PostSubmitData = {
-    body: Empty;
-    path?: never;
-    query?: never;
-    url: '/api/run/submit';
-};
-
-export type PostSubmitErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostSubmitError = PostSubmitErrors[keyof PostSubmitErrors];
-
-export type PostSubmitResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PostUndoData = {
-    body: Empty;
-    path?: never;
-    query?: never;
-    url: '/api/run/undo';
-};
-
-export type PostUndoErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostUndoError = PostUndoErrors[keyof PostUndoErrors];
-
-export type PostUndoResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type PostRunsData = {
-    body: StartRun;
-    path?: never;
-    query?: never;
-    url: '/api/runs';
-};
-
-export type PostRunsErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type PostRunsError = PostRunsErrors[keyof PostRunsErrors];
-
-export type PostRunsResponses = {
-    /**
-     * Successful Response
-     */
-    201: RunView;
-};
-
-export type PostRunsResponse = PostRunsResponses[keyof PostRunsResponses];
 
 export type GetSettingsData = {
     body?: never;

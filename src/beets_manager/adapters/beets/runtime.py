@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 
 from beets import config, plugins
+from beets.context import music_dir
 from beets.library import Library
 from confuse import NotFoundError
 from music_manager_runtime.errors import ConfigError
@@ -101,6 +102,17 @@ class BeetsRuntime:
 
     def open_library(self) -> BeetsLibrary:
         return BeetsLibrary(self._open_live())
+
+    @contextmanager
+    def bound(self) -> Generator[None]:
+        """Have the calling thread resolve stored paths in the music directory.
+
+        beets stores each item's path relative to the music directory, which a
+        context variable names; opening a library sets it in the opening thread
+        alone. Each other thread that uses a library binds it first.
+        """
+        with music_dir(self.directory):
+            yield
 
     def open_importer(self) -> tuple[BeetsLibrary, BeetsAlbumImporter]:
         """Open the live library and an importer into it.

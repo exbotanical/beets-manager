@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import TruncatedText from '../common/TruncatedText.vue'
-import { byteSize } from '../run/size'
+import { byteSize } from '../queue/size'
 
 import { fileGroups } from './files'
 

@@ -1,6 +1,6 @@
 import logging
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
@@ -26,6 +26,7 @@ from beets_manager.workflows.console.prompts import ConsolePrompter
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from contextlib import AbstractContextManager
     from pathlib import Path
     from types import TracebackType
 
@@ -74,6 +75,8 @@ class AppContext:
     started: datetime = field(default_factory=lambda: datetime.now(UTC).astimezone())
     # The progress of every component, in place of a console's, when set.
     progress_state: ProgressState | None = None
+    # Held by each file task of the checks, which contexts that share it share.
+    file_slots: AbstractContextManager[object] = field(default_factory=nullcontext)
 
     def __enter__(self) -> Self:
         return self

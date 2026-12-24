@@ -52,6 +52,7 @@ def check_engine(context: AppContext, suite: CheckSuite) -> CheckEngine:
         progress=context.progress(),
         children=context.children,
         workers=worker_count(settings.resources),
+        file_slots=context.file_slots,
     )
 
 

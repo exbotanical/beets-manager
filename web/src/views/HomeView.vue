@@ -1,91 +1,83 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
-import { postRuns } from '../api/generated/sdk.gen'
+import { postCancel, postClear, postQueue } from '../api/generated/sdk.gen'
 import SidePane from '../components/common/SidePane.vue'
+import BulkActions from '../components/queue/BulkActions.vue'
+import BulkEditor from '../components/queue/BulkEditor.vue'
+import QueueLog from '../components/queue/QueueLog.vue'
 import FolderCard from '../components/release/FolderCard.vue'
 import ReleaseCard from '../components/release/ReleaseCard.vue'
-import BulkActions from '../components/run/BulkActions.vue'
-import BulkEditor from '../components/run/BulkEditor.vue'
-import RunControls from '../components/run/RunControls.vue'
-import RunLog from '../components/run/RunLog.vue'
-import { importBlocked } from '../components/table/descriptions'
 import FolderTable from '../components/table/FolderTable.vue'
-import { notImportable, tableRows } from '../components/table/rows'
+import {
+    ended,
+    live,
+    notImportable,
+    reviewable,
+    tableRows,
+} from '../components/table/rows'
 import { SHEET_MAX_WIDTH, useMediaQuery } from '../lib/layout/media'
 import { useFolders } from '../queries/folders'
-import { useRunStore } from '../stores/run'
+import { useQueueStore } from '../stores/queue'
 
-import type { Phase } from '../api/generated/types.gen'
-import type { TableMode } from '../components/table/rows'
-
-const ACTIVE: ReadonlySet<Phase> = new Set(['planning', 'reviewing', 'applying'])
+import type { JobView } from '../api/generated/types.gen'
+import type { TableRow } from '../components/table/rows'
 
 const folders = useFolders()
-const store = useRunStore()
+const store = useQueueStore()
+const router = useRouter()
 const refused = ref<null | string>(null)
 const selected = ref<string[]>([])
 const opened = ref<null | string>(null)
+// Whether a detail was opened since the selection last changed; it keeps the pane.
+const detailed = ref(false)
 const table = useTemplateRef('table')
 // Below this width the table and the pane do not fit side by side.
 const narrow = useMediaQuery(`(max-width: ${String(SHEET_MAX_WIDTH)}px)`)
 
-// The run query answers 404 until a run starts.
-const runError = computed(() => {
-    const { error } = store
-    return error instanceof ApiError && error.status === 404 ? null : error
-})
-const view = computed(() => store.view ?? null)
-const active = computed(() =>
-    view.value && ACTIVE.has(view.value.phase) ? view.value : null,
-)
-const mode = computed<TableMode>(() => {
-    if (active.value === null) {
-        return 'import'
-    }
-    return active.value.phase === 'reviewing' ? 'review' : 'locked'
-})
+const queue = computed(() => store.view)
 const rows = computed(() =>
-    tableRows(
-        folders.data.value?.rows ?? [],
-        active.value,
-        store.progress?.releases ?? [],
-    ),
+    tableRows(folders.data.value?.rows ?? [], queue.value?.jobs ?? [], store.progress),
 )
 const openedRow = computed(() => rows.value.find(row => row.id === opened.value))
-const openedRelease = computed(() =>
-    active.value === null ? null : (openedRow.value?.release ?? null),
-)
+// A live job, or one whose folder is gone, shows its review; else the folder shows.
+const openedJob = computed(() => {
+    const row = openedRow.value
+    return row?.job && (live(row) || row.folderState === null) ? row.job : null
+})
 // The rows that Previous and Next step through: the importable ones, then the others.
-const detailed = computed(() => [
+const stepped = computed(() => [
     ...rows.value.filter(row => !notImportable(row)),
     ...rows.value.filter(row => notImportable(row)),
 ])
-const chosen = computed(() =>
-    (active.value?.releases ?? []).filter(release => selected.value.includes(release.id)),
+const chosen = computed(() => rows.value.filter(row => selected.value.includes(row.id)))
+const reviewed = computed(() =>
+    chosen.value.filter(row => reviewable(row)).flatMap(row => jobOf(row)),
 )
-// Two or more selected releases of a review open the bulk editor in the pane.
-const editing = computed(() => mode.value === 'review' && chosen.value.length >= 2)
+// Two or more selected releases in review open the bulk editor, until a detail opens.
+const editing = computed(() => reviewed.value.length >= 2 && !detailed.value)
 const paneLabel = computed(() => {
     if (editing.value) {
         return 'Bulk editor'
     }
-    return openedRelease.value === null ? 'Folder detail' : 'Release detail'
+    return openedJob.value === null ? 'Folder detail' : 'Release detail'
 })
 const paneOpen = computed(() => editing.value || openedRow.value !== undefined)
-
-watch(
-    () => view.value?.phase,
-    (phase, before) => {
-        if (before !== undefined && ACTIVE.has(before) && !(phase && ACTIVE.has(phase))) {
-            void folders.refetch()
-        }
-    },
+const endedJobs = computed(() =>
+    rows.value
+        .filter(row => ended(row))
+        .map(row => row.job?.id ?? '')
+        .join(','),
 )
-watch(mode, () => {
-    selected.value = []
+
+watch(selected, () => {
+    detailed.value = false
+})
+// An import moves its folder into the library, so the folders are listed again.
+watch(endedJobs, () => {
+    void folders.refetch()
 })
 // A detail that opens takes the focus, on its heading.
 watch(
@@ -98,6 +90,15 @@ watch(
     },
 )
 
+function jobOf(row: TableRow): JobView[] {
+    return row.job === null ? [] : [row.job]
+}
+
+function open(id: string): void {
+    opened.value = id
+    detailed.value = true
+}
+
 /** Closes the detail, and returns the focus to the name of its row. */
 async function close(): Promise<void> {
     const id = opened.value
@@ -106,18 +107,23 @@ async function close(): Promise<void> {
     document.querySelector<HTMLElement>(`[data-test="name-${id ?? ''}"]`)?.focus()
 }
 
+function edit(): void {
+    opened.value = null
+    detailed.value = false
+}
+
 function step(delta: number): void {
-    const ids = detailed.value.map(row => row.id)
+    const ids = stepped.value.map(row => row.id)
     const next = ids[ids.indexOf(opened.value ?? '') + delta]
     if (next !== undefined) {
-        opened.value = next
+        open(next)
     }
 }
 
-async function startRun(ids: string[]): Promise<void> {
+async function sent(request: () => Promise<unknown>): Promise<void> {
     refused.value = null
     try {
-        await postRuns({ body: { releases: ids }, throwOnError: true })
+        await request()
         await store.refetch()
     } catch (error) {
         if (!(error instanceof ApiError)) {
@@ -125,6 +131,28 @@ async function startRun(ids: string[]): Promise<void> {
         }
         refused.value = error.message
     }
+}
+
+function enqueue(ids: string[]): Promise<void> {
+    return sent(() => postQueue({ body: { folders: ids }, throwOnError: true }))
+}
+
+function cancel(cancelled: TableRow[]): Promise<void> {
+    const jobs = cancelled.flatMap(row => jobOf(row)).map(job => job.id)
+    return sent(() => postCancel({ body: { jobs }, throwOnError: true }))
+}
+
+function cancelAll(): Promise<void> {
+    return sent(() => postCancel({ body: { all: true }, throwOnError: true }))
+}
+
+function clear(): Promise<void> {
+    return sent(() => postClear({ body: {}, throwOnError: true }))
+}
+
+async function review(chosenRows: TableRow[]): Promise<void> {
+    const jobs = chosenRows.flatMap(row => jobOf(row)).map(job => job.id)
+    await router.push({ path: '/review', query: { jobs: jobs.join(',') } })
 }
 </script>
 
@@ -136,16 +164,18 @@ async function startRun(ids: string[]): Promise<void> {
                 <span class="mono">{{ folders.data.value.folder }}</span>
             </p>
         </div>
-        <div class="panel-body">
+        <div v-if="refused || store.error" class="panel-body">
             <p v-if="refused" class="error">{{ refused }}.</p>
-            <p v-if="runError" class="error">{{ runError.message }}</p>
-            <RunControls v-if="view" :view="view" :progress="store.progress" />
+            <p v-if="store.error" class="error">{{ store.error.message }}</p>
         </div>
         <BulkActions
-            v-if="active && mode === 'review' && chosen.length > 0"
+            v-if="chosen.length > 0"
             :count="chosen.length"
+            :editable="reviewed.length"
+            :editing="editing"
             @select-matching="table?.selectMatching()"
             @clear="selected = []"
+            @edit="edit"
         />
         <p v-if="folders.error.value" class="panel-body error">
             {{ folders.error.value.message }}.
@@ -157,12 +187,14 @@ async function startRun(ids: string[]): Promise<void> {
                     ref="table"
                     v-model:selected="selected"
                     :rows="rows"
-                    :mode="mode"
-                    :run="active"
                     :loading="folders.data.value === undefined"
                     :opened="openedRow === undefined ? null : opened"
-                    @import="startRun"
-                    @open="id => (opened = id)"
+                    @import="enqueue"
+                    @review="review"
+                    @cancel="cancel"
+                    @cancel-all="cancelAll"
+                    @clear="clear"
+                    @open="open"
                     @close="close"
                 />
             </div>
@@ -173,14 +205,13 @@ async function startRun(ids: string[]): Promise<void> {
                 :test="editing ? 'bulk-editor' : `detail-${opened ?? ''}`"
                 @close="editing ? (selected = []) : close()"
             >
-                <BulkEditor v-if="editing && active" :releases="chosen" :run="active" />
-                <!-- Each release opens with its own card, so no state carries over. -->
+                <BulkEditor v-if="editing && queue" :jobs="reviewed" :queue="queue" />
+                <!-- Each job opens with its own card, so no state carries over. -->
                 <ReleaseCard
-                    v-else-if="openedRelease && active"
-                    :key="openedRelease.id"
-                    :release="openedRelease"
-                    :run="active"
-                    :editable="mode === 'review'"
+                    v-else-if="openedJob && queue"
+                    :key="openedJob.id"
+                    :job="openedJob"
+                    :queue="queue"
                     :progress="openedRow?.progress ?? null"
                     @previous="step(-1)"
                     @next="step(1)"
@@ -190,16 +221,15 @@ async function startRun(ids: string[]): Promise<void> {
                     v-else-if="openedRow"
                     :key="openedRow.id"
                     :row="openedRow"
-                    :blocked="importBlocked(active)"
-                    @import="id => startRun([id])"
+                    @import="id => enqueue([id])"
                     @previous="step(-1)"
                     @next="step(1)"
                     @close="close"
                 />
             </SidePane>
         </div>
-        <div v-if="view" class="panel-body">
-            <RunLog :lines="store.log" />
+        <div v-if="store.log.length > 0" class="panel-body">
+            <QueueLog :lines="store.log" />
         </div>
     </section>
 </template>

@@ -1,13 +1,11 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from beets_manager.interfaces.web.run.io import RunDependencies
-
 if TYPE_CHECKING:
     from beets_manager.adapters.beets.runtime import BeetsRuntime
     from beets_manager.core.config.store import SettingsStore
-    from beets_manager.interfaces.web.run.io import ContextFactory
-    from beets_manager.interfaces.web.run.manager import RunManager
+    from beets_manager.interfaces.web.queue.io import ContextFactory
+    from beets_manager.interfaces.web.queue.manager import ImportQueue
 
 
 class ServerControl(Protocol):
@@ -27,10 +25,6 @@ class Services:
     runtime: BeetsRuntime
     contexts: ContextFactory
     control: ServerControl
-    runs: RunManager
+    queue: ImportQueue
     settings: SettingsStore
     port: int
-
-    @property
-    def run_dependencies(self) -> RunDependencies:
-        return RunDependencies(self.runtime, self.contexts, self.settings)

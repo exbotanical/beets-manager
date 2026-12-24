@@ -1,52 +1,48 @@
-/** The stages of a release of a run, as the server names them. */
-export const RELEASE_STAGES = [
+/** The states of a job of the import queue, as the server names them. */
+export const JOB_STATES = [
     'queued',
     'hashing',
     'checking',
     'scanning',
     'looking_up',
     'preparing',
-    'planned',
+    'ready',
+    'unidentified',
+    'failed',
+    'import_queued',
     'importing',
     'imported',
     'skipped',
     'error',
+    'cancelled',
 ] as const
 
-export type ReleaseStage = (typeof RELEASE_STAGES)[number]
+export type JobState = (typeof JOB_STATES)[number]
 
-/** A release's stage, and its files done of its files in that stage. */
-export interface ReleaseProgress {
+/** A job's state, its place in its lane, and its files done of its files in that state. */
+export interface JobProgress {
     id: string
-    stage: ReleaseStage
+    state: JobState
+    place: null | number
     done: number
     total: number
 }
 
-/** The progress of a run's current phase, as its `progress` events carry it. */
-export interface ProgressView {
-    phase: string
-    unit: string
-    files_done: number
-    files_total: number
-    bytes_done: number
-    bytes_total: number
-    oldest: null | string
-    oldest_age_seconds: number
-    releases: ReleaseProgress[]
+/** The progress of every job of the queue, as its `progress` events carry it. */
+export interface QueueProgress {
+    jobs: JobProgress[]
 }
 
-/** The lines of a run's log from line `start` on, as its `log` events carry them. */
+/** The lines of the queue's log from line `start` on, as its `log` events carry them. */
 export interface LogLines {
     start: number
     lines: string[]
 }
 
-export interface RunHandlers {
+export interface QueueHandlers {
     onVersion: (version: number) => void
-    onProgress: (progress: ProgressView) => void
+    onProgress: (progress: QueueProgress) => void
     onLog: (log: LogLines) => void
-    onEnd: () => void
 }
 
 /** The part of an `EventSource` that a subscription uses. */
@@ -55,16 +51,15 @@ export interface EventStream {
     close: () => void
 }
 
-const EVENTS_URL = '/api/run/events'
+const EVENTS_URL = '/api/queue/events'
 
 /**
- * Subscribes to the events of the current run and returns the function that ends the
- * subscription. A payload of another shape than its event's is ignored. The `end`
- * event, which the server sends once the run is finished or cancelled, reaches
- * `onEnd` and closes the stream, so that the browser does not connect again.
+ * Subscribes to the events of the import queue and returns the function that ends the
+ * subscription. A payload of another shape than its event's is ignored; the browser
+ * connects again after the stream drops.
  */
-export function subscribeRun(
-    handlers: RunHandlers,
+export function subscribeQueue(
+    handlers: QueueHandlers,
     open: () => EventStream = () => new EventSource(EVENTS_URL),
 ): () => void {
     const stream = open()
@@ -76,7 +71,7 @@ export function subscribeRun(
     })
     stream.addEventListener('progress', event => {
         const value = parsed(dataOf(event))
-        if (isProgressView(value)) {
+        if (isQueueProgress(value)) {
             handlers.onProgress(value)
         }
     })
@@ -86,56 +81,38 @@ export function subscribeRun(
             handlers.onLog(value)
         }
     })
-    stream.addEventListener('end', () => {
-        handlers.onEnd()
-        stream.close()
-    })
     return () => {
         stream.close()
     }
 }
 
-export function isProgressView(value: unknown): value is ProgressView {
+export function isQueueProgress(value: unknown): value is QueueProgress {
     return (
         typeof value === 'object' &&
         value !== null &&
-        'phase' in value &&
-        typeof value.phase === 'string' &&
-        'unit' in value &&
-        typeof value.unit === 'string' &&
-        'files_done' in value &&
-        typeof value.files_done === 'number' &&
-        'files_total' in value &&
-        typeof value.files_total === 'number' &&
-        'bytes_done' in value &&
-        typeof value.bytes_done === 'number' &&
-        'bytes_total' in value &&
-        typeof value.bytes_total === 'number' &&
-        'oldest' in value &&
-        (value.oldest === null || typeof value.oldest === 'string') &&
-        'oldest_age_seconds' in value &&
-        typeof value.oldest_age_seconds === 'number' &&
-        'releases' in value &&
-        Array.isArray(value.releases) &&
-        value.releases.every(isReleaseProgress)
+        'jobs' in value &&
+        Array.isArray(value.jobs) &&
+        value.jobs.every(isJobProgress)
     )
 }
 
-const STAGES: ReadonlySet<string> = new Set(RELEASE_STAGES)
+const STATES: ReadonlySet<string> = new Set(JOB_STATES)
 
-export function isReleaseStage(value: string): value is ReleaseStage {
-    return STAGES.has(value)
+export function isJobState(value: string): value is JobState {
+    return STATES.has(value)
 }
 
-export function isReleaseProgress(value: unknown): value is ReleaseProgress {
+export function isJobProgress(value: unknown): value is JobProgress {
     return (
         typeof value === 'object' &&
         value !== null &&
         'id' in value &&
         typeof value.id === 'string' &&
-        'stage' in value &&
-        typeof value.stage === 'string' &&
-        isReleaseStage(value.stage) &&
+        'state' in value &&
+        typeof value.state === 'string' &&
+        isJobState(value.state) &&
+        'place' in value &&
+        (value.place === null || typeof value.place === 'number') &&
         'done' in value &&
         typeof value.done === 'number' &&
         'total' in value &&

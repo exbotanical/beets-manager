@@ -1,31 +1,13 @@
 import { pathText } from '../common/path'
 
-import type { ReleaseProgress } from '../../api/events'
-import type {
-    FolderRow,
-    Phase,
-    ReleaseView,
-    RunView,
-} from '../../api/generated/types.gen'
+import { jobState, REVIEW_STATES } from './rows'
+
+import type { JobState } from '../../api/events'
+import type { FolderRow, ReleaseView } from '../../api/generated/types.gen'
 import type { TableRow } from './rows'
 
 // The most characters of a reason that a description quotes.
 const REASON_LENGTH = 160
-
-// Why no folder can be imported in each phase of an active run.
-const IMPORT_BLOCKED: Readonly<Partial<Record<Phase, string>>> = {
-    planning:
-        'Importing is unavailable while a run plans its releases; submit or cancel its review to import more folders.',
-    reviewing:
-        'Importing is unavailable while a run is in review; submit or cancel it to import more folders.',
-    applying:
-        'Importing is unavailable while a run imports its releases; more folders can be imported after it finishes.',
-}
-
-/** Returns why no folder can be imported while `run` is active; null without one. */
-export function importBlocked(run: null | RunView): null | string {
-    return run === null ? null : (IMPORT_BLOCKED[run.phase] ?? null)
-}
 
 const FOLDER_STATES: Readonly<Record<FolderRow['state'], string>> = {
     accepted: 'Its cached plan passes every check, so an import imports it.',
@@ -36,26 +18,31 @@ const FOLDER_STATES: Readonly<Record<FolderRow['state'], string>> = {
     skipped: 'It cannot be planned',
 }
 
-const STAGES: Readonly<Record<ReleaseProgress['stage'], string>> = {
-    queued: 'The release waits for its turn in the run.',
+const STATES: Readonly<Record<JobState, string>> = {
+    queued: 'The job waits for its turn to plan.',
     hashing:
-        "The run hashes the release's files, by which the checks find their cached results.",
-    checking: "The run checks the release's files.",
+        "The job hashes the release's files, by which the checks find their cached results.",
+    checking: "The job checks the release's files.",
     scanning: "ClamAV scans the release's files for malware.",
-    looking_up: 'The run looks the release up in the metadata sources.',
-    preparing: 'The run prepares the album that the import creates.',
-    planned: 'The release is planned.',
-    importing: "The run writes the release's files into the library.",
+    looking_up:
+        'The job looks the release up in the metadata sources, one job at a time.',
+    preparing: 'The job prepares the album that the import creates.',
+    ready: '',
+    unidentified: '',
+    failed: '',
+    import_queued: 'The job waits for its turn to import',
+    importing: "The import writes the release's files into the library.",
     imported: 'The release is imported into the library.',
     skipped: 'The import skipped the release',
     error: 'The release could not be planned or imported',
+    cancelled: 'The job was cancelled',
 }
 
 // The explanation of each review section of a release.
 const SECTIONS: Readonly<
     Record<ReleaseView['section'], (release: ReleaseView) => string>
 > = {
-    planning: () => STAGES.queued,
+    planning: () => STATES.queued,
     ready: release => readyDescription(release),
     unidentified: () =>
         'No release of the metadata sources fits it; a release ID or URL identifies it.',
@@ -64,26 +51,16 @@ const SECTIONS: Readonly<
 
 /** Returns one or two sentences that explain the state that `rowStatus` labels. */
 export function stateDescription(row: TableRow): string {
-    const { progress, release } = row
-    if (progress === null) {
-        if (release === null) {
-            return row.folderState === null
-                ? ''
-                : withReason(FOLDER_STATES[row.folderState], row.reason)
-        }
-        return release.section === 'planning'
-            ? STAGES.queued
-            : sectionDescription(release)
+    const state = jobState(row)
+    if (state === null || row.job === null) {
+        return row.folderState === null
+            ? ''
+            : withReason(FOLDER_STATES[row.folderState], row.reason)
     }
-    if (progress.stage === 'planned' && release !== null) {
-        return release.section === 'planning'
-            ? STAGES.preparing
-            : sectionDescription(release)
+    if (REVIEW_STATES.has(state)) {
+        return SECTIONS[row.job.release.section](row.job.release)
     }
-    const text = STAGES[progress.stage]
-    return progress.stage === 'skipped' || progress.stage === 'error'
-        ? withReason(text, row.reason)
-        : text
+    return withReason(STATES[state], row.reason)
 }
 
 /** Returns a reason cut to its first sentence and at most REASON_LENGTH characters. */
@@ -95,14 +72,7 @@ export function shortReason(reason: string): string {
         : sentence
 }
 
-function sectionDescription(release: ReleaseView): string {
-    return SECTIONS[release.section](release)
-}
-
 function readyDescription(release: ReleaseView): string {
-    if (release.choice?.include === false) {
-        return 'It passes every check, and the review skips it in the import.'
-    }
     const destination = pathText(release.destination)
     const into = destination === '' ? 'the library' : destination
     const replacement = release.preview?.replacement

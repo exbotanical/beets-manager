@@ -4,7 +4,8 @@
 ``tests.interfaces.web.fixtures`` with each CONFIG line in a new temporary directory,
 which it deletes when it stops. It listens on a port of 127.0.0.1 that the system
 assigns, writes one JSON line with the origin and the config.toml path to standard
-output, and serves the pages in STATIC until SIGTERM.
+output, and serves the pages in STATIC until SIGTERM. ``PUT /e2e/gates`` pauses
+the jobs at a phase.
 """
 
 import dataclasses
@@ -62,8 +63,7 @@ def main(argv: Sequence[str]) -> int:
         control = UvicornControl()
         gates = Gates(control.stopping)
         services = dataclasses.replace(
-            web.services(),
-            contexts=gated_contexts(web.context, gates),
+            web.services(gated_contexts(web.context, gates)),
             control=control,
             port=port,
         )
@@ -78,7 +78,7 @@ def main(argv: Sequence[str]) -> int:
         server = uvicorn.Server(server_config(app, port))
         control.bind(server)
         server.run(sockets=[listener])
-        services.runs.close()
+        services.queue.close()
     return 0
 
 

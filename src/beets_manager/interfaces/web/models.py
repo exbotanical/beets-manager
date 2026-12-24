@@ -16,19 +16,8 @@ type Control = Literal["justify", "incomplete", "none"]
 type Outcome = Literal["pass", "fail", "blocked", "not_run"]
 
 
-class Phase(StrEnum):
-    PLANNING = "planning"
-    REVIEWING = "reviewing"
-    APPLYING = "applying"
-    FINISHED = "finished"
-    CANCELLED = "cancelled"
-
-
-ACTIVE_PHASES = frozenset({Phase.PLANNING, Phase.REVIEWING, Phase.APPLYING})
-
-
-class ReleaseStage(StrEnum):
-    """Where one release of a run is: checked, looked up, planned, or imported."""
+class JobState(StrEnum):
+    """Where a job of the import queue is: planned, reviewed, imported, or ended."""
 
     QUEUED = "queued"
     HASHING = "hashing"
@@ -36,11 +25,31 @@ class ReleaseStage(StrEnum):
     SCANNING = "scanning"
     LOOKING_UP = "looking_up"
     PREPARING = "preparing"
-    PLANNED = "planned"
+    READY = "ready"
+    UNIDENTIFIED = "unidentified"
+    FAILED = "failed"
+    IMPORT_QUEUED = "import_queued"
     IMPORTING = "importing"
     IMPORTED = "imported"
     SKIPPED = "skipped"
     ERROR = "error"
+    CANCELLED = "cancelled"
+
+
+PLANNING_STATES = frozenset(
+    {
+        JobState.QUEUED,
+        JobState.HASHING,
+        JobState.CHECKING,
+        JobState.SCANNING,
+        JobState.LOOKING_UP,
+        JobState.PREPARING,
+    }
+)
+REVIEW_STATES = frozenset({JobState.READY, JobState.UNIDENTIFIED, JobState.FAILED})
+ENDED_STATES = frozenset(
+    {JobState.IMPORTED, JobState.SKIPPED, JobState.ERROR, JobState.CANCELLED}
+)
 
 
 class Request(BaseModel):
@@ -199,8 +208,8 @@ class ReplacementView(BaseModel):
 class PreviewView(BaseModel):
     """Every change that importing a ready release makes.
 
-    ``shared_with`` names the other releases of the run whose album folder is this
-    one's, whose names the import settles.
+    ``shared_with`` names the other ready releases of the queue that share its album
+    folder, whose names the import settles.
     """
 
     files: list[FilePreviewView]
@@ -219,7 +228,6 @@ class ChoiceView(BaseModel):
     category: str
     genres: list[str]
     replace: bool
-    include: bool
 
 
 class ReleaseView(BaseModel):
@@ -248,54 +256,54 @@ class GenreOption(BaseModel):
     category: str | None
 
 
-class SummaryView(BaseModel):
-    imported: int
-    refused: list[str]
-    failed: list[str]
-    interrupted: bool
+class JobView(BaseModel):
+    """A job of the import queue: one release folder, its state, and its review.
+
+    ``place`` is the job's place among the queued jobs, or in the import lane, from
+    1; ``done`` and ``total`` count the files of its stage. ``reason`` says why the
+    job ended as it did, or why it waits.
+    """
+
+    id: str
+    state: JobState
+    place: int | None
+    done: int
+    total: int
+    reason: str
+    release: ReleaseView
 
 
-class RunView(BaseModel):
+class QueueView(BaseModel):
     # Every field is in each response, so the generated client types none optional.
     model_config: ClassVar[ConfigDict] = ConfigDict(
         json_schema_serialization_defaults_required=True
     )
 
-    id: str
-    phase: Phase
-    # Why the last command did not take effect, such as a held lock.
-    error: str | None = None
+    # Grows with each change of a job, which the events announce.
+    version: int
+    jobs: list[JobView] = Field(default_factory=list[JobView])
     # The searched sources, as "A or B".
     sources: str = ""
     manual: bool = False
-    releases: list[ReleaseView] = Field(default_factory=list[ReleaseView])
     genre_options: list[GenreOption] = Field(default_factory=list[GenreOption])
     category_options: list[str] = Field(default_factory=list[str])
     added_genres: list[str] = Field(default_factory=list[str])
-    summary: SummaryView | None = None
     # The description of the last bulk change, while Undo can restore it.
     undo: str | None = None
 
 
-class ReleaseProgressView(BaseModel):
-    """A release's stage, and its files done of its files in that stage."""
+class JobProgressView(BaseModel):
+    """A job's state, its place, and its files done of its files in that state."""
 
     id: str
-    stage: ReleaseStage
+    state: JobState
+    place: int | None
     done: int
     total: int
 
 
-class ProgressView(BaseModel):
-    phase: str
-    unit: str
-    files_done: int
-    files_total: int
-    bytes_done: int
-    bytes_total: int
-    oldest: str | None
-    oldest_age_seconds: float
-    releases: list[ReleaseProgressView]
+class QueueProgress(BaseModel):
+    jobs: list[JobProgressView]
 
 
 class LogLines(BaseModel):
@@ -303,8 +311,19 @@ class LogLines(BaseModel):
     lines: list[str]
 
 
-class StartRun(Request):
-    releases: Annotated[list[str], Field(min_length=1)]
+class EnqueueRequest(Request):
+    folders: Annotated[list[str], Field(min_length=1)]
+
+
+class JobsRequest(Request):
+    jobs: Annotated[list[str], Field(min_length=1)]
+
+
+class CancelRequest(Request):
+    """The jobs to cancel, or, with ``all``, every job that has not begun importing."""
+
+    jobs: list[str] = Field(default_factory=list[str])
+    all: bool = False
 
 
 class OverrideRequest(Request):
@@ -323,34 +342,33 @@ class ManualSheet(Request):
 
 class ChoiceRequest(Request):
     category: str
+    # In the order in which the import applies them.
     genres: list[str]
     replace: bool
-    include: bool
 
 
 class BatchOverride(Request):
-    """An override of ``check`` on each of ``releases``, with one justification."""
+    """An override of ``check`` on each of ``jobs``, with one justification."""
 
     check: str
     enabled: bool
     justification: str = ""
-    releases: Annotated[list[str], Field(min_length=1)]
+    jobs: Annotated[list[str], Field(min_length=1)]
 
 
 class BatchRequest(Request):
-    """The overrides, then one change to the choice of each of ``releases``.
+    """The overrides, then one change to the choice of each of ``jobs``.
 
     A field that is unset changes nothing. Removed genres go first; added genres
-    join the genres that remain.
+    follow the genres that remain, in order.
     """
 
-    releases: list[str] = Field(default_factory=list[str])
+    jobs: list[str] = Field(default_factory=list[str])
     overrides: list[BatchOverride] = Field(default_factory=list[BatchOverride])
     category: str | None = None
     add_genres: list[str] = Field(default_factory=list[str])
     remove_genres: list[str] = Field(default_factory=list[str])
     replace: bool | None = None
-    include: bool | None = None
 
 
 class GenreRequest(Request):

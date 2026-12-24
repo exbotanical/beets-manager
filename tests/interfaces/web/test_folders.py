@@ -154,7 +154,7 @@ def test_a_failed_folder_s_detail_shows_its_cached_failure_and_findings(
     services = web.services()
     folders = seeded.folders
     _ = web.start(services, [folders.overridable, folders.ready])
-    services.runs.close()
+    services.queue.close()
     with web.client(services) as client:
         failed = _detail(client, folders.overridable)
         accepted = _detail(client, folders.ready)

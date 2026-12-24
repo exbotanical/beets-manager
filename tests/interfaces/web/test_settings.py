@@ -5,7 +5,7 @@ import pytest
 from beets_manager.core.config.model import Appearance, Theme
 from beets_manager.interfaces.web.models import (
     AppearanceView,
-    Phase,
+    JobState,
     PrimedGenres,
     SettingsRefused,
     SettingsSaved,
@@ -13,7 +13,7 @@ from beets_manager.interfaces.web.models import (
 )
 from tests.beets_env import AlbumSpec
 from tests.interfaces.cli.albums import release
-from tests.interfaces.web.harness import WebHarness, wait_for
+from tests.interfaces.web.harness import WebHarness
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -76,15 +76,21 @@ def test_a_save_keeps_the_file_s_comments_and_restarts_for_beets(
     )
 
 
-def test_a_save_that_restarts_waits_for_the_run_to_end(web: WebHarness) -> None:
+def test_a_save_that_restarts_waits_until_every_job_has_ended(web: WebHarness) -> None:
     folder = web.folder("one", DRUMMING)
     services = web.services()
-    run = web.start(services, [folder])
+    (job,) = web.start(services, [folder])
     before = web.config_file.read_bytes()
-    # Leaving the client closes the run.
-    status = _put(web, services, PLUGINS)
-    wait_for(run, lambda r: r.phase is Phase.CANCELLED)
-    assert (status, web.config_file.read_bytes()) == (409, before)
+    # Leaving the client closes the queue, which cancels the job.
+    refused = _put(web, services, PLUGINS)
+    unchanged = web.config_file.read_bytes() == before
+    saved = _put(web, services, PLUGINS)
+    assert (refused, unchanged, job.state, saved) == (
+        409,
+        True,
+        JobState.CANCELLED,
+        200,
+    )
 
 
 @pytest.mark.parametrize(

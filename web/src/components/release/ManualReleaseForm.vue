@@ -4,7 +4,7 @@ import { onMounted, ref } from 'vue'
 import { ApiError } from '../../api/client'
 import { getManual, postManual } from '../../api/generated/sdk.gen'
 
-const props = defineProps<{ release: string }>()
+const props = defineProps<{ job: string }>()
 const emit = defineEmits<{ done: [] }>()
 
 const text = ref('')
@@ -12,7 +12,7 @@ const problems = ref<string[]>([])
 
 onMounted(async () => {
     const { data } = await getManual({
-        path: { release: props.release },
+        path: { job: props.job },
         throwOnError: true,
     })
     text.value = data.text
@@ -22,7 +22,7 @@ async function describe(): Promise<void> {
     problems.value = []
     try {
         await postManual({
-            path: { release: props.release },
+            path: { job: props.job },
             body: { text: text.value },
             throwOnError: true,
         })

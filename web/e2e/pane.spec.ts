@@ -44,7 +44,10 @@ for (const viewport of VIEWPORTS) {
         }) => {
             await reviewAll(page, server)
             await row(page, READY).locator('button.link').click()
-            await expect(page.locator('.detail-pane')).toBeInViewport()
+            const pane = page.locator('.detail-pane')
+            await expect(pane).toBeInViewport()
+            // The pane fades in; its colours are its own once it is opaque.
+            await expect(pane).toHaveCSS('opacity', '1')
             const detail = await new AxeBuilder({ page }).withTags(WCAG_A_AA).analyze()
             await page.keyboard.press('Escape')
             await row(page, READY).getByRole('checkbox').check()
@@ -52,6 +55,7 @@ for (const viewport of VIEWPORTS) {
                 .getByRole('checkbox')
                 .check()
             await expect(page.getByTestId('bulk-editor')).toBeInViewport()
+            await expect(pane).toHaveCSS('opacity', '1')
             const editor = await new AxeBuilder({ page }).withTags(WCAG_A_AA).analyze()
             expect(
                 [...detail.violations, ...editor.violations].map(

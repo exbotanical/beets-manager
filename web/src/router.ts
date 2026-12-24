@@ -8,7 +8,7 @@ export const router = createRouter({
     history: createWebHistory(),
     routes: [
         { path: '/', component: HomeView },
-        { path: '/run/review', component: ReviewView },
+        { path: '/review', component: ReviewView },
         { path: '/settings', component: SettingsView },
     ],
 })

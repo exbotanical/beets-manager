@@ -53,7 +53,7 @@ for (const theme of THEMES) {
             await page.getByTestId('bulk-selection').click()
             await violations.checkpoint()
 
-            await page.goto(server.url('/run/review'))
+            await page.goto(server.url('/review'))
             await expect(
                 page.getByRole('heading', { name: 'Review', exact: true }),
             ).toBeVisible()

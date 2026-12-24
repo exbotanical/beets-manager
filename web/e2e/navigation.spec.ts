@@ -1,4 +1,4 @@
-import { detail, expectReview, openDetail, reviewAll, row } from './app.ts'
+import { detail, expectPlanned, openDetail, reviewAll, row } from './app.ts'
 import { expect, test } from './fixtures.ts'
 import { IMPORTABLE, READY } from './names.ts'
 
@@ -53,7 +53,7 @@ test('the nav links switch the view and the URL, and back and forward follow the
     expect(errors).toEqual([])
 })
 
-test('during a review, a click on each name opens its detail, and the views switch', async ({
+test('once planned, a click on each name opens its detail, and the views switch', async ({
     page,
     server,
 }) => {
@@ -66,11 +66,12 @@ test('during a review, a click on each name opens its detail, and the views swit
     await nav(page, 'Settings').click()
     await expect(page.locator('[id="web.theme"]')).toBeVisible()
     await nav(page, 'Downloads').click()
-    await expectReview(page)
+    await expectPlanned(page)
     await openDetail(page, READY)
     await expect(title(page)).toHaveText(READY)
-    await page.getByRole('link', { name: 'Review' }).click()
-    await expect(page).toHaveURL(server.url('/run/review'))
+    await row(page, READY).getByRole('checkbox').check()
+    await page.getByTestId('review-selected').click()
+    await expect(page).toHaveURL(/\/review\?jobs=[0-9a-f]{32}$/)
     await expect(page.getByRole('heading', { name: 'Review', exact: true })).toBeVisible()
     await page.goBack()
     await expect(row(page, READY)).toBeVisible()
@@ -92,10 +93,7 @@ test('the detail buttons step to the next and previous release and close it', as
     await expect(pane).toBeHidden()
 })
 
-test('a row checkbox in a review selects the row for the bulk bar', async ({
-    page,
-    server,
-}) => {
+test('a row checkbox selects the row for the bulk bar', async ({ page, server }) => {
     await reviewAll(page, server)
     const bulk = page.getByTestId('bulk-actions')
     await row(page, READY).getByRole('checkbox').check()

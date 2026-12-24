@@ -4,12 +4,14 @@ from typing import TYPE_CHECKING, Annotated
 import uvicorn
 from cyclopts import App, Parameter
 from music_manager_runtime.errors import UsageError
+from music_manager_runtime.priority import worker_count
 
 import beets_manager.interfaces.web
 from beets_manager.core.config.store import SettingsStore
 from beets_manager.interfaces.web.app import create_app
 from beets_manager.interfaces.web.contexts import live_contexts
-from beets_manager.interfaces.web.run.manager import RunManager
+from beets_manager.interfaces.web.queue.io import QueueDependencies
+from beets_manager.interfaces.web.queue.manager import ImportQueue
 from beets_manager.interfaces.web.security import own_hosts, own_origins
 from beets_manager.interfaces.web.services import Services
 from beets_manager.workflows.codes import ExitCode
@@ -85,12 +87,18 @@ def serve_from(ctx: AppContext, static: Path) -> ExitCode:
         raise UsageError(NOT_BUILT)
     runtime = beets_runtime(ctx, import_overlay(ctx))
     control = UvicornControl()
+    contexts = live_contexts(ctx)
+    settings = SettingsStore(ctx.config_file)
+    queue = ImportQueue(
+        QueueDependencies(runtime, contexts, settings),
+        worker_count(ctx.settings.resources),
+    )
     services = Services(
         runtime=runtime,
-        contexts=live_contexts(ctx),
+        contexts=contexts,
         control=control,
-        runs=RunManager(),
-        settings=SettingsStore(ctx.config_file),
+        queue=queue,
+        settings=settings,
         port=ctx.settings.web.port,
     )
     host = ctx.settings.web.host
@@ -101,9 +109,9 @@ def serve_from(ctx: AppContext, static: Path) -> ExitCode:
 
 
 def serve_app(web: FastAPI, services: Services, control: UvicornControl) -> ExitCode:
-    """Serve ``web`` until a signal or a restart stops it, then end the active run."""
+    """Serve ``web`` until a signal or a restart stops it, then close the queue."""
     server = uvicorn.Server(server_config(web, services.port))
     control.bind(server)
     server.run()
-    services.runs.close()
+    services.queue.close()
     return ExitCode.RESTART if control.restarting else ExitCode.OK

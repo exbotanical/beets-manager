@@ -35,6 +35,8 @@ for (const theme of THEMES) {
             await row(page, READY).locator('button.link').click()
             const folder = page.getByRole('complementary', { name: 'Folder detail' })
             await expect(folder.getByTestId('files')).toBeVisible()
+            // The pane fades in; its colours are its own once it is opaque.
+            await expect(folder).toHaveCSS('opacity', '1')
             expect(await violations(page)).toEqual([])
             await page.keyboard.press('Escape')
 
@@ -46,7 +48,7 @@ for (const theme of THEMES) {
             await openTooltip(page)
             expect(await violations(page)).toEqual([])
 
-            await page.goto(server.url('/run/review'))
+            await page.goto(server.url('/review'))
             await expect(
                 page.getByRole('heading', { name: 'Review', exact: true }),
             ).toBeVisible()

@@ -584,7 +584,7 @@ step for that album and for the album that it replaced.
 `import`, except with `--dry-run`, `share add|remove|sync`, and `cache prune|clear`
 take an exclusive lock, and first settle any import that a crash or a signal
 interrupted; `import` takes it after its plans and before its questions, and the
-web app takes it when a run is submitted. A first
+web app's import lane takes it for each album it imports. A first
 Ctrl+C finishes the release or the album in progress and imports nothing more; a
 second one rolls the album in progress back.
 
@@ -960,17 +960,19 @@ SHA-256 of its path.
 The home view is one table of the folders of `web.folder`, with the state of each
 cached plan as `status` prints it; listing them runs nothing, and `paths.ignore`
 leaves folders out. A text filter narrows the table; the checkboxes, a shift-click
-that selects a range, Select all matching, Import selected, and Import all start a
-run of the chosen releases. A click on any name opens the folder's detail, which
-reads the cache and runs nothing: its state, its cached checks with their findings,
-its cached match and library folder, and its files by disc folder with each one's
-kind and size; an importable folder offers Import this folder. A run's detail lists
-the same files. A rejected or skipped folder has a
-disabled checkbox and its reason, in a collapsed Not importable group below the
-table. One run is active at a time, and a second start is refused while one plans,
-is reviewed, or imports. A name, reason, destination, or match that its column
-cannot fit ends in an ellipsis, and hovering or focusing it shows the full text in a
-tooltip.
+that selects a range, and Select all matching select rows, whatever their jobs do.
+Import selected and Import all add a job to the import queue for each chosen folder
+that has no job in it yet; a folder whose job has not ended is refused, and one
+whose job ended can be queued again. A click on a name of a folder without a live
+job opens the folder's detail, which reads the cache and runs nothing: its state,
+its cached checks with their findings, its cached match and library folder, and its
+files by disc folder with each one's kind and size; an importable folder offers
+Import this folder. A job's detail lists the same files. A rejected or skipped
+folder has a disabled checkbox and its reason, in a collapsed Not importable group
+below the table. A name, reason, destination, or match that its column cannot fit
+ends in an ellipsis, and hovering or focusing it shows the full text in a tooltip.
+Each button of the toolbar stays shown; while it cannot act, it is disabled and its
+description says why.
 
 The pages use the theme that `web.theme` names, in the appearance that
 `web.appearance` names; Settings changes either, and a save applies it at once.
@@ -988,25 +990,30 @@ selected, and Import all. The fonts are Geist, Geist Mono, Geist Pixel, and
 Newsreader under the SIL Open Font License; the licences are in
 `web/public/licenses/`.
 
-While a run is active, each of its rows shows the release's state: queued; hashing,
-checking, or scanning for malware, with the percent of its files done; looking up;
-preparing; ready, failed, or unidentified; importing, with the percent of its files
-written; and imported, skipped, or error. Once the run is finished or cancelled,
-each row shows its folder's state again. A row fills in as its release is planned,
-and a click on its name opens its detail, which follows the run. The detail lists
-the release's checks, one row per component of its plan with its outcome, its label
-above its name, and a one-line detail: failures first, then overrides, warnings, and the components
-that were blocked or not run. The passed components fold into one row that
-expands, and a row with findings expands to list each file's finding. Ready lists
-the release's match, the library folder it gets, the other candidates, and a
-category and a genre picker that start with the proposals and name their
-sources. The genre picker offers the known genres, the library's genres, and the
-genres added in the run, each once as genres match and without the denied genres;
-a genre that names a category offers Set category. The category picker offers the
-known categories and the library's, and takes any typed category for the run
-alone. Replace, beside the album that the release replaces, is unchecked until it
-is checked, as `replace it? [y/N]` defaults to no. Import this release, checked
-until it is unchecked, skips the release in the import when unchecked.
+The queue keeps each job until Clear finished removes the ended ones. Up to
+`resources.workers` jobs plan at once, and their checks share `resources.workers`
+file slots; one lookup runs at a time, because beets' metadata sources and the
+matcher are shared by the process; one album imports at a time, in the order in
+which the jobs were submitted. Each row of a folder with a job shows the job's
+state: queued, with its place among the queued jobs; hashing, checking, or scanning
+for malware, with the percent of its own files done; looking up, which includes
+the wait for the lookup of another job; preparing; ready, failed, or unidentified;
+import queued, with its place in the import lane; importing, with the percent of
+its files written; and imported, skipped, error, or cancelled, with the reason. A
+row fills in as its job is planned, and a click on its name opens its detail,
+which follows the job. The detail lists the release's checks, one row per component
+of its plan with its outcome, its label above its name, and a one-line detail:
+failures first, then overrides, warnings, and the components that were blocked or
+not run. The passed components fold into one row that expands, and a row with
+findings expands to list each file's finding. Ready lists the release's match, the
+library folder it gets, the other candidates, and a category and a genre picker
+that start with the proposals and name their sources. The genre picker offers the
+known genres, the library's genres, and the genres added in the queue, each once
+as genres match and without the denied genres; a genre that names a category
+offers Set category. The category picker offers the known categories and
+the library's, and takes any typed category for the queue alone. Replace, beside
+the album that the release replaces, is unchecked until it is checked, as
+`replace it? [y/N]` defaults to no.
 Unidentified lists each release whose plan fails only because no release fits it,
 as `import --identify` asks about, with a field for a release or release group ID
 or URL and, when beets loaded the manual source, a sheet that describes the release
@@ -1016,8 +1023,8 @@ suggestion fills in, and a failed completeness has an Import incomplete switch.
 A `malware`, `content`, or `library` failure shows its reason only. An override
 applies to its release and its check alone, as `--skip-check` with that
 justification would, and the import records it in `check_overrides`. A release that
-is ready before an override keeps its category, genres, Replace, and Import this
-release choices; one that becomes ready gets the proposals.
+is ready before an override keeps its category, genres, and Replace choices; one
+that becomes ready gets the proposals. A command changes its jobs alone.
 
 Show all changes lists, for each file of a ready release, its library path and its
 tag changes, each row added, removed, or changed, with the changed characters
@@ -1043,21 +1050,24 @@ contains `/` shows as template text, because the function can emit a separator,
 and so does every segment when the rendered path has another number of segments
 than the format. A change of category or genres renders the path again, without a
 lookup. A taken path gets the name that beets gives it against the files present
-during the review; a folder that two releases of the run share is marked, because
+during the review; a folder that two ready releases of the queue share is marked, because
 the import settles the names. Other plugins' import and write listeners are not
 previewed.
 
-Selecting run rows in the review shows a bar with the selection's count, Select
-all matching, and Clear. Two or more selected releases open the bulk editor in
-place of the detail: the selected releases; a category picker that shows the
+Selecting rows shows a bar with the selection's count, Edit N selected, Select
+all matching, and Clear. Two or more selected releases in review open the bulk
+editor in place of the detail, until a click on a name or Enter on a row opens
+that row's detail; Edit N selected opens the editor again. The editor lists the
+selected releases; a category picker that shows the
 category they share, or Mixed with the count of categories; each genre of the
 selected releases as a checkbox that is checked when all have it and mixed when
 some do, with its count, which adds the genre to every release that lacks it or,
-when checked, removes it from all; a genre picker that adds a genre to all; Import
-and Replace as the same checkboxes; and each failed check with the count of
+when checked, removes it from all; a genre picker that adds genres to all, after
+their own genres and in the order they are added; Replace as the same checkbox; and
+each failed check with the count of
 releases it failed, an override with one justification, which the suggestion fills
 in, or, for a check that takes none, the releases it failed. The category, genres,
-Import, and Replace change the selected releases that are ready. Apply sends the
+and Replace change the selected releases that are ready. Apply sends the
 listed pending changes as one batch; when one release refuses it, such as an
 override of a check that it passes, no release changes. Undo restores each release
 of the last batch as it was before it; it is offered until the next batch,
@@ -1072,17 +1082,25 @@ itself in a tooltip on hover and on focus: what the state means, the failure of
 the first failed check, or where a ready release goes and which album it
 replaces.
 
-Review lists each release that the import includes with its category, genres,
-replacement, and overrides, then the releases skipped in the review; Submit
-imports the included releases and Cancel ends the run and changes nothing. A
-submitted run takes the lock, settles interrupted imports, and admits each plan
-again as `import` does, so that a release that changed since its plan is skipped;
-when another process holds the lock, the run returns to its review with the error.
-Stop finishes the work in progress during planning or importing, and a second press
-aborts it as a second Ctrl+C does; stopping the server stops the run as SIGTERM
-stops `import`. After the import, each genre added in the run that an imported
-album carries is added to `vocabulary.known_genres`: to the file that it names, or
-to its list in config.toml, which a missing key creates.
+Review selected opens the review of the selected releases in review: each ready
+release with its category, genres in their order, replacement, and overrides, then
+the selected releases that are not ready. Import N releases adds the ready ones to
+the import lane and changes no other job; it can be pressed for any selection, at
+any time, while other jobs plan. Cancel selected and Cancel all cancel the jobs
+that have not begun importing: a planning job stops after the file or component in
+progress and keeps the results that its checks cached, and Cancel all also empties
+the import lane. The album that is importing finishes, because an album's import
+is one transaction. For each album, the import lane takes the lock, settles
+interrupted imports, and admits the plan again as `import` does, so that a release
+that changed or vanished since its plan, such as one that `import --apply` imported
+meanwhile, is skipped. While another process holds the lock, the job stays import
+queued and says that the library is locked by another beets-manager import;
+`import --apply` refuses to start while the lane holds it. `import` and the web app
+share the cached plans, which each writes to a new file and renames into place, and
+the journals. Stopping the server finishes the album that is importing and cancels
+every other job, as SIGTERM stops `import`. After each import, each genre added in
+the queue that the imported album carries is added to `vocabulary.known_genres`: to
+the file that it names, or to its list in config.toml, which a missing key creates.
 
 Settings edits config.toml, or the file that `--config` names, field by field
 from its schema; a save writes only the changed keys, through tomlkit, so the
@@ -1092,8 +1110,8 @@ file it names. A save that fails validation writes nothing, and the file has mod
 parts that other tables separate; the refusal names the table. A refused save
 lists its errors in the save bar, shows each validation error at its key, and
 counts the errors of each card in its header. A save that
-changes `[beets]` or `[lookup]` restarts the server and is refused while a run is
-active. Add the library's genres to known genres adds the genre spellings of the
+changes `[beets]` or `[lookup]` restarts the server and is refused while a job of
+the queue has not ended. Add the library's genres to known genres adds the genre spellings of the
 library's albums that are not denied to `vocabulary.known_genres`; known
 categories are edited only in Settings.
 
@@ -1254,7 +1272,7 @@ A folder of `paths.ignore` is in the download folder and not listed. The checks
 read recorded tool output, the metadata source answers from a catalog file, and
 an import copies the files into the temporary library. In dev mode each recorded
 check tool answers after 0.3 s, each lookup after 1 s, and each tag write after
-0.5 s, so that the table shows each state of a run's rows. The tests use the same
+0.5 s, so that the table shows each state of a job. The tests use the same
 environment through the `seeded` fixture of `tests/interfaces/web/conftest.py`.
 
 `test:e2e` runs the browser tests of `web/e2e/` with Playwright: every test in
@@ -1262,11 +1280,11 @@ Chromium, and the content security policy tests in Firefox as well. Each test
 starts `python -m tests.interfaces.web.e2e`, which builds the environment above with no pace
 in a new temporary directory, binds a port of 127.0.0.1 that the system assigns,
 and serves the built pages with their content security policy, as `serve` does.
-Each test stops its server, which deletes the directory, so the tests share no run
+Each test stops its server, which deletes the directory, so the tests share no job
 or config.toml and run in parallel. The server also accepts `PUT /e2e/gates`,
-which stops a run at the first file of a phase until the test opens the phase's
-gate, so a test observes each row state without a fixed wait; the endpoint is
-defined in `tests/`, which the wheel does not contain. `--with-deps` also installs
+which stops each job at the first file of a phase until the test opens the phase's
+gate or cancels the job, so a test observes each row state without a fixed wait;
+the endpoint is defined in `tests/`, which the wheel does not contain. `--with-deps` also installs
 the browsers' system packages on the distributions that Playwright supports:
 Debian 12 and 13, and Ubuntu 22.04, 24.04, and 26.04. On another distribution,
 `playwright install chromium firefox` installs the browsers only. The tests compare

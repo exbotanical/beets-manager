@@ -30,7 +30,7 @@ from beets_manager.interfaces.web.models import (
     FolderRow,
     FolderState,
 )
-from beets_manager.interfaces.web.run.views import component_views
+from beets_manager.interfaces.web.queue.views import component_views
 from beets_manager.workflows.console import render
 from beets_manager.workflows.plan import cached_plans, release_scanner, select_releases
 from beets_manager.workflows.session import refusal_reason

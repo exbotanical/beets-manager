@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQueryCache } from '@pinia/colada'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
 
@@ -12,7 +13,7 @@ import PathSegments from '../common/PathSegments.vue'
 import TruncatedText from '../common/TruncatedText.vue'
 import CategoryPicker from '../pickers/CategoryPicker.vue'
 import GenrePicker from '../pickers/GenrePicker.vue'
-import { releaseRow } from '../table/rows'
+import { jobRow, REVIEW_STATES } from '../table/rows'
 import RowState from '../table/RowState.vue'
 
 import CheckList from './CheckList.vue'
@@ -22,32 +23,35 @@ import IdentifyForm from './IdentifyForm.vue'
 import ManualReleaseForm from './ManualReleaseForm.vue'
 import ReleaseDiff from './ReleaseDiff.vue'
 
-import type { ReleaseProgress } from '../../api/events'
-import type { ChoiceView, ReleaseView, RunView } from '../../api/generated/types.gen'
+import type { JobProgress } from '../../api/events'
+import type { ChoiceView, JobView, QueueView } from '../../api/generated/types.gen'
 
-// An uneditable card, while the run plans or imports, shows the choice as text.
+// The detail of a job. A job outside its review, which plans, imports, or ended,
+// shows its choice as text.
 const props = withDefaults(
-    defineProps<{
-        release: ReleaseView
-        run: RunView
-        editable: boolean
-        progress?: null | ReleaseProgress
-    }>(),
+    defineProps<{ job: JobView; queue: QueueView; progress?: JobProgress | null }>(),
     { progress: null },
 )
 const emit = defineEmits<{ previous: []; next: []; close: [] }>()
 
 const refused = ref<null | string>(null)
 const describing = ref(false)
+const queryCache = useQueryCache()
 
-const planning = computed(() => props.release.section === 'planning')
-const stateRow = computed(() => releaseRow(props.release, props.progress))
-const folder = useFolderDetail(() => props.release.id)
+const release = computed(() => props.job.release)
+const planning = computed(() => release.value.section === 'planning')
+const stateRow = computed(() => jobRow(props.job, props.progress))
+const editable = computed(() =>
+    REVIEW_STATES.has(props.progress?.state ?? props.job.state),
+)
+const folder = useFolderDetail(() => release.value.id)
 
+// A change is fetched once it is made, so the next change starts from it.
 async function sent(request: () => Promise<unknown>): Promise<void> {
     refused.value = null
     try {
         await request()
+        await queryCache.invalidateQueries({ key: ['queue'] })
     } catch (error) {
         if (!(error instanceof ApiError)) {
             throw error
@@ -59,7 +63,7 @@ async function sent(request: () => Promise<unknown>): Promise<void> {
 function override(check: string, enabled: boolean, justification: string): Promise<void> {
     return sent(() =>
         postOverride({
-            path: { release: props.release.id },
+            path: { job: props.job.id },
             body: { check, enabled, justification },
             throwOnError: true,
         }),
@@ -67,13 +71,13 @@ function override(check: string, enabled: boolean, justification: string): Promi
 }
 
 function choose(change: Partial<ChoiceView>): Promise<void> {
-    const choice = props.release.choice
+    const choice = release.value.choice
     if (!choice) {
         return Promise.resolve()
     }
     return sent(() =>
         putChoice({
-            path: { release: props.release.id },
+            path: { job: props.job.id },
             body: { ...choice, ...change },
             throwOnError: true,
         }),
@@ -171,7 +175,7 @@ function addGenre(genre: string): Promise<void> {
                             <div class="form-control">
                                 <CategoryPicker
                                     :model-value="release.choice.category"
-                                    :options="run.category_options"
+                                    :options="queue.category_options"
                                     :proposal="release.category"
                                     @update:model-value="category => choose({ category })"
                                 />
@@ -182,7 +186,7 @@ function addGenre(genre: string): Promise<void> {
                             <div class="form-control">
                                 <GenrePicker
                                     :model-value="release.choice.genres"
-                                    :options="run.genre_options"
+                                    :options="queue.genre_options"
                                     :proposals="release.genres"
                                     @update:model-value="genres => choose({ genres })"
                                     @add="addGenre"
@@ -191,15 +195,6 @@ function addGenre(genre: string): Promise<void> {
                             </div>
                         </div>
                         <div class="detail-actions form-actions">
-                            <label class="switch-label">
-                                <input
-                                    type="checkbox"
-                                    data-test="include"
-                                    :checked="release.choice.include"
-                                    @change="choose({ include: !release.choice.include })"
-                                />
-                                Import this release
-                            </label>
                             <label
                                 v-if="release.preview?.replacement"
                                 class="switch-label"
@@ -215,16 +210,6 @@ function addGenre(genre: string): Promise<void> {
                         </div>
                     </template>
                     <dl v-else class="facts" data-test="choice">
-                        <div class="fact">
-                            <dt>Import</dt>
-                            <dd>
-                                {{
-                                    release.choice.include
-                                        ? 'Included'
-                                        : 'Skipped in the review'
-                                }}
-                            </dd>
-                        </div>
                         <div class="fact">
                             <dt>Category</dt>
                             <dd>{{ release.choice.category || 'None' }}</dd>
@@ -273,12 +258,16 @@ function addGenre(genre: string): Promise<void> {
                     <AppIcon name="alert" />{{ release.reason }}
                 </p>
                 <template v-if="release.section === 'unidentified' && editable">
-                    <IdentifyForm :release="release" :sources="run.sources" />
+                    <IdentifyForm
+                        :job="job.id"
+                        :match="release.match"
+                        :sources="queue.sources"
+                    />
                     <div class="detail-actions">
                         <button
                             type="button"
                             class="btn"
-                            :disabled="!run.manual"
+                            :disabled="!queue.manual"
                             @click="describing = !describing"
                         >
                             Describe by hand
@@ -286,7 +275,7 @@ function addGenre(genre: string): Promise<void> {
                     </div>
                     <ManualReleaseForm
                         v-if="describing"
-                        :release="release.id"
+                        :job="job.id"
                         @done="describing = false"
                     />
                 </template>

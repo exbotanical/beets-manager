@@ -17,20 +17,18 @@ const DECODE = component('decode', 'justify', {
     detail: '01.flac: 51 damaged frames',
 })
 
-const BLOCKED = 'Importing is unavailable while a run is in review.'
-
-function card(row: FolderRow, detail: FolderDetail, blocked: null | string = null) {
+function card(row: FolderRow, detail: FolderDetail) {
     client.setConfig({
         baseUrl: 'http://127.0.0.1:8338',
         fetch: async () =>
             new Response(JSON.stringify(detail), { headers: JSON_HEADERS }),
     })
-    const [tableRow] = tableRows([row], null, [])
+    const [tableRow] = tableRows([row], [], new Map())
     if (!tableRow) {
         throw new Error('a row was expected')
     }
     return mount(FolderCard, {
-        props: { row: tableRow, blocked },
+        props: { row: tableRow },
         global: { plugins: [createPinia(), PiniaColada] },
     })
 }
@@ -85,14 +83,14 @@ describe('FolderCard', () => {
         },
     )
 
-    it('disables the import while a run is active and says why', async () => {
-        const wrapper = card(folderRow('a'), folderDetail('a'), BLOCKED)
+    it('disables the import of a folder that is no release, and says why', () => {
+        const wrapper = card(folderRow('a', { state: 'rejected' }), folderDetail('a'))
         const button = wrapper.get('[data-test=import-folder]')
         expect([
             button.attributes('disabled'),
-            button.attributes('aria-describedby'),
-            wrapper.get('#folder-import-blocked').text(),
-        ]).toEqual(['', 'folder-import-blocked', BLOCKED])
+            button.attributes('aria-describedby') === undefined,
+            wrapper.get('[data-test=import-folder-reason]').text(),
+        ]).toEqual(['', false, 'It is not a release that can be imported.'])
     })
 
     it('asks the page to import the folder', async () => {

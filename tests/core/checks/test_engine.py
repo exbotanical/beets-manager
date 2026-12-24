@@ -1,5 +1,6 @@
 import signal
 import threading
+from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -162,11 +163,35 @@ class _ProgressProbe:
         return snapshot.files_done if snapshot.phase == SCANNING else 0
 
 
+class _CountingSlots:
+    """Slots of a semaphore that count their holders, and the most at once."""
+
+    def __init__(self, slots: int) -> None:
+        self._slots: threading.BoundedSemaphore = threading.BoundedSemaphore(slots)
+        self._lock: threading.Lock = threading.Lock()
+        self.holders: int = 0
+        self.peak: int = 0
+        self.entered: int = 0
+
+    def __enter__(self) -> None:
+        _ = self._slots.acquire()
+        with self._lock:
+            self.holders += 1
+            self.entered += 1
+            self.peak = max(self.peak, self.holders)
+
+    def __exit__(self, *_exc: object) -> None:
+        with self._lock:
+            self.holders -= 1
+        self._slots.release()
+
+
 def _engine(
     tmp_path: Path,
     resources: ExitStack,
     recordings: Recordings,
     ffmpeg: str = "ffmpeg version 8.0",
+    file_slots: _CountingSlots | None = None,
 ) -> CheckEngine:
     runner = PipedRunner([*version_recordings(ffmpeg=ffmpeg), *recordings])
     check = isolated_settings(tmp_path).check
@@ -183,6 +208,7 @@ def _engine(
         progress=ProgressState(),
         children=ChildRegistry(),
         workers=2,
+        file_slots=nullcontext() if file_slots is None else file_slots,
     )
 
 
@@ -267,6 +293,16 @@ def test_reuse_and_remeasure(tmp_path: Path, resources: ExitStack, album: Path) 
         ],
         ["01.flac: decode: ffmpeg cannot decode the file"],
     )
+
+
+def test_each_file_task_holds_a_slot_of_the_shared_semaphore(
+    tmp_path: Path, resources: ExitStack, album: Path
+) -> None:
+    slots = _CountingSlots(1)
+    recordings = [*_healthy(album / "01.flac"), *_corrupt(album / "02.flac"), *_clamd()]
+    report = _run(_engine(tmp_path, resources, recordings, file_slots=slots), album)
+    # Two hashes, two checked files, and the two chunks of the malware scan.
+    assert (slots.entered, slots.peak, report.files) == (6, 1, 2)
 
 
 def test_measures_digest_once(

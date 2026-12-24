@@ -254,6 +254,7 @@ kbd {
 }
 .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     padding: 0 16px 12px;
@@ -283,6 +284,7 @@ kbd {
 }
 .toolbar-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-left: auto;
 }

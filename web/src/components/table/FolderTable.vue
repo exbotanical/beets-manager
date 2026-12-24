@@ -11,30 +11,36 @@ import {
 } from 'vue'
 
 import { shortcutOf } from '../../lib/keys/shortcuts'
+import ActionButton from '../common/ActionButton.vue'
 import AppIcon from '../common/AppIcon.vue'
 import KeyHint from '../common/KeyHint.vue'
 
-import { importBlocked } from './descriptions'
 import ReleaseRow from './ReleaseRow.vue'
-import { importable, notImportable, reviewable } from './rows'
+import { cancellable, ended, importable, notImportable, reviewable } from './rows'
 import { ranged, toggled } from './selection'
 
-import type { RunView } from '../../api/generated/types.gen'
 import type { Shortcut } from '../../lib/keys/shortcuts'
-import type { TableMode, TableRow } from './rows'
+import type { TableRow } from './rows'
 
 const props = withDefaults(
     defineProps<{
         rows: TableRow[]
-        mode: TableMode
-        run: null | RunView
         loading?: boolean
         // The row whose detail is open beside the table.
         opened?: null | string
     }>(),
     { loading: false, opened: null },
 )
-const emit = defineEmits<{ import: [ids: string[]]; open: [id: string]; close: [] }>()
+// Each event names folders by their IDs; the queue's events name the rows' jobs.
+const emit = defineEmits<{
+    import: [ids: string[]]
+    review: [rows: TableRow[]]
+    cancel: [rows: TableRow[]]
+    cancelAll: []
+    clear: []
+    open: [id: string]
+    close: []
+}>()
 const selected = defineModel<string[]>('selected', { default: () => [] })
 
 const SKELETON_ROWS = 6
@@ -64,19 +70,17 @@ watch(
         }
     },
 )
-const blocked = computed(() => importBlocked(props.run))
-const canSelectMatching = computed(() => props.mode === 'import')
-const canImportSelected = computed(
-    () => props.mode === 'import' && selected.value.length > 0,
-)
-const canImportAll = computed(
-    () => props.mode === 'import' && importableRows.value.length > 0,
-)
+const chosen = computed(() => props.rows.filter(row => selected.value.includes(row.id)))
+const canImportSelected = computed(() => chosen.value.some(row => importable(row)))
+const canImportAll = computed(() => importableRows.value.length > 0)
+const canReviewSelected = computed(() => chosen.value.some(row => reviewable(row)))
+const canCancelSelected = computed(() => chosen.value.some(row => cancellable(row)))
+const canCancelAll = computed(() => props.rows.some(row => cancellable(row)))
+const canClear = computed(() => props.rows.some(row => ended(row)))
 
+// Every row of the table is selectable, whatever its job does.
 function selectable(row: TableRow): boolean {
-    return props.mode === 'import'
-        ? importable(row)
-        : props.mode === 'review' && reviewable(row)
+    return !notImportable(row)
 }
 
 function select(row: TableRow, range: boolean): void {
@@ -115,7 +119,21 @@ function selectMatching(): void {
 function importSelected(): void {
     emit(
         'import',
-        props.rows.filter(row => selected.value.includes(row.id)).map(row => row.id),
+        chosen.value.filter(row => importable(row)).map(row => row.id),
+    )
+}
+
+function reviewSelected(): void {
+    emit(
+        'review',
+        chosen.value.filter(row => reviewable(row)),
+    )
+}
+
+function cancelSelected(): void {
+    emit(
+        'cancel',
+        chosen.value.filter(row => cancellable(row)),
     )
 }
 
@@ -190,7 +208,8 @@ function act(shortcut: Shortcut, target: EventTarget | null): boolean {
             return true
         }
         case 'select-matching': {
-            return runIf(canSelectMatching.value, selectMatching)
+            selectMatching()
+            return true
         }
         case 'import-selected': {
             return runIf(canImportSelected.value, importSelected)
@@ -242,45 +261,63 @@ onUnmounted(() => {
                 class="btn"
                 data-test="select-matching"
                 aria-keyshortcuts="Shift+A"
-                :disabled="!canSelectMatching"
-                :aria-describedby="blocked ? 'import-blocked' : undefined"
                 @click="selectMatching"
             >
                 Select all matching<KeyHint :keys="['⇧A']" />
             </button>
-            <button
-                type="button"
-                class="btn btn-primary"
-                data-test="import-selected"
-                aria-keyshortcuts="I"
-                :disabled="!canImportSelected"
-                :aria-describedby="blocked ? 'import-blocked' : undefined"
-                @click="importSelected"
+            <ActionButton
+                test="import-selected"
+                primary
+                shortcut="I"
+                :enabled="canImportSelected"
+                reason="Select a folder that has no job in the queue to import it."
+                @act="importSelected"
             >
                 Import selected<KeyHint :keys="['I']" />
-            </button>
-            <button
-                type="button"
-                class="btn"
-                data-test="import-all"
-                aria-keyshortcuts="Shift+I"
-                :disabled="!canImportAll"
-                :aria-describedby="blocked ? 'import-blocked' : undefined"
-                @click="importAll"
+            </ActionButton>
+            <ActionButton
+                test="import-all"
+                shortcut="Shift+I"
+                :enabled="canImportAll"
+                reason="Every importable folder has a job in the queue."
+                @act="importAll"
             >
                 Import all<KeyHint :keys="['⇧I']" />
-            </button>
+            </ActionButton>
+            <ActionButton
+                test="review-selected"
+                :enabled="canReviewSelected"
+                reason="Select a release that is ready, unidentified, or failed to review it."
+                @act="reviewSelected"
+            >
+                Review selected
+            </ActionButton>
+            <ActionButton
+                test="cancel-selected"
+                :enabled="canCancelSelected"
+                reason="Select a job that has not begun importing to cancel it."
+                @act="cancelSelected"
+            >
+                Cancel selected
+            </ActionButton>
+            <ActionButton
+                test="cancel-all"
+                :enabled="canCancelAll"
+                reason="No job waits, plans, or is in review."
+                @act="emit('cancelAll')"
+            >
+                Cancel all
+            </ActionButton>
+            <ActionButton
+                test="clear-finished"
+                :enabled="canClear"
+                reason="No job has ended."
+                @act="emit('clear')"
+            >
+                Clear finished
+            </ActionButton>
         </div>
     </div>
-    <p
-        v-if="blocked"
-        id="import-blocked"
-        class="import-blocked"
-        role="status"
-        data-test="import-blocked"
-    >
-        <AppIcon name="alert" />{{ blocked }}
-    </p>
     <table class="ftable" :aria-busy="loading || undefined">
         <thead>
             <tr>

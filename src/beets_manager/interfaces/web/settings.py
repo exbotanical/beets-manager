@@ -12,7 +12,6 @@ from beets_manager.core.config.store import (
     SettingProblem,
 )
 from beets_manager.interfaces.web.models import (
-    ACTIVE_PHASES,
     AppearanceView,
     Empty,
     PrimedGenres,
@@ -28,9 +27,9 @@ if TYPE_CHECKING:
 
     from beets_manager.interfaces.web.services import Services
 
-RESTART_DURING_RUN = (
-    "a change to [beets] or [lookup] restarts the server, which would stop the run;"
-    " save it once the run ends"
+RESTART_WITH_JOBS = (
+    "a change to [beets] or [lookup] restarts the server, which would cancel the"
+    " queue's jobs; save it once every job has ended"
 )
 
 
@@ -67,8 +66,8 @@ def settings_router(services: Services) -> APIRouter:
         try:
             before, after = store.preview(edits)
             restart = before.beets != after.beets or before.lookup != after.lookup
-            if restart and _run_active(services):
-                raise HTTPException(409, RESTART_DURING_RUN)
+            if restart and services.queue.busy():
+                raise HTTPException(409, RESTART_WITH_JOBS)
             _ = store.edit(edits)
         except InvalidSettingsError as error:
             return _refused(str(error), error.problems)
@@ -98,8 +97,3 @@ def _refused(detail: str, problems: Sequence[SettingProblem]) -> JSONResponse:
     views = [SettingProblemView(path=list(p.path), message=p.message) for p in problems]
     refused = SettingsRefused(detail=detail, problems=views)
     return JSONResponse(refused.model_dump(mode="json"), 422)
-
-
-def _run_active(services: Services) -> bool:
-    run = services.runs.current()
-    return run is not None and run.phase in ACTIVE_PHASES

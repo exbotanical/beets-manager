@@ -1,7 +1,7 @@
 import os
 import time
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, as_completed
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING
@@ -19,6 +19,7 @@ from beets_manager.core.checks.overrides import override_key
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
     from music_manager_runtime.fs import Digest
@@ -111,6 +112,12 @@ class _Run:
 
 @dataclass(frozen=True, slots=True)
 class CheckEngine:
+    """Hashes, measures, and checks files on ``workers`` threads.
+
+    Each file task holds ``file_slots`` while it runs, so that engines that share
+    a semaphore share its slots.
+    """
+
     suite: CheckSuite
     registry: AnalyzerRegistry
     cache: MeasurementCache
@@ -119,6 +126,7 @@ class CheckEngine:
     progress: ProgressSink
     children: ChildRegistry
     workers: int
+    file_slots: AbstractContextManager[object] = field(default_factory=nullcontext)
 
     def scan(self, roots: Sequence[Path], skip: PathPatterns) -> list[ScannedFile]:
         return self.scanner.scan(roots, skip)
@@ -170,7 +178,9 @@ class CheckEngine:
 
     def _hash_one(self, scanned: ScannedFile) -> FileSubject:
         self.progress.started(scanned.path)
-        subject = FileSubject(scanned.path, sha256_file(scanned.path), scanned.stamp)
+        with self.file_slots:
+            digest = sha256_file(scanned.path)
+        subject = FileSubject(scanned.path, digest, scanned.stamp)
         self.progress.flushed(scanned.stamp.size)
         self.progress.finished(scanned.path)
         return subject
@@ -226,7 +236,8 @@ class CheckEngine:
     ) -> Mapping[Digest, Measurement] | None:
         if self.shutdown.draining:
             return None
-        return analyzer.measure_many(chunk)
+        with self.file_slots:
+            return analyzer.measure_many(chunk)
 
     def _analyze(
         self, suite: CheckSuite, workers: int, run: _Run
@@ -264,6 +275,13 @@ class CheckEngine:
     ) -> _GroupResult:
         first = task.subjects[0]
         self.progress.started(first.path)
+        with self.file_slots:
+            return self._evaluate_group(suite, cached, task)
+
+    def _evaluate_group(
+        self, suite: CheckSuite, cached: CachedPayloads, task: _Task
+    ) -> _GroupResult:
+        first = task.subjects[0]
         facts = Facts(
             first,
             self.registry,

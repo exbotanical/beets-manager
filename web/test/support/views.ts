@@ -2,10 +2,11 @@ import type {
     ComponentView,
     FolderDetail,
     FolderRow,
+    JobView,
     PathSegmentView,
     PreviewView,
+    QueueView,
     ReleaseView,
-    RunView,
 } from '../../src/api/generated/types.gen'
 
 export function resolved(text: string): PathSegmentView {
@@ -70,7 +71,7 @@ export function preview(fields: Partial<PreviewView> = {}): PreviewView {
     }
 }
 
-/** A ready release of a run, with the fields that a test sets. */
+/** A ready release of a job, with the fields that a test sets. */
 export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): ReleaseView {
     return {
         id,
@@ -86,25 +87,36 @@ export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): Relea
         category: null,
         genres: [],
         destination: [resolved('Steve Reich'), resolved('Drumming')],
-        choice: { category: 'Jazz', genres: ['Zeuhl'], replace: false, include: true },
+        choice: { category: 'Jazz', genres: ['Zeuhl'], replace: false },
         preview: preview(),
         ...fields,
     }
 }
 
-/** A run, reviewing by default, with the fields that a test sets. */
-export function runView(fields: Partial<RunView> = {}): RunView {
+/** The job `job-${id}` of `release`, in the state of its section, with the fields a test sets. */
+export function jobView(release: ReleaseView, fields: Partial<JobView> = {}): JobView {
     return {
-        id: 'run',
-        phase: 'reviewing',
-        error: null,
+        id: `job-${release.id}`,
+        state: release.section === 'planning' ? 'queued' : release.section,
+        place: null,
+        done: 0,
+        total: 0,
+        reason: '',
+        release,
+        ...fields,
+    }
+}
+
+/** The queue, empty by default, with the fields that a test sets. */
+export function queueView(fields: Partial<QueueView> = {}): QueueView {
+    return {
+        version: 1,
+        jobs: [],
         sources: 'FakeSource',
         manual: false,
-        releases: [],
         genre_options: [],
         category_options: [],
         added_genres: [],
-        summary: null,
         undo: null,
         ...fields,
     }

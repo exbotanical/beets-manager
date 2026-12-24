@@ -1,0 +1,421 @@
+from typing import TYPE_CHECKING
+
+import pytest
+
+from beets_manager.interfaces.web.models import (
+    PLANNING_STATES,
+    ChoiceView,
+    JobState,
+    QueueView,
+)
+from tests.interfaces.cli.albums import release
+from tests.interfaces.web.harness import WebHarness, key, wait_for
+from tests.plugins.fakesource import FakeCatalog
+from tests.workflows.test_identify import manual_sheet
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from beets_manager.interfaces.web.models import JobView
+    from beets_manager.interfaces.web.services import Services
+    from tests.beets_env import BeetsEnv
+    from tests.interfaces.web.fixtures import Environment
+
+DONE = 204
+DRUMMING = release("rel-drumming", "Steve Reich", "Drumming", ["Part I", "Part II"])
+UNKNOWN_JOB = "0" * 32
+DECODE = {"check": "decode", "enabled": True, "justification": "scratched"}
+
+
+@pytest.fixture
+def web(beets_env: BeetsEnv, tmp_path: Path) -> WebHarness:
+    return WebHarness(beets_env, tmp_path)
+
+
+def _queued(client: TestClient, *folders: Path) -> list[str]:
+    """Queue ``folders`` and return their jobs' IDs."""
+    response = client.post("/api/queue", json={"folders": [key(f) for f in folders]})
+    assert response.status_code == 201
+    jobs = QueueView.model_validate_json(response.content).jobs
+    return [job.id for job in jobs[-len(folders) :]]
+
+
+def _planned(client: TestClient, services: Services, *folders: Path) -> list[str]:
+    """Queue ``folders`` and wait until each job is planned."""
+    ids = _queued(client, *folders)
+    wait_for(
+        lambda: all(services.queue.job(i).state not in PLANNING_STATES for i in ids)
+    )
+    return ids
+
+
+def _job(client: TestClient, job_id: str) -> JobView:
+    view = QueueView.model_validate_json(client.get("/api/queue").content)
+    return next(job for job in view.jobs if job.id == job_id)
+
+
+def test_the_queue_is_empty_until_a_folder_is_queued(seeded: Environment) -> None:
+    web = seeded.web
+    with web.client(web.services()) as client:
+        view = QueueView.model_validate_json(client.get("/api/queue").content)
+    assert (view.jobs, view.sources, view.undo) == ([], "FakeSource", None)
+
+
+def test_a_folder_with_a_live_job_cannot_be_queued_until_it_ends(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    body = {"folders": [key(folder)]}
+    with web.client(services) as client:
+        (first,) = _planned(client, services, folder)
+        refused = client.post("/api/queue", json=body)
+        cancelled = client.post("/api/queue/cancel", json={"jobs": [first]})
+        again = client.post("/api/queue", json=body)
+        jobs = QueueView.model_validate_json(again.content).jobs
+    assert (
+        refused.status_code,
+        cancelled.status_code,
+        again.status_code,
+        [job.state for job in jobs],
+    ) == (409, DONE, 201, [JobState.CANCELLED, JobState.QUEUED])
+
+
+def test_an_unknown_folder_cannot_be_queued(web: WebHarness) -> None:
+    with web.client(web.services()) as client:
+        response = client.post("/api/queue", json={"folders": ["0" * 64]})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("job", "status"), [(UNKNOWN_JOB, 404), ("not-a-job", 422)], ids=["id", "pattern"]
+)
+def test_a_job_that_the_queue_lacks_is_not_found(
+    web: WebHarness, job: str, status: int
+) -> None:
+    choice: dict[str, object] = {"category": "", "genres": [], "replace": False}
+    with web.client(web.services()) as client:
+        response = client.put(f"/api/jobs/{job}/choice", json=choice)
+    assert response.status_code == status
+
+
+def test_malware_takes_no_override(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+        response = client.post(
+            f"/api/jobs/{job}/overrides",
+            json={"check": "malware", "enabled": True, "justification": "fine"},
+        )
+    assert response.status_code == 422
+
+
+def test_text_that_names_no_release_is_refused(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    web.env.write_releases(FakeCatalog())
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+        version = services.queue.progress()[0]
+        # The test source takes any text as an ID, as beets does for a source
+        # without an ID pattern; blank text names nothing.
+        response = client.post(f"/api/jobs/{job}/identify", json={"answer": "  "})
+        after = services.queue.progress()[0]
+    assert (response.status_code, after) == (422, version)
+
+
+def test_a_manual_sheet_is_stored_only_once_it_describes_the_release(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    web.env.write_releases(FakeCatalog())
+    services = web.services()
+    sheet = manual_sheet("bought on cassette")
+    one_track = sheet[: sheet.index("[[tracks]]\ndisc = 1\nnumber = 2")]
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+        path = f"/api/jobs/{job}/manual"
+        drafted = client.get(path)
+        refused = client.post(path, json={"text": one_track})
+        stored_before = list(web.harness.dirs.manual_releases.glob("*.toml"))
+        accepted = client.post(path, json={"text": sheet})
+        stored = list(web.harness.dirs.manual_releases.glob("*.toml"))
+        state = services.queue.job(job).state
+    assert (
+        drafted.status_code,
+        refused.status_code,
+        stored_before,
+        accepted.status_code,
+        len(stored),
+        state,
+    ) == (200, 422, [], DONE, 1, JobState.READY)
+
+
+def test_a_command_or_an_import_of_a_job_outside_its_review_is_a_conflict(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+        _ = client.post("/api/queue/cancel", json={"jobs": [job]})
+        choice: dict[str, object] = {"category": "", "genres": [], "replace": False}
+        statuses = [
+            client.put(f"/api/jobs/{job}/choice", json=choice).status_code,
+            client.post("/api/queue/import", json={"jobs": [job]}).status_code,
+            client.post("/api/queue/cancel", json={"jobs": [job]}).status_code,
+            client.post(
+                "/api/queue/batch", json={"jobs": [job], "replace": True}
+            ).status_code,
+        ]
+    assert statuses == [409, 409, 409, 409]
+
+
+def test_the_server_s_shutdown_cancels_the_jobs_in_review(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+    assert services.queue.job(job).state is JobState.CANCELLED
+
+
+def test_an_imported_job_ends_and_clear_removes_it(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+        submitted = client.post("/api/queue/import", json={"jobs": [job]})
+        wait_for(lambda: services.queue.job(job).state is JobState.IMPORTED)
+        cleared = client.post("/api/queue/clear", json={})
+        jobs = QueueView.model_validate_json(client.get("/api/queue").content).jobs
+    assert (submitted.status_code, cleared.status_code, jobs) == (DONE, DONE, [])
+
+
+def test_cancel_all_cancels_each_job_that_has_not_begun_importing(
+    seeded: Environment,
+) -> None:
+    web = seeded.web
+    services = web.services()
+    folders = seeded.folders
+    with web.client(services) as client:
+        jobs = _planned(client, services, folders.ready, folders.overridable)
+        response = client.post("/api/queue/cancel", json={"all": True})
+        ended = [services.queue.job(job).state for job in jobs]
+    assert (response.status_code, ended) == (DONE, [JobState.CANCELLED] * 2)
+
+
+@pytest.mark.parametrize(
+    ("justification", "status", "state"),
+    [("  ", 422, JobState.FAILED), ("a scratched pressing", DONE, JobState.READY)],
+    ids=["blank", "given"],
+)
+def test_a_check_s_override_needs_a_justification(
+    seeded: Environment, justification: str, status: int, state: JobState
+) -> None:
+    web = seeded.web
+    services = web.services()
+    body = {"check": "decode", "enabled": True, "justification": justification}
+    with web.client(services) as client:
+        (job,) = _planned(client, services, seeded.folders.overridable)
+        sent = client.post(f"/api/jobs/{job}/overrides", json=body).status_code
+        after = _job(client, job).state
+    assert (sent, after) == (status, state)
+
+
+def test_a_choice_is_stored_on_one_line_in_order_without_blank_genres(
+    seeded: Environment,
+) -> None:
+    web = seeded.web
+    services = web.services()
+    body = {
+        "category": " Electronic\n",
+        "genres": ["Berlin  School", " ", "Ambient", "Kosmische"],
+        "replace": True,
+    }
+    with web.client(services) as client:
+        (job,) = _planned(client, services, seeded.folders.replacing)
+        sent = client.put(f"/api/jobs/{job}/choice", json=body).status_code
+        choice = _job(client, job).release.choice
+    assert (sent, choice) == (
+        DONE,
+        ChoiceView(
+            category="Electronic",
+            genres=["Berlin School", "Ambient", "Kosmische"],
+            replace=True,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("genre", "status", "added"),
+    [(" Kosmische ", DONE, ["Kosmische"]), (" \n", 422, [])],
+    ids=["named", "blank"],
+)
+def test_an_added_genre_is_offered_unless_blank(
+    seeded: Environment, genre: str, status: int, added: list[str]
+) -> None:
+    web = seeded.web
+    with web.client(web.services()) as client:
+        sent = client.post("/api/queue/genres", json={"genre": genre}).status_code
+        view = QueueView.model_validate_json(client.get("/api/queue").content)
+    offered = [option.name for option in view.genre_options]
+    assert (sent, view.added_genres, set(added) <= set(offered)) == (
+        status,
+        added,
+        True,
+    )
+
+
+def _event_names(stream: str) -> list[str]:
+    return [
+        line.removeprefix("event: ")
+        for line in stream.splitlines()
+        if line.startswith("event: ")
+    ]
+
+
+def test_the_events_resume_from_the_page_s_last_log_line(seeded: Environment) -> None:
+    web = seeded.web
+    services = web.services()
+    with web.client(services) as client:
+        _ = _planned(client, services, seeded.folders.ready)
+        lines, _ = services.queue.log.lines_since(0)
+        web.control.stopped = True
+        fresh = client.get("/api/queue/events")
+        resumed = client.get("/api/queue/events", headers={"last-event-id": str(lines)})
+        invalid = client.get("/api/queue/events", headers={"last-event-id": "-1"})
+    assert (
+        _event_names(fresh.text),
+        f"id: {lines}" in fresh.text,
+        _event_names(resumed.text),
+        invalid.status_code,
+    ) == (["state", "progress", "log"], True, ["state", "progress"], 422)
+
+
+def _batch_status(
+    seeded: Environment,
+    folders: list[Path],
+    body: dict[str, object],
+    overrides: Sequence[dict[str, object]] = (),
+) -> int:
+    """Return the status of a batch of ``body`` on ``folders``, each override on all."""
+    web = seeded.web
+    services = web.services()
+    with web.client(services) as client:
+        jobs = _planned(client, services, *folders)
+        listed = [{**override, "jobs": jobs} for override in overrides]
+        response = client.post(
+            "/api/queue/batch", json={"jobs": jobs, "overrides": listed, **body}
+        )
+    return response.status_code
+
+
+def test_a_batch_naming_a_job_outside_the_queue_is_refused(
+    seeded: Environment,
+) -> None:
+    web = seeded.web
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, seeded.folders.ready)
+        response = client.post(
+            "/api/queue/batch", json={"jobs": [job, UNKNOWN_JOB], "replace": True}
+        )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("listed", "body", "overrides", "status"),
+    [
+        (["ready"], {}, [], 422),
+        (["ready"], {}, [{"check": "malware", "enabled": True}], 422),
+        (["overridable"], {}, [{**DECODE, "justification": " "}], 422),
+        (["ready", "overridable"], {"category": "Jazz"}, [], 422),
+        (["ready", "warned"], {"add_genres": ["Zeuhl", "Krautrock"]}, [], DONE),
+        (["overridable"], {}, [DECODE], DONE),
+        (["ready", "overridable"], {}, [DECODE], 422),
+    ],
+    ids=[
+        "changes-nothing",
+        "malware",
+        "blank-justification",
+        "category-without-a-choice",
+        "genres-on-ready-jobs",
+        "override",
+        "override-of-a-job-without-the-failure",
+    ],
+)
+def test_a_batch_is_refused_unless_every_job_takes_it(
+    seeded: Environment,
+    listed: list[str],
+    body: dict[str, object],
+    overrides: list[dict[str, object]],
+    status: int,
+) -> None:
+    by_name = {
+        "ready": seeded.folders.ready,
+        "warned": seeded.folders.warned,
+        "overridable": seeded.folders.overridable,
+    }
+    folders = [by_name[name] for name in listed]
+    assert _batch_status(seeded, folders, body, overrides) == status
+
+
+def test_a_batch_overrides_some_jobs_and_changes_the_choice_of_others(
+    seeded: Environment,
+) -> None:
+    web = seeded.web
+    services = web.services()
+    with web.client(services) as client:
+        ready, overridable = _planned(
+            client, services, seeded.folders.ready, seeded.folders.overridable
+        )
+        response = client.post(
+            "/api/queue/batch",
+            json={
+                "jobs": [ready],
+                "category": "Jazz",
+                "overrides": [{**DECODE, "jobs": [overridable]}],
+            },
+        )
+        view = QueueView.model_validate_json(client.get("/api/queue").content)
+    jobs = {job.id: job for job in view.jobs}
+    chosen = jobs[ready].release.choice
+    assert (
+        response.status_code,
+        None if chosen is None else chosen.category,
+        jobs[overridable].state,
+        view.undo,
+    ) == (
+        DONE,
+        "Jazz",
+        JobState.READY,
+        "set category Jazz on 1 release; override decode on 1 release",
+    )
+
+
+def test_undo_without_a_batch_is_a_conflict(seeded: Environment) -> None:
+    web = seeded.web
+    with web.client(web.services()) as client:
+        response = client.post("/api/queue/undo", json={})
+    assert response.status_code == 409
+
+
+def test_a_queued_folder_lists_its_release_as_planning_with_pending_segments(
+    seeded: Environment,
+) -> None:
+    web = seeded.web
+    services = web.services()
+    folders = [seeded.folders.ready, seeded.folders.warned]
+    with web.client(services) as client:
+        response = client.post(
+            "/api/queue", json={"folders": [key(folder) for folder in folders]}
+        )
+    view = QueueView.model_validate_json(response.content)
+    assert [
+        (job.release.section, [(s.text, s.pending) for s in job.release.destination])
+        for job in view.jobs
+    ] == [("planning", [("$albumartist", True), ("$album%aunique{}", True)])] * 2

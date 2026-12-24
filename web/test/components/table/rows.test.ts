@@ -1,87 +1,90 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    cancellable,
+    ended,
     importable,
     notImportable,
+    reviewable,
     rowStatus,
     tableRows,
 } from '../../../src/components/table/rows'
-import { folderRow, readyRelease, runView } from '../../support/views'
+import { folderRow, jobView, readyRelease } from '../../support/views'
 
-import type { ReleaseProgress, ReleaseStage } from '../../../src/api/events'
-import type { FolderState, Section } from '../../../src/api/generated/types.gen'
-import type { RowStatus } from '../../../src/components/table/rows'
+import type { JobProgress, JobState } from '../../../src/api/events'
+import type { FolderState } from '../../../src/api/generated/types.gen'
+import type { RowStatus, TableRow } from '../../../src/components/table/rows'
 
-function statusOf(section: Section, stage: ReleaseStage, done = 0, total = 0): RowStatus {
-    const progress: ReleaseProgress = { id: 'a', stage, done, total }
-    const run = runView({ releases: [readyRelease('a', { section })] })
-    const [row] = tableRows([folderRow('a')], run, [progress])
+const NO_PROGRESS: ReadonlyMap<string, JobProgress> = new Map()
+
+function rowOf(
+    state: JobState,
+    done = 0,
+    total = 0,
+    place: null | number = null,
+): TableRow {
+    const job = jobView(readyRelease('a'))
+    const progress = new Map([[job.id, { id: job.id, state, place, done, total }]])
+    const [row] = tableRows([folderRow('a')], [job], progress)
     if (!row) {
         throw new Error('a row was expected')
     }
-    return rowStatus(row)
+    return row
 }
 
-function counted(label: string, percent: null | number): RowStatus {
-    return { label, percent, indeterminate: false }
+function status(label: string, percent: null | number = null): RowStatus {
+    return { label, percent, indeterminate: false, place: null }
 }
 
 describe('rowStatus', () => {
-    it.each<[Section, ReleaseStage, number, number, RowStatus]>([
-        ['ready', 'queued', 0, 0, counted('queued', null)],
-        ['ready', 'hashing', 1, 2, counted('hashing', 50)],
-        ['ready', 'checking', 1, 3, counted('checking', 33)],
-        ['ready', 'scanning', 2, 2, counted('scanning for malware', 100)],
-        ['ready', 'scanning', 0, 0, counted('scanning for malware', null)],
-        [
-            'ready',
-            'looking_up',
-            0,
-            0,
-            { label: 'looking up', percent: null, indeterminate: true },
-        ],
-        ['ready', 'preparing', 0, 0, counted('preparing', null)],
-        ['ready', 'planned', 0, 0, counted('ready', null)],
-        ['planning', 'planned', 0, 0, counted('preparing', null)],
-        ['ready', 'importing', 1, 4, counted('importing', 25)],
-        ['ready', 'imported', 0, 0, counted('imported', null)],
-        ['ready', 'skipped', 0, 0, counted('skipped', null)],
-        ['ready', 'error', 0, 0, counted('error', null)],
-    ])('a %s release %s with %d of %d files', (section, stage, done, total, expected) => {
-        expect(statusOf(section, stage, done, total)).toEqual(expected)
+    it.each<[JobState, number, number, RowStatus]>([
+        ['hashing', 1, 2, status('hashing', 50)],
+        ['checking', 1, 3, status('checking', 33)],
+        ['scanning', 2, 2, status('scanning for malware', 100)],
+        ['scanning', 0, 0, status('scanning for malware')],
+        ['looking_up', 0, 0, { ...status('looking up'), indeterminate: true }],
+        ['preparing', 0, 0, status('preparing')],
+        ['ready', 0, 0, status('ready')],
+        ['importing', 1, 4, status('importing', 25)],
+        ['imported', 3, 4, status('imported')],
+        ['cancelled', 0, 0, status('cancelled')],
+    ])('a job that is %s with %d of %d files', (state, done, total, expected) => {
+        expect(rowStatus(rowOf(state, done, total))).toEqual(expected)
     })
 
-    it.each<[string, Section, string]>([
-        ['a planning release without progress', 'planning', 'queued'],
-        ['a failed release without progress', 'failed', 'failed'],
-    ])('%s shows its section', (_name, section, label) => {
-        const run = runView({ releases: [readyRelease('a', { section })] })
-        const [row] = tableRows([folderRow('a')], run, [])
-        expect(row && rowStatus(row).label).toBe(label)
+    it.each<[JobState, string]>([
+        ['queued', 'queued'],
+        ['import_queued', 'import queued'],
+    ])('a %s job shows its place in its lane', (state, label) => {
+        expect(rowStatus(rowOf(state, 0, 0, 3))).toEqual({ ...status(label), place: 3 })
     })
 
-    it('a folder outside a run shows its state, whatever the ended run reported', () => {
-        const progress: ReleaseProgress = { id: 'a', stage: 'planned', done: 0, total: 0 }
-        const [row] = tableRows([folderRow('a', { state: 'pending' })], null, [progress])
-        expect(row && rowStatus(row)).toEqual(counted('pending', null))
+    it('a job without progress shows the state of the queue view', () => {
+        const job = jobView(readyRelease('a', { section: 'failed' }))
+        const [row] = tableRows([folderRow('a')], [job], NO_PROGRESS)
+        expect(row && rowStatus(row).label).toBe('failed')
     })
 
-    it('a folder outside a run shows its state', () => {
-        const [row] = tableRows([folderRow('a', { state: 'stale' })], null, [])
-        expect(row && rowStatus(row).label).toBe('stale')
+    it('a folder without a job shows its state', () => {
+        const [row] = tableRows([folderRow('a', { state: 'stale' })], [], NO_PROGRESS)
+        expect(row && rowStatus(row)).toEqual(status('stale'))
     })
 })
 
 describe('tableRows', () => {
-    it('adds the run releases that no folder row has, after the folders', () => {
-        const run = runView({ releases: [readyRelease('b'), readyRelease('z')] })
-        const rows = tableRows([folderRow('a'), folderRow('b')], run, [])
-        expect(
-            rows.map(row => [row.id, row.folderState, row.release?.id ?? null]),
-        ).toEqual([
+    it('pairs each folder with its latest job, and adds the jobs of gone folders', () => {
+        const earlier = jobView(readyRelease('b'), { id: 'old', state: 'cancelled' })
+        const later = jobView(readyRelease('b'), { id: 'new' })
+        const gone = jobView(readyRelease('z'), { state: 'imported' })
+        const rows = tableRows(
+            [folderRow('a'), folderRow('b')],
+            [earlier, later, gone],
+            NO_PROGRESS,
+        )
+        expect(rows.map(row => [row.id, row.folderState, row.job?.id ?? null])).toEqual([
             ['a', 'pending', null],
-            ['b', 'pending', 'b'],
-            ['z', null, 'z'],
+            ['b', 'pending', 'new'],
+            ['z', null, gone.id],
         ])
     })
 
@@ -91,7 +94,29 @@ describe('tableRows', () => {
         ['accepted', true, false],
         ['stale', true, false],
     ])('a %s folder is importable: %s, not importable: %s', (state, yes, no) => {
-        const [row] = tableRows([folderRow('a', { state })], null, [])
+        const [row] = tableRows([folderRow('a', { state })], [], NO_PROGRESS)
         expect(row && [importable(row), notImportable(row)]).toEqual([yes, no])
     })
+
+    it.each<[JobState, boolean, boolean, boolean, boolean]>([
+        ['queued', false, false, true, false],
+        ['hashing', false, false, true, false],
+        ['ready', false, true, true, false],
+        ['failed', false, true, true, false],
+        ['import_queued', false, false, true, false],
+        ['importing', false, false, false, false],
+        ['imported', true, false, false, true],
+        ['cancelled', true, false, false, true],
+    ])(
+        'a folder whose job is %s is importable: %s, reviewable: %s, cancellable: %s, ended: %s',
+        (state, canImport, canReview, canCancel, isEnded) => {
+            const row = rowOf(state)
+            expect([
+                importable(row),
+                reviewable(row),
+                cancellable(row),
+                ended(row),
+            ]).toEqual([canImport, canReview, canCancel, isEnded])
+        },
+    )
 })

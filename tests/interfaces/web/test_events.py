@@ -1,55 +1,46 @@
 import asyncio
-import queue
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.sse import ServerSentEvent
-from music_manager_runtime.fs import FileStamp
-from music_manager_runtime.scan import ScannedFile
-from music_manager_runtime.signals import ShutdownController
 
-from beets_manager.core.releases.release import Release
-from beets_manager.interfaces.web.events import run_events
-from beets_manager.interfaces.web.labels import release_key
+from beets_manager.interfaces.web.events import queue_events
 from beets_manager.interfaces.web.models import (
+    JobProgressView,
+    JobState,
     LogLines,
-    Phase,
-    ProgressView,
-    ReleaseProgressView,
-    ReleaseStage,
-    RunView,
+    QueueProgress,
 )
-from beets_manager.interfaces.web.run.log import RunLog
-from beets_manager.interfaces.web.run.progress import PerReleaseProgress
-from beets_manager.interfaces.web.run.state import RunState
-from beets_manager.interfaces.web.run.worker import RunChannels
+from beets_manager.interfaces.web.queue.log import QueueLog
 from tests.interfaces.web.harness import FakeControl
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-    from pathlib import Path
+    from collections.abc import Callable
+
+HASHING = JobProgressView(id="a", state=JobState.HASHING, place=None, done=1, total=4)
+QUEUED = JobProgressView(id="b", state=JobState.QUEUED, place=1, done=0, total=0)
 
 
-def _channels(releases: Sequence[Release] = ()) -> RunChannels:
-    return RunChannels(
-        id="run",
-        shutdown=ShutdownController(lambda _: None),
-        log=RunLog(),
-        progress=PerReleaseProgress(releases),
-        commands=queue.Queue(),
-        state=RunState(RunView(id="run", phase=Phase.PLANNING), {}),
-    )
+@dataclass
+class FakeQueue:
+    version: int = 0
+    jobs: list[JobProgressView] = field(default_factory=list[JobProgressView])
+    log: QueueLog = field(default_factory=QueueLog)
+
+    def progress(self) -> tuple[int, list[JobProgressView]]:
+        return self.version, list(self.jobs)
 
 
 def _stream(
-    channels: RunChannels,
+    queue: FakeQueue,
     control: FakeControl,
     after_first: Callable[[], None] = lambda: None,
     logged: int = 0,
 ) -> list[ServerSentEvent]:
     async def collect() -> list[ServerSentEvent]:
         events: list[ServerSentEvent] = []
-        async for event in run_events(channels, control, logged, tick=0):
+        async for event in queue_events(queue, control, logged, tick=0):
             if not events:
                 after_first()
             events.append(event)
@@ -58,36 +49,47 @@ def _stream(
     return asyncio.run(collect())
 
 
-def _events(
-    channels: RunChannels,
-    control: FakeControl,
-    after_first: Callable[[], None] = lambda: None,
-) -> list[tuple[str | None, str | None, str | None]]:
-    events = _stream(channels, control, after_first)
-    return [(event.event, event.raw_data, event.id) for event in events]
+def test_the_events_announce_each_version_until_the_server_stops() -> None:
+    queue = FakeQueue()
+    control = FakeControl()
+    _ = queue.log.write("cancelled one\n")
 
+    async def collect() -> list[ServerSentEvent]:
+        events: list[ServerSentEvent] = []
+        async for event in queue_events(queue, control, tick=0):
+            events.append(event)
+            queue.version = 3
+            control.stopped = control.stopped or event.raw_data == "3"
+        return events
 
-def _finish(channels: RunChannels) -> None:
-    channels.state.publish(RunView(id="run", phase=Phase.FINISHED))
-
-
-def test_the_events_follow_the_run_until_it_ends() -> None:
-    channels = _channels()
-    _ = channels.log.write("planning\n")
-    events = _events(channels, FakeControl(), lambda: _finish(channels))
-    assert events == [
+    events = asyncio.run(collect())
+    assert [(event.event, event.raw_data, event.id) for event in events] == [
         ("state", "0", None),
         ("progress", None, None),
         ("log", None, "1"),
-        ("state", "1", None),
+        ("state", "3", None),
         ("progress", None, None),
-        ("end", "finished", None),
     ]
 
 
-def test_the_events_end_when_the_server_stops() -> None:
-    events = _events(_channels(), FakeControl(stopped=True))
-    assert events == [("state", "0", None), ("progress", None, None)]
+def test_an_unchanged_version_is_not_announced_again() -> None:
+    queue = FakeQueue(version=2)
+    control = FakeControl()
+    rounds = 0
+
+    def stop_after_two(event: ServerSentEvent) -> None:
+        nonlocal rounds
+        rounds += event.event == "progress"
+        control.stopped = rounds >= 2
+
+    async def collect() -> list[str | None]:
+        events: list[str | None] = []
+        async for event in queue_events(queue, control, tick=0):
+            stop_after_two(event)
+            events.append(event.event)
+        return events
+
+    assert asyncio.run(collect()) == ["state", "progress", "progress"]
 
 
 @pytest.mark.parametrize(
@@ -102,10 +104,9 @@ def test_the_events_end_when_the_server_stops() -> None:
 def test_a_resumed_stream_sends_the_log_from_the_line_it_names(
     logged: int, log: list[tuple[LogLines, str]]
 ) -> None:
-    channels = _channels()
-    _ = channels.log.write("planning\nchecking\n")
-    _finish(channels)
-    events = _stream(channels, FakeControl(), logged=logged)
+    queue = FakeQueue()
+    _ = queue.log.write("planning\nchecking\n")
+    events = _stream(queue, FakeControl(stopped=True), logged=logged)
     sent: list[tuple[LogLines, str | None]] = []
     for event in events:
         match event:
@@ -116,24 +117,13 @@ def test_a_resumed_stream_sends_the_log_from_the_line_it_names(
     assert sent == log
 
 
-def test_the_progress_event_lists_each_release_s_stage(tmp_path: Path) -> None:
-    track = tmp_path / "album" / "01.flac"
-    track.parent.mkdir()
-    _ = track.write_bytes(b"fLaC")
-    release = Release(track.parent, (ScannedFile(track, FileStamp.of(track)),))
-    channels = _channels([release])
-    _finish(channels)
-    progress: list[list[ReleaseProgressView]] = []
-    for event in _stream(channels, FakeControl()):
+def test_the_progress_event_lists_each_job_s_state_place_and_files() -> None:
+    queue = FakeQueue(jobs=[HASHING, QUEUED])
+    progress: list[QueueProgress] = []
+    for event in _stream(queue, FakeControl(stopped=True)):
         match event:
-            case ServerSentEvent(data=ProgressView() as view):
-                progress.append(view.releases)
+            case ServerSentEvent(data=QueueProgress() as sent):
+                progress.append(sent)
             case _:
                 pass
-    assert progress == [
-        [
-            ReleaseProgressView(
-                id=release_key(release.path), stage=ReleaseStage.QUEUED, done=0, total=0
-            )
-        ]
-    ]
+    assert progress == [QueueProgress(jobs=[HASHING, QUEUED])]

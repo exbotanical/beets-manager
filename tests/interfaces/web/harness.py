@@ -1,10 +1,13 @@
 import os
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, override
 
 import pytest
 from fastapi.testclient import TestClient
+from music_manager_runtime.priority import worker_count
 from music_manager_runtime.processes import ChildRegistry
 from music_manager_runtime.progress import ProgressState
 from music_manager_runtime.signals import ShutdownController
@@ -16,10 +19,10 @@ from beets_manager.interfaces.cli.commands.import_ import import_releases
 from beets_manager.interfaces.web.app import create_app
 from beets_manager.interfaces.web.contexts import Unanswered, log_console
 from beets_manager.interfaces.web.labels import release_key
-from beets_manager.interfaces.web.models import Phase
-from beets_manager.interfaces.web.run.io import RunIO
-from beets_manager.interfaces.web.run.log import RunLog
-from beets_manager.interfaces.web.run.manager import RunManager
+from beets_manager.interfaces.web.models import PLANNING_STATES
+from beets_manager.interfaces.web.queue.io import ContextIO, QueueDependencies
+from beets_manager.interfaces.web.queue.log import QueueLog
+from beets_manager.interfaces.web.queue.manager import ImportQueue
 from beets_manager.interfaces.web.security import own_hosts, own_origins
 from beets_manager.interfaces.web.services import Services
 from beets_manager.workflows.context import AppContext
@@ -34,13 +37,15 @@ from tests.plugins.fakesource import FakeCatalog
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from pathlib import Path
+    from pathlib import Path, PurePath
 
     from fastapi import FastAPI
+    from music_manager_runtime.progress import ProgressSnapshot
 
     from beets_manager.core.config.model import Settings
-    from beets_manager.interfaces.web.models import ReleaseView
-    from beets_manager.interfaces.web.run.manager import Run
+    from beets_manager.interfaces.web.models import JobState, ReleaseView
+    from beets_manager.interfaces.web.queue.io import ContextFactory
+    from beets_manager.interfaces.web.queue.manager import Job
     from tests.beets_env import BeetsEnv
     from tests.interfaces.cli.albums import Recordings
     from tests.plugins.fakesource import FakeRelease
@@ -69,25 +74,46 @@ class FakeControl:
 
 
 class HookedProgress(ProgressState):
-    """A progress state that hands the phase of each ``begin`` to ``hook``."""
+    """Hands each call to ``inner``, and the phase of each ``begin`` to ``hook``."""
 
-    def __init__(self, hook: Callable[[str], None]) -> None:
+    def __init__(self, inner: ProgressState, hook: Callable[[str], None]) -> None:
         super().__init__()
-        self.hook: Callable[[str], None] = hook
+        self._inner: ProgressState = inner
+        self._hook: Callable[[str], None] = hook
 
     @override
     def begin(
         self, phase: str, files: int, total_bytes: int, unit: str = "files"
     ) -> None:
-        super().begin(phase, files, total_bytes, unit)
-        self.hook(phase)
+        self._inner.begin(phase, files, total_bytes, unit)
+        self._hook(phase)
+
+    @override
+    def started(self, path: PurePath) -> None:
+        self._inner.started(path)
+
+    @override
+    def flushed(self, nbytes: int) -> None:
+        self._inner.flushed(nbytes)
+
+    @override
+    def finished(self, path: PurePath) -> None:
+        self._inner.finished(path)
+
+    @override
+    def end(self) -> None:
+        self._inner.end()
+
+    @override
+    def snapshot(self) -> ProgressSnapshot:
+        return self._inner.snapshot()
 
 
 class WebHarness:
     """The web app on a beets library, release folders, and fake tools.
 
-    Each context that the app builds writes to its run and answers no question, as
-    the server's do; the folders are in web.folder, ``downloads``.
+    Each context that the app builds writes to the queue's log and answers no
+    question, as the server's do; the folders are in web.folder, ``downloads``.
     """
 
     def __init__(self, env: BeetsEnv, root: Path, *config: str) -> None:
@@ -104,7 +130,7 @@ class WebHarness:
         self.recordings: Recordings = []
         self.releases: list[FakeRelease] = []
         self.control: FakeControl = FakeControl()
-        # Receives the phase of each progress that a run's context begins.
+        # Receives the phase of each progress that a job's context begins.
         self.on_begin: Callable[[str], None] | None = None
         # How long each recorded tool that checks a folder takes to answer.
         self.tool_seconds: float = 0
@@ -158,7 +184,7 @@ class WebHarness:
                 ["y"],
             )
 
-    def context(self, io: RunIO) -> AppContext:
+    def context(self, io: ContextIO) -> AppContext:
         harness = self.harness
         console = log_console(io)
         return AppContext(
@@ -175,27 +201,37 @@ class WebHarness:
             notices=console,
             answers=Unanswered(),
             stdin=Tty(),
+            started=io.started,
             progress_state=io.progress
             if self.on_begin is None
-            else HookedProgress(self.on_begin),
+            else HookedProgress(io.progress, self.on_begin),
+            file_slots=io.file_slots,
         )
 
-    def start(self, services: Services, folders: Sequence[Path]) -> Run:
-        """Start a run of the releases of ``folders`` and wait for its review."""
+    def enqueue(self, services: Services, folders: Sequence[Path]) -> list[Job]:
+        """Queue a job for each release of ``folders``; return the jobs at once."""
         settings = services.settings.load()
         with self.context(_quiet_io(settings)) as context:
             releases = select_releases(context, folders, ()).releases
-        run = services.runs.start(releases, settings, services.run_dependencies)
-        wait_for(run, lambda r: r.phase is not Phase.PLANNING)
-        return run
+        return services.queue.enqueue(releases)
 
-    def services(self) -> Services:
+    def start(self, services: Services, folders: Sequence[Path]) -> list[Job]:
+        """Queue a job for each release of ``folders``; wait until each is planned."""
+        jobs = self.enqueue(services, folders)
+        wait_for(lambda: all(job.state not in PLANNING_STATES for job in jobs))
+        return jobs
+
+    def services(self, contexts: ContextFactory | None = None) -> Services:
+        """Return the app's services; the queue's contexts come from ``contexts``."""
         settings = SettingsStore(self.config_file)
         base = self.context(_quiet_io(settings.load()))
         runtime = beets_runtime(base, import_overlay(base))
-        return Services(
-            runtime, self.context, self.control, RunManager(), settings, PORT
+        factory = self.context if contexts is None else contexts
+        queue = ImportQueue(
+            QueueDependencies(runtime, factory, settings),
+            worker_count(settings.load().resources),
         )
+        return Services(runtime, factory, self.control, queue, settings, PORT)
 
     def app(self, services: Services) -> FastAPI:
         return create_app(
@@ -208,31 +244,42 @@ class WebHarness:
         )
 
 
-def _quiet_io(settings: Settings) -> RunIO:
-    return RunIO(
-        settings, ShutdownController(lambda _: None), RunLog(), ProgressState()
+def _quiet_io(settings: Settings) -> ContextIO:
+    return ContextIO(
+        settings,
+        ShutdownController(lambda _: None),
+        QueueLog(),
+        ProgressState(),
+        datetime.now(UTC).astimezone(),
+        nullcontext(),
     )
 
 
-def view_of(run: Run, folder: Path) -> ReleaseView:
-    """Return the latest view of the release in ``folder``."""
-    views = run.state.snapshot()[1].releases
-    return next(view for view in views if view.id == release_key(folder))
+def job_of(services: Services, folder: Path) -> Job:
+    """Return the latest job of the release in ``folder``."""
+    jobs = services.queue.snapshot().jobs
+    found = next(j for j in reversed(jobs) if j.release.id == release_key(folder))
+    return services.queue.job(found.id)
 
 
-def run_of(services: Services) -> Run:
-    run = services.runs.current()
-    if run is None:
-        raise AssertionError(run)
-    return run
+def view_of(services: Services, folder: Path) -> ReleaseView:
+    """Return the published view of the latest job of the release in ``folder``."""
+    jobs = services.queue.snapshot().jobs
+    return next(
+        j.release for j in reversed(jobs) if j.release.id == release_key(folder)
+    )
 
 
-def wait_for(run: Run, condition: Callable[[Run], bool]) -> None:
-    """Wait until ``condition`` is true of ``run``, or fail after a while."""
+def states(jobs: Sequence[Job]) -> list[JobState]:
+    return [job.state for job in jobs]
+
+
+def wait_for(condition: Callable[[], bool]) -> None:
+    """Wait until ``condition`` is true, or fail after a while."""
     deadline = time.monotonic() + WAIT_SECONDS
-    while not condition(run):
+    while not condition():
         if time.monotonic() > deadline:
-            raise AssertionError(run.state.snapshot())
+            raise AssertionError(condition)
         time.sleep(0.02)
 
 

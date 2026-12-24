@@ -25,6 +25,13 @@ const description = computed(() => stateDescription(props.row))
             :data-tone="tone"
             ><span class="lamp" aria-hidden="true" />{{ status.label }}</HintTooltip
         >
+        <span
+            v-if="status.place !== null"
+            class="state-detail num"
+            :data-test="`place-${row.id}`"
+            :aria-label="`place ${status.place} in line`"
+            >#{{ status.place }}</span
+        >
         <span v-if="status.percent !== null" class="state-detail num"
             >{{ status.percent }}%</span
         >

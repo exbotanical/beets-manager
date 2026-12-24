@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { subscribeRun } from '../../src/api/events'
+import { subscribeQueue } from '../../src/api/events'
 
-import type { EventStream, LogLines, ProgressView } from '../../src/api/events'
+import type { EventStream, LogLines, QueueProgress } from '../../src/api/events'
 
 class FakeStream implements EventStream {
     closed = false
@@ -28,39 +28,38 @@ class FakeStream implements EventStream {
 
 // The progress payload as the server sends it, whose keys are snake_case.
 const PROGRESS_TEXT =
-    '{"phase": "album 1/1: copying and tagging", "unit": "files", "files_done": 1,' +
-    ' "files_total": 2, "bytes_done": 10, "bytes_total": 20, "oldest": null,' +
-    ' "oldest_age_seconds": 0, "releases": [{"id": "a", "stage": "importing",' +
-    ' "done": 1, "total": 2}]}'
+    '{"jobs": [{"id": "a", "state": "importing", "place": null, "done": 1, "total": 2},' +
+    ' {"id": "b", "state": "queued", "place": 1, "done": 0, "total": 0}]}'
 const PROGRESS: unknown = JSON.parse(PROGRESS_TEXT)
 
 function subscribed(stream: FakeStream): {
     versions: number[]
-    progress: ProgressView[]
+    progress: QueueProgress[]
     logs: LogLines[]
-    ends: number[]
 } {
     const versions: number[] = []
-    const progress: ProgressView[] = []
+    const progress: QueueProgress[] = []
     const logs: LogLines[] = []
-    const ends: number[] = []
-    subscribeRun(
+    subscribeQueue(
         {
             onVersion: version => versions.push(version),
             onProgress: view => progress.push(view),
             onLog: log => logs.push(log),
-            onEnd: () => ends.push(1),
         },
         () => stream,
     )
-    return { versions, progress, logs, ends }
+    return { versions, progress, logs }
 }
 
-describe('subscribeRun', () => {
+describe('subscribeQueue', () => {
     it.each([
         ['not JSON', '{'],
-        ['another shape', PROGRESS_TEXT.replace('"files_done": 1', '"files_done": "1"')],
-        ['of an unknown stage', PROGRESS_TEXT.replace('"importing"', '"unknown"')],
+        ['another shape', PROGRESS_TEXT.replace('"done": 1', '"done": "1"')],
+        ['of an unknown state', PROGRESS_TEXT.replace('"importing"', '"unknown"')],
+        [
+            'of a place that is no number',
+            PROGRESS_TEXT.replace('"place": 1', '"place": "1"'),
+        ],
     ])('ignores a progress payload that is %s', (_name, data) => {
         const stream = new FakeStream()
         const received = subscribed(stream)
@@ -69,22 +68,20 @@ describe('subscribeRun', () => {
         expect(received.progress).toEqual([PROGRESS])
     })
 
-    it.each([
-        ['end', 'finished', true],
-        ['end', 'cancelled', true],
-        ['state', '4', false],
-    ])('after a %s event of %j, the stream is closed: %s', (type, data, closed) => {
+    it('stays open after each event, and closes once the subscription ends', () => {
         const stream = new FakeStream()
-        subscribed(stream)
-        stream.send(type, data)
-        expect(stream.closed).toBe(closed)
-    })
-
-    it('passes on the end of the run', () => {
-        const stream = new FakeStream()
-        const received = subscribed(stream)
-        stream.send('end', 'finished')
-        expect(received.ends).toEqual([1])
+        const unsubscribe = subscribeQueue(
+            {
+                onVersion: () => undefined,
+                onProgress: () => undefined,
+                onLog: () => undefined,
+            },
+            () => stream,
+        )
+        stream.send('state', '4')
+        const open = !stream.closed
+        unsubscribe()
+        expect([open, stream.closed]).toEqual([true, true])
     })
 
     it('passes on each version and log', () => {

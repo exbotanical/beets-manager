@@ -1,0 +1,603 @@
+import logging
+import signal
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from music_manager_runtime.errors import ConfigError, LockHeldError
+from music_manager_runtime.progress import ProgressState
+from music_manager_runtime.signals import ShutdownController
+
+from beets_manager.adapters.beets.paths import default_path_segments
+from beets_manager.common.dirs import APP_NAME
+from beets_manager.core.albums.vocabulary import genre_key
+from beets_manager.core.lookup.sources import MANUAL, Sources
+from beets_manager.interfaces.web.labels import name_label, text_label
+from beets_manager.interfaces.web.models import (
+    ENDED_STATES,
+    REVIEW_STATES,
+    JobProgressView,
+    JobState,
+    JobView,
+    QueueView,
+)
+from beets_manager.interfaces.web.queue import review
+from beets_manager.interfaces.web.queue.entries import Entry, section
+from beets_manager.interfaces.web.queue.import_ import import_album, kept_genres
+from beets_manager.interfaces.web.queue.io import ContextIO
+from beets_manager.interfaces.web.queue.log import QueueLog
+from beets_manager.interfaces.web.queue.lookups import LookupLane
+from beets_manager.interfaces.web.queue.plan import judged, plan_release, prepare
+from beets_manager.interfaces.web.queue.progress import JobProgress
+from beets_manager.interfaces.web.queue.session import QueueSession
+from beets_manager.interfaces.web.queue.views import (
+    album_folder,
+    pending_view,
+    release_view,
+)
+from beets_manager.interfaces.web.queue.vocabulary import picker_options
+from beets_manager.workflows.library import mutating
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Iterable, Sequence
+    from pathlib import Path
+
+    from beets_manager.core.releases.release import Release
+    from beets_manager.interfaces.web.models import GenreOption, ReleaseView
+    from beets_manager.interfaces.web.queue.batch import UndoRecord
+    from beets_manager.interfaces.web.queue.commands import Batch
+    from beets_manager.interfaces.web.queue.entries import Choice
+    from beets_manager.interfaces.web.queue.import_ import AlbumResult
+    from beets_manager.interfaces.web.queue.io import QueueDependencies
+    from beets_manager.workflows.context import AppContext
+
+log = logging.getLogger(__name__)
+
+LOCKED = "the library is locked by another beets-manager import"
+LOCK_POLL_SECONDS = 0.5
+CLOSED = "the server is stopping"
+
+
+class UnknownJobError(LookupError):
+    pass
+
+
+class JobConflictError(Exception):
+    """A request that the state of a job, or of the queue, refuses."""
+
+
+@dataclass(slots=True, eq=False)
+class Job:
+    """One release folder in the queue: its state, its entry, and its last view.
+
+    ``view`` and ``folder``, the album folder of a ready release, are what the
+    queue publishes; ``entry`` belongs to the lane that works on the job.
+    """
+
+    id: str
+    release: Release
+    view: ReleaseView
+    progress: JobProgress = field(default_factory=JobProgress)
+    shutdown: ShutdownController = field(
+        default_factory=lambda: ShutdownController(_ignore)
+    )
+    entry: Entry | None = None
+    folder: Path | None = None
+    reason: str = ""
+
+    @property
+    def state(self) -> JobState:
+        return self.progress.stage.state
+
+    @property
+    def name(self) -> str:
+        return name_label(self.release.path).text
+
+
+class ImportQueue:
+    """The jobs of the web app: each plans in parallel, and imports one at a time.
+
+    Up to ``workers`` jobs plan at once, and their checks share ``workers`` file
+    slots; lookups take the lookup lane one at a time; the import lane imports one
+    album at a time, in the order of submission, each under the mutation lock.
+    A review command changes its jobs alone.
+    """
+
+    def __init__(self, dependencies: QueueDependencies, workers: int) -> None:
+        self._dependencies: QueueDependencies = dependencies
+        self._lock: threading.Lock = threading.Lock()
+        self._changed: threading.Condition = threading.Condition(self._lock)
+        self._review: threading.Lock = threading.Lock()
+        self._session_lock: threading.Lock = threading.Lock()
+        self._jobs: dict[str, Job] = {}
+        self._imports: list[Job] = []
+        self._importing: Job | None = None
+        self._version: int = 0
+        self._imported: int = 0
+        self._closing: bool = False
+        self._undo: UndoRecord | None = None
+        self._added: list[str] = []
+        self._options: tuple[tuple[int, int], list[GenreOption], list[str]] | None = (
+            None
+        )
+        self._session: QueueSession | None = None
+        self.log: QueueLog = QueueLog()
+        self._started: datetime = datetime.now(UTC).astimezone()
+        self._slots: threading.BoundedSemaphore = threading.BoundedSemaphore(workers)
+        self._shutdown: ShutdownController = ShutdownController(self._notify)
+        self._planning: ThreadPoolExecutor = ThreadPoolExecutor(
+            workers, thread_name_prefix="plan"
+        )
+        # close() joins the lane; a process that never closes the queue still exits.
+        self._lane: threading.Thread = threading.Thread(
+            target=self._import_lane, name="import", daemon=True
+        )
+        self._lane.start()
+
+    def snapshot(self) -> QueueView:
+        session = self.session()
+        genres, categories = self._picker(session)
+        with self._lock:
+            places = self._places()
+            shared = _shared(self._jobs.values())
+            return QueueView(
+                version=self._version,
+                jobs=[
+                    _job_view(job, places.get(job.id), shared)
+                    for job in self._jobs.values()
+                ],
+                sources=session.sources.describe(),
+                manual=MANUAL in session.sources.enabled,
+                genre_options=genres,
+                category_options=categories,
+                added_genres=list(self._added),
+                undo=None if self._undo is None else self._undo.description,
+            )
+
+    def progress(self) -> tuple[int, list[JobProgressView]]:
+        """Return the queue's version, and each job's state and progress."""
+        with self._lock:
+            places = self._places()
+            return self._version, [
+                _progress_view(job, places.get(job.id)) for job in self._jobs.values()
+            ]
+
+    def job(self, job_id: str) -> Job:
+        with self._lock:
+            found = self._jobs.get(job_id)
+        if found is None:
+            raise UnknownJobError(job_id)
+        return found
+
+    def busy(self) -> bool:
+        """Return whether a job has not ended."""
+        with self._lock:
+            return any(job.state not in ENDED_STATES for job in self._jobs.values())
+
+    def enqueue(self, releases: Sequence[Release]) -> list[Job]:
+        """Queue a job for each release; refused while a release has a live job."""
+        template = default_path_segments()
+        with self._lock:
+            if self._closing:
+                raise JobConflictError(CLOSED)
+            live = {job.release.path for job in self._live()}
+            if taken := [r for r in releases if r.path in live]:
+                names = ", ".join(name_label(r.path).text for r in taken)
+                message = f"already in the queue: {names}"
+                raise JobConflictError(message)
+            jobs = [
+                Job(uuid.uuid4().hex, release, pending_view(release, template))
+                for release in releases
+            ]
+            self._jobs.update((job.id, job) for job in jobs)
+            self._version += 1
+        for job in jobs:
+            _ = self._planning.submit(self._plan, job)
+        return jobs
+
+    def override(
+        self, job_id: str, check: str, *, enabled: bool, justification: str
+    ) -> None:
+        with self._commanding(job_id) as (job, entry, context):
+            review.override(entry, check, enabled=enabled, why=justification)
+            review.rejudge(context, self.session(), entry)
+            self._publish(job, entry)
+
+    def identify(self, job_id: str, release_id: str) -> None:
+        with self._commanding(job_id) as (job, entry, context):
+            review.identify(context, self.session(), entry, release_id)
+            self._publish(job, entry)
+
+    def choose(self, job_id: str, choice: Choice) -> None:
+        with self._commanding(job_id) as (job, entry, _):
+            review.choose(self.session(), entry, choice)
+            self._publish(job, entry)
+
+    def add_genre(self, genre: str) -> None:
+        """Offer a genre that neither the library nor the known genres have."""
+        with self._lock:
+            self._added.append(genre)
+            self._version += 1
+
+    def batch(self, batch: Batch) -> None:
+        """Change several jobs as one change, which ``undo`` restores."""
+        with self._review, self._dependencies.runtime.bound():
+            jobs = self._reviewed(batch.jobs)
+            entries = _entries(jobs)
+            with self._context(self._shutdown, ProgressState()) as context:
+                self._undo = review.apply_batch(context, self.session(), entries, batch)
+            for job in jobs:
+                self._publish(job, entries[job.id])
+            self._offer(batch.change.add_genres)
+
+    def undo(self) -> None:
+        """Restore each job of the last batch as it was before it."""
+        with self._review, self._dependencies.runtime.bound():
+            record = self._undo
+            if record is None:
+                message = "no batch to undo"
+                raise JobConflictError(message)
+            jobs = self._reviewed(list(record.before))
+            entries = _entries(jobs)
+            self._undo = None
+            with self._context(self._shutdown, ProgressState()) as context:
+                review.restore(context, self.session(), entries, record)
+            for job in jobs:
+                self._publish(job, entries[job.id])
+
+    def submit(self, job_ids: Sequence[str]) -> None:
+        """Queue the ready jobs ``job_ids`` for import, in order."""
+        with self._review, self._lock:
+            jobs = [self._found(job_id) for job_id in dict.fromkeys(job_ids)]
+            if refused := [job for job in jobs if job.state is not JobState.READY]:
+                message = f"not ready: {_names(refused)}"
+                raise JobConflictError(message)
+            for job in jobs:
+                _ = job.progress.mark(JobState.IMPORT_QUEUED)
+                job.reason = ""
+            self._imports.extend(jobs)
+            self._undo = None
+            self._version += 1
+            self._changed.notify_all()
+
+    def cancel(self, job_ids: Sequence[str]) -> None:
+        """Cancel each of ``job_ids``; refused while one has begun importing."""
+        with self._lock:
+            jobs = [self._found(job_id) for job_id in dict.fromkeys(job_ids)]
+            if refused := [job for job in jobs if not _cancellable(job)]:
+                message = f"importing or ended: {_names(refused)}"
+                raise JobConflictError(message)
+            self._cancel(jobs)
+
+    def cancel_all(self) -> None:
+        """Cancel every job that has not begun importing."""
+        with self._lock:
+            self._cancel([job for job in self._jobs.values() if _cancellable(job)])
+
+    def clear(self) -> None:
+        """Remove the ended jobs from the queue."""
+        with self._lock:
+            ended = [job.id for job in self._jobs.values() if job.state in ENDED_STATES]
+            for job_id in ended:
+                del self._jobs[job_id]
+            self._version += 1
+
+    def session(self) -> QueueSession:
+        """Return the session of the queue, which opens the live library once."""
+        with self._session_lock:
+            if self._session is None:
+                self._session = self._open_session()
+            return self._session
+
+    def close(self) -> None:
+        """Stop as SIGTERM stops an import: the album in progress finishes.
+
+        Every other job is cancelled, and the lanes' threads are waited for.
+        """
+        with self._lock:
+            if not self._closing:
+                self._closing = True
+                self._cancel([job for job in self._jobs.values() if _cancellable(job)])
+                self._shutdown.receive(signal.SIGTERM)
+                self._changed.notify_all()
+        self._lane.join()
+        self._planning.shutdown(wait=True, cancel_futures=True)
+        if self._session is not None:
+            self._session.lookups.close()
+
+    def _plan(self, job: Job) -> None:
+        if job.state is not JobState.QUEUED:
+            return
+        try:
+            with self._dependencies.runtime.bound():
+                entry = self._planned(job)
+        except Exception as error:
+            log.exception("planning the job %s failed", job.id)
+            self._end(job, JobState.ERROR, text_label(str(error)))
+            return
+        if entry is None:
+            self._end(job, JobState.CANCELLED, "")
+        else:
+            with self._dependencies.runtime.bound():
+                self._publish(job, entry)
+
+    def _planned(self, job: Job) -> Entry | None:
+        """Return the job's planned entry; None once the job is cancelled."""
+        session = self.session()
+
+        def waiting() -> None:
+            _ = job.progress.mark(JobState.LOOKING_UP)
+
+        with self._context(job.shutdown, job.progress) as context:
+            planned = plan_release(context, session, job.release, None, waiting)
+            if job.shutdown.draining:
+                return None
+            entry = Entry(judged(context, planned))
+            if not job.progress.mark(JobState.PREPARING):
+                return None
+            prepare(context, session, entry, None)
+        return entry
+
+    @contextmanager
+    def _commanding(self, job_id: str) -> Generator[tuple[Job, Entry, AppContext]]:
+        """Hold the review for a command of the job ``job_id``, which is in review.
+
+        The command's context reports to the job's progress.
+        """
+        with self._review, self._dependencies.runtime.bound():
+            (job,) = self._reviewed([job_id])
+            entry = _entry(job)
+            self._undo = None
+            with self._context(self._shutdown, job.progress) as context:
+                yield job, entry, context
+
+    def _reviewed(self, job_ids: Iterable[str]) -> list[Job]:
+        """Return the jobs ``job_ids``; each must be in a review section."""
+        with self._lock:
+            jobs = [self._found(job_id) for job_id in dict.fromkeys(job_ids)]
+        if refused := [job for job in jobs if job.state not in REVIEW_STATES]:
+            message = f"not in review: {_names(refused)}"
+            raise JobConflictError(message)
+        return jobs
+
+    def _found(self, job_id: str) -> Job:
+        found = self._jobs.get(job_id)
+        if found is None:
+            raise UnknownJobError(job_id)
+        return found
+
+    def _publish(self, job: Job, entry: Entry) -> None:
+        """Publish the job's entry and its view, unless the job has ended."""
+        view = release_view(entry, self.session().library, {})
+        with self._lock:
+            if not job.progress.mark(JobState(section(entry))):
+                return
+            job.entry, job.view, job.folder = entry, view, album_folder(entry)
+            self._version += 1
+
+    def _end(self, job: Job, state: JobState, reason: str) -> None:
+        with self._lock:
+            if job.progress.mark(state):
+                job.reason = reason
+                self._version += 1
+
+    def _offer(self, genres: Iterable[str]) -> None:
+        """Offer each of ``genres`` that the pickers do not offer yet."""
+        offered = {genre_key(option.name) for option in self._picker(self.session())[0]}
+        with self._lock:
+            self._added.extend(g for g in genres if genre_key(g) not in offered)
+            self._version += 1
+
+    def _cancel(self, jobs: Iterable[Job]) -> None:
+        """Cancel ``jobs``; the caller holds the lock."""
+        for job in jobs:
+            if job.progress.mark(JobState.CANCELLED):
+                job.reason = ""
+                job.shutdown.receive(signal.SIGINT)
+                _ = self.log.write(f"{APP_NAME}: cancelled {job.name}\n")
+        self._imports = [job for job in self._imports if _cancellable(job)]
+        self._version += 1
+        self._changed.notify_all()
+
+    def _live(self) -> list[Job]:
+        return [job for job in self._jobs.values() if job.state not in ENDED_STATES]
+
+    def _places(self) -> dict[str, int]:
+        """Return the place of each queued job, and of each job queued for import."""
+        queued = [job for job in self._jobs.values() if job.state is JobState.QUEUED]
+        waiting = [self._importing] if self._importing is not None else []
+        lane = [
+            job
+            for job in (*waiting, *self._imports)
+            if job.state is JobState.IMPORT_QUEUED
+        ]
+        places = {job.id: place for place, job in enumerate(queued, start=1)}
+        places.update((job.id, place) for place, job in enumerate(lane, start=1))
+        return places
+
+    def _import_lane(self) -> None:
+        with self._dependencies.runtime.bound():
+            self._import_each()
+
+    def _import_each(self) -> None:
+        while (job := self._next_import()) is not None:
+            try:
+                result = self._import(job)
+            except Exception as error:
+                log.exception("importing the job %s failed", job.id)
+                self._end(job, JobState.ERROR, text_label(str(error)))
+            else:
+                if result is not None:
+                    self._finish(job, result)
+            finally:
+                with self._lock:
+                    self._importing = None
+
+    def _next_import(self) -> Job | None:
+        """Wait for the next job queued for import; None once the queue closes."""
+        with self._lock:
+            _ = self._changed.wait_for(lambda: self._closing or bool(self._imports))
+            if self._closing:
+                return None
+            self._importing = self._imports.pop(0)
+            return self._importing
+
+    def _import(self, job: Job) -> AlbumResult | None:
+        """Import the job's album, waiting while another process holds the lock.
+
+        None means that the job was cancelled, or the queue closed, first.
+        """
+        session = self.session()
+        with self._context(self._shutdown, job.progress) as context:
+            while self._waits(job):
+                try:
+                    with mutating(context, lambda: session.library, dry_run=False):
+                        if not self._begins(job):
+                            return None
+                        return import_album(
+                            context, session, _entry(job), job.progress.album
+                        )
+                except LockHeldError:
+                    self._locked(job)
+        return None
+
+    def _waits(self, job: Job) -> bool:
+        """Return whether the job still waits for its import."""
+        with self._lock:
+            if self._closing and job.progress.mark(JobState.CANCELLED):
+                job.reason = CLOSED
+                self._version += 1
+            return job.state is JobState.IMPORT_QUEUED
+
+    def _begins(self, job: Job) -> bool:
+        with self._lock:
+            if job.state is not JobState.IMPORT_QUEUED:
+                return False
+            _ = job.progress.mark(JobState.IMPORTING)
+            job.reason = ""
+            self._version += 1
+            return True
+
+    def _locked(self, job: Job) -> None:
+        """Say why the job waits, and wait a while, or until the queue changes."""
+        with self._lock:
+            if job.reason != LOCKED:
+                job.reason = LOCKED
+                self._version += 1
+            _ = self._changed.wait(LOCK_POLL_SECONDS)
+
+    def _finish(self, job: Job, result: AlbumResult) -> None:
+        """End the job as its import ended, once its added genres are known."""
+        with self._lock:
+            added = list(self._added)
+        if genres := kept_genres(added, result.genres):
+            try:
+                _ = self._dependencies.settings.add_known_genres(genres)
+            except ConfigError as error:
+                _ = self.log.write(f"{APP_NAME}: {error}\n")
+        with self._lock:
+            _ = job.progress.mark(result.state)
+            job.reason = result.reason
+            if result.state is JobState.IMPORTED:
+                self._imported += 1
+            self._version += 1
+
+    def _picker(self, session: QueueSession) -> tuple[list[GenreOption], list[str]]:
+        """Return the pickers' options, computed again as the library or genres grow."""
+        with self._lock:
+            key = (len(self._added), self._imported)
+            options, added = self._options, list(self._added)
+        if options is not None and options[0] == key:
+            return options[1], options[2]
+        settings = self._dependencies.settings.load()
+        with self._dependencies.runtime.bound():
+            genres, categories = picker_options(settings, session.library, added)
+        with self._lock:
+            self._options = (key, genres, categories)
+        return genres, categories
+
+    def _open_session(self) -> QueueSession:
+        runtime = self._dependencies.runtime
+        with self._context(self._shutdown, ProgressState()) as context:
+            sources = Sources.of(context.sources).loaded(runtime.loaded_plugins())
+        library, importer = runtime.open_importer()
+
+        def copying() -> AppContext:
+            return self._context(self._shutdown, ProgressState())
+
+        lookups = LookupLane(runtime, sources, copying, lambda: self._imported)
+        return QueueSession(sources, library, importer, lookups)
+
+    def _context(
+        self, shutdown: ShutdownController, progress: ProgressState
+    ) -> AppContext:
+        settings = self._dependencies.settings.load()
+        io = ContextIO(
+            settings, shutdown, self.log, progress, self._started, self._slots
+        )
+        return self._dependencies.contexts(io)
+
+    def _notify(self, notice: str) -> None:
+        _ = self.log.write(f"{APP_NAME}: {notice}\n")
+
+
+def _ignore(notice: str) -> None:
+    del notice
+
+
+def _cancellable(job: Job) -> bool:
+    return job.state is not JobState.IMPORTING and job.state not in ENDED_STATES
+
+
+def _entry(job: Job) -> Entry:
+    if job.entry is None:
+        raise TypeError(job)
+    return job.entry
+
+
+def _entries(jobs: Iterable[Job]) -> dict[str, Entry]:
+    return {job.id: _entry(job) for job in jobs}
+
+
+def _names(jobs: Sequence[Job]) -> str:
+    return ", ".join(job.name for job in jobs)
+
+
+def _shared(jobs: Iterable[Job]) -> dict[Path, list[str]]:
+    """Return the names of the ready jobs by their album folder."""
+    shared: dict[Path, list[str]] = {}
+    for job in jobs:
+        if job.folder is not None and job.state is JobState.READY:
+            shared.setdefault(job.folder, []).append(job.name)
+    return shared
+
+
+def _job_view(job: Job, place: int | None, shared: dict[Path, list[str]]) -> JobView:
+    view = job.view
+    preview = view.preview
+    if preview is not None and job.folder is not None:
+        others = [name for name in shared.get(job.folder, []) if name != job.name]
+        view = view.model_copy(
+            update={"preview": preview.model_copy(update={"shared_with": others})}
+        )
+    stage = job.progress.stage
+    return JobView(
+        id=job.id,
+        state=stage.state,
+        place=place,
+        done=stage.done,
+        total=stage.total,
+        reason=job.reason,
+        release=view,
+    )
+
+
+def _progress_view(job: Job, place: int | None) -> JobProgressView:
+    stage = job.progress.stage
+    return JobProgressView(
+        id=job.id, state=stage.state, place=place, done=stage.done, total=stage.total
+    )

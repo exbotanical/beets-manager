@@ -1,10 +1,9 @@
-import { badge, expectReview, row } from './app.ts'
+import { badge, expectPlanned, row, SECTION } from './app.ts'
 import { expect, test } from './fixtures.ts'
 import { IMPORTABLE, NOT_IMPORTABLE, READY, UNDECODABLE } from './names.ts'
 
 import type { Locator, Page } from '@playwright/test'
 
-const SECTION = /^(failed|ready|unidentified)$/
 const REICH = IMPORTABLE.filter(name => name.startsWith('Steve Reich'))
 
 function folderDetail(page: Page): Locator {
@@ -44,7 +43,7 @@ test('Select all matching selects only the filtered rows', async ({ page }) => {
     }
 })
 
-test('a shift-click selects the range and Import selected runs only those releases', async ({
+test('a shift-click selects the range and Import selected queues only those releases', async ({
     page,
 }) => {
     const chosen = IMPORTABLE.slice(0, 4)
@@ -54,7 +53,7 @@ test('a shift-click selects the range and Import selected runs only those releas
         await expect(checkbox(page, name)).toBeChecked({ checked: chosen.includes(name) })
     }
     await page.getByTestId('import-selected').click()
-    await expectReview(page)
+    await expectPlanned(page, chosen)
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(
             chosen.includes(name) ? SECTION : 'pending',
@@ -62,15 +61,13 @@ test('a shift-click selects the range and Import selected runs only those releas
     }
 })
 
-test('Import all runs every importable release', async ({ page }) => {
+test('Import all queues every importable release', async ({ page }) => {
     await page.getByTestId('import-all').click()
-    await expectReview(page)
-    for (const name of IMPORTABLE) {
-        await expect(badge(page, name)).toHaveText(SECTION)
-    }
+    await expectPlanned(page)
+    await expect(page.getByTestId('import-all')).toBeDisabled()
 })
 
-test('a click on a name opens its folder detail, and Import this folder runs it alone', async ({
+test('a click on a name opens its folder detail, and Import this folder queues it alone', async ({
     page,
 }) => {
     await row(page, READY).locator('button.link').click()
@@ -79,7 +76,7 @@ test('a click on a name opens its folder detail, and Import this folder runs it 
     await expect(pane.getByTestId('no-cached-plan')).toBeVisible()
     await expect(pane.getByTestId('files')).toContainText('Audio')
     await pane.getByTestId('import-folder').click()
-    await expectReview(page)
+    await expectPlanned(page, [READY])
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(name === READY ? 'ready' : 'pending')
     }
@@ -153,7 +150,7 @@ test('Shift+A selects the matching rows and i imports them', async ({ page }) =>
     await filter.fill('')
     await filter.blur()
     await page.keyboard.press('i')
-    await expectReview(page)
+    await expectPlanned(page, REICH)
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(
             REICH.includes(name) ? SECTION : 'pending',
@@ -161,12 +158,9 @@ test('Shift+A selects the matching rows and i imports them', async ({ page }) =>
     }
 })
 
-test('Shift+I imports every importable release', async ({ page }) => {
+test('Shift+I queues every importable release', async ({ page }) => {
     await page.keyboard.press('Shift+I')
-    await expectReview(page)
-    for (const name of IMPORTABLE) {
-        await expect(badge(page, name)).toHaveText(SECTION)
-    }
+    await expectPlanned(page)
 })
 
 test('a state shows what it means in a tooltip on hover and on focus', async ({

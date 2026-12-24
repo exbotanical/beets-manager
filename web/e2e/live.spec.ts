@@ -1,10 +1,8 @@
-import { badge, badges, expectReview, openDetail, startAll } from './app.ts'
+import { badge, badges, expectPlanned, openDetail, SECTION, startAll } from './app.ts'
 import { expect, test } from './fixtures.ts'
-import { IMPORTABLE, READY } from './names.ts'
+import { IMPORTABLE, INFECTED, READY } from './names.ts'
 
 import type { Locator, Page } from '@playwright/test'
-
-const SECTION = /^(failed|ready|unidentified)$/
 
 async function animationOf(element: Locator): Promise<string> {
     return element.evaluate(node => getComputedStyle(node).animationName)
@@ -24,8 +22,8 @@ function meters(page: Page, label: string, meter: string): Locator {
         .locator(meter)
 }
 
-test('each row shows its stage while the run plans', async ({ page, launchServer }) => {
-    // One worker moves one file at a time, so one row is at each gate.
+test('each row shows its stage while its job plans', async ({ page, launchServer }) => {
+    // One worker plans one job at a time, so one row is at each gate.
     const server = await launchServer(['resources.workers = 1'])
     await server.setGate('hashing', true)
     await startAll(page, server)
@@ -33,6 +31,13 @@ test('each row shows its stage while the run plans', async ({ page, launchServer
     await expect(hashing).toHaveCount(1)
     await expect(meters(page, 'hashing', 'progress.meter[value="0"]')).toHaveCount(1)
     await expect(badges(page, 'queued')).toHaveCount(IMPORTABLE.length - 1)
+    await expect(page.locator('[data-test^=place-]')).toHaveText(
+        Array.from(
+            { length: IMPORTABLE.length - 1 },
+            (_, index) => `#${String(index + 1)}`,
+        ),
+        { useInnerText: true },
+    )
     await server.setGate('checking', true)
     await server.setGate('hashing', false)
     await expect(badges(page, 'checking')).toHaveCount(1)
@@ -48,7 +53,7 @@ test('each row shows its stage while the run plans', async ({ page, launchServer
     await expect(lookingUp(page)).toHaveCount(1)
     await expect(meters(page, 'looking up', 'progress.meter:not([value])')).toHaveCount(1)
     await server.setGate('looking up releases', false)
-    await expectReview(page)
+    await expectPlanned(page)
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(SECTION)
     }
@@ -56,8 +61,9 @@ test('each row shows its stage while the run plans', async ({ page, launchServer
 
 test('a pending destination shows its template until the lookup resolves it', async ({
     page,
-    server,
+    launchServer,
 }) => {
+    const server = await launchServer(['resources.workers = 1'])
     await server.setGate('looking up releases', true)
     await startAll(page, server)
     await expect(lookingUp(page)).toHaveCount(1)
@@ -75,8 +81,9 @@ test('a pending destination shows its template until the lookup resolves it', as
 
 test('reduced motion stops the shimmer and the meter animation', async ({
     page,
-    server,
+    launchServer,
 }) => {
+    const server = await launchServer(['resources.workers = 1'])
     await server.setGate('looking up releases', true)
     await startAll(page, server)
     await expect(lookingUp(page)).toHaveCount(1)
@@ -89,28 +96,25 @@ test('reduced motion stops the shimmer and the meter animation', async ({
     expect(await animationOf(meter)).toBe('none')
 })
 
-test('Stop drains the run and the button then reads Abort', async ({ page, server }) => {
+test('a job whose checks end waits for the lookup lane as looking up, never as a finished stage', async ({
+    page,
+    launchServer,
+}) => {
+    // Every job plans at once; the lookups run one at a time.
+    const server = await launchServer([
+        `resources.workers = ${String(IMPORTABLE.length)}`,
+    ])
     await server.setGate('looking up releases', true)
     await startAll(page, server)
-    await expect(lookingUp(page)).toHaveCount(1)
-    const stop = page.getByTestId('stop')
-    const controls = page.getByTestId('run-controls')
-    await stop.click()
-    await expect(stop).toHaveText('Abort')
-    await expect(page.locator('pre.log')).toContainText('press Stop again to abort')
-    await expect(controls).toContainText('planning')
+    // The infected release fails its malware check, and its lookup is blocked.
+    const lookups = IMPORTABLE.filter(name => name !== INFECTED)
+    for (const name of lookups) {
+        await expect(badge(page, name)).toHaveText('looking up')
+    }
+    await expect(badge(page, INFECTED)).toHaveText('failed')
+    for (const finished of ['hashing', 'checking', 'scanning for malware', 'queued']) {
+        await expect(badges(page, finished)).toHaveCount(0)
+    }
     await server.setGate('looking up releases', false)
-    await expect(controls).toContainText('The run is finished.')
-    await expect(page.getByRole('link', { name: 'Review' })).toHaveCount(0)
-})
-
-test('Abort ends a run that is still looking up', async ({ page, server }) => {
-    await server.setGate('looking up releases', true)
-    await startAll(page, server)
-    await expect(lookingUp(page)).toHaveCount(1)
-    const stop = page.getByTestId('stop')
-    await stop.click()
-    await expect(stop).toHaveText('Abort')
-    await stop.click()
-    await expect(page.getByTestId('run-controls')).toContainText('The run is finished.')
+    await expectPlanned(page)
 })

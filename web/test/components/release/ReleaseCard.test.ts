@@ -7,12 +7,14 @@ import { client } from '../../../src/api/generated/client.gen'
 import ReleaseCard from '../../../src/components/release/ReleaseCard.vue'
 import {
     folderDetail,
+    jobView,
     pending,
+    queueView,
     readyRelease,
     resolved,
-    runView,
 } from '../../support/views'
 
+import type { JobState } from '../../../src/api/events'
 import type { ReleaseView } from '../../../src/api/generated/types.gen'
 
 const PLANNING = readyRelease('a', {
@@ -39,11 +41,13 @@ function serving(): void {
     })
 }
 
+// A job outside its review, such as one that imports, cannot be edited.
 function card(release: ReleaseView, editable: boolean) {
     serving()
-    const run = runView({ releases: [release] })
+    const state: JobState = editable ? 'ready' : 'importing'
+    const job = jobView(release, { state })
     return mount(ReleaseCard, {
-        props: { release, run, editable },
+        props: { job, queue: queueView({ jobs: [job] }) },
         attachTo: document.body,
         global: { plugins: [createPinia(), PiniaColada] },
     })
@@ -91,7 +95,7 @@ describe('ReleaseCard', () => {
         const release = readyRelease('a', {
             destination: [resolved('Jazz'), resolved('Drumming')],
         })
-        await wrapper.setProps({ release })
+        await wrapper.setProps({ job: jobView(release) })
         expect(wrapper.get('[data-test=destination]').text()).toBe('Jazz/Drumming')
         wrapper.unmount()
     })
@@ -100,6 +104,16 @@ describe('ReleaseCard', () => {
         const wrapper = card(readyRelease(), true)
         await wrapper.get('[data-test=close]').trigger('click')
         expect(wrapper.emitted('close')).toEqual([[]])
+        wrapper.unmount()
+    })
+
+    it('offers no Import this release checkbox, and offers Replace', () => {
+        const wrapper = card(readyRelease(), true)
+        expect([
+            wrapper.find('[data-test=include]').exists(),
+            wrapper.find('[data-test=replace]').exists(),
+            wrapper.text().includes('Import this release'),
+        ]).toEqual([false, true, false])
         wrapper.unmount()
     })
 

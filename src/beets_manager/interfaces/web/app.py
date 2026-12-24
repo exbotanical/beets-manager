@@ -9,7 +9,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from beets_manager.interfaces.web.covers import covers_router
 from beets_manager.interfaces.web.folders import folders_router
-from beets_manager.interfaces.web.runs import runs_router
+from beets_manager.interfaces.web.jobs import jobs_router
 from beets_manager.interfaces.web.security import RequestGuard, SecurityHeaders
 from beets_manager.interfaces.web.settings import settings_router
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from beets_manager.interfaces.web.services import Services
 
 # The paths of the pages, each of which the single-page app routes.
-PAGES = ("/", "/run/review", "/settings")
+PAGES = ("/", "/review", "/settings")
 
 
 def create_app(
@@ -42,7 +42,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         yield
-        await asyncio.to_thread(services.runs.close)
+        await asyncio.to_thread(services.queue.close)
 
     app = FastAPI(
         lifespan=lifespan,
@@ -56,7 +56,7 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.add_middleware(SecurityHeaders)
     app.include_router(folders_router(services))
-    app.include_router(runs_router(services))
+    app.include_router(jobs_router(services))
     app.include_router(settings_router(services))
     app.include_router(covers_router(services))
     app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")

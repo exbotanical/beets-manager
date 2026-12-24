@@ -1,30 +1,53 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
-import { postSubmit } from '../api/generated/sdk.gen'
+import { ApiError } from '../api/client'
+import { postImport } from '../api/generated/sdk.gen'
+import ActionButton from '../components/common/ActionButton.vue'
 import NameLabel from '../components/common/NameLabel.vue'
-import { useRunStore } from '../stores/run'
+import { useQueueStore } from '../stores/queue'
 
-import type { ComponentView, ReleaseView } from '../api/generated/types.gen'
+import type { ComponentView, JobView } from '../api/generated/types.gen'
 
-const store = useRunStore()
+// The review of the jobs that the home view selected, which `?jobs=` names; Import
+// queues the ready ones for import and changes no other job.
+const store = useQueueStore()
+const route = useRoute()
 const router = useRouter()
+const refused = ref<null | string>(null)
 
-const ready = computed(() =>
-    (store.view?.releases ?? []).filter(release => release.section === 'ready'),
+const named = computed(() => {
+    const { jobs } = route.query
+    return new Set(typeof jobs === 'string' && jobs !== '' ? jobs.split(',') : [])
+})
+const selected = computed(() =>
+    (store.view?.jobs ?? []).filter(job => named.value.has(job.id)),
 )
-const included = computed(() => ready.value.filter(release => release.choice?.include))
-const skipped = computed(() =>
-    ready.value.filter(release => release.choice?.include === false),
+const ready = computed(() => selected.value.filter(job => job.state === 'ready'))
+const unready = computed(() => selected.value.filter(job => job.state !== 'ready'))
+const count = computed(() =>
+    ready.value.length === 1 ? '1 release' : `${String(ready.value.length)} releases`,
 )
 
-function overrides(release: ReleaseView): ComponentView[] {
-    return release.components.filter(component => component.overridden)
+function overrides(job: JobView): ComponentView[] {
+    return job.release.components.filter(component => component.overridden)
 }
 
 async function submit(): Promise<void> {
-    await postSubmit({ body: {}, throwOnError: true })
+    refused.value = null
+    try {
+        await postImport({
+            body: { jobs: ready.value.map(job => job.id) },
+            throwOnError: true,
+        })
+    } catch (error) {
+        if (!(error instanceof ApiError)) {
+            throw error
+        }
+        refused.value = error.message
+        return
+    }
     await router.push('/')
 }
 </script>
@@ -34,55 +57,60 @@ async function submit(): Promise<void> {
         <div class="panel-head">
             <h1 class="panel-title">Review</h1>
             <p v-if="store.view" class="panel-meta">
-                {{ included.length }} to import, {{ skipped.length }} skipped
+                {{ ready.length }} to import, {{ unready.length }} not ready
             </p>
         </div>
         <div class="panel-body">
             <p v-if="!store.view" class="review-empty" aria-busy="true">
                 <span class="skeleton" />
             </p>
-            <p v-else-if="included.length === 0" class="review-empty">
-                No release is ready to import.
+            <p v-else-if="ready.length === 0" class="review-empty">
+                No selected release is ready to import.
             </p>
             <ul v-else class="review-list">
                 <li
-                    v-for="release in included"
-                    :key="release.id"
+                    v-for="job in ready"
+                    :key="job.id"
                     class="review-item"
-                    :data-test="`review-${release.id}`"
+                    :data-test="`review-${job.release.id}`"
                 >
                     <h2 class="review-title">
                         <NameLabel
-                            :name="release.name"
-                            :not-utf8="release.not_utf8"
-                            :raw-name="release.raw_name"
+                            :name="job.release.name"
+                            :not-utf8="job.release.not_utf8"
+                            :raw-name="job.release.raw_name"
                         />
                     </h2>
-                    <dl v-if="release.choice" class="facts review-facts">
+                    <dl v-if="job.release.choice" class="facts review-facts">
                         <div class="fact">
                             <dt>Category</dt>
-                            <dd>{{ release.choice.category || 'None' }}</dd>
+                            <dd>{{ job.release.choice.category || 'None' }}</dd>
                         </div>
                         <div class="fact">
                             <dt>Genres</dt>
-                            <dd>{{ release.choice.genres.join(', ') || 'None' }}</dd>
+                            <dd data-test="review-genres">
+                                {{ job.release.choice.genres.join(', ') || 'None' }}
+                            </dd>
                         </div>
-                        <div v-if="release.preview?.replacement" class="fact fact-wide">
+                        <div
+                            v-if="job.release.preview?.replacement"
+                            class="fact fact-wide"
+                        >
                             <dt>
                                 {{
-                                    release.choice.replace
+                                    job.release.choice.replace
                                         ? 'Replaces'
                                         : 'Does not replace'
                                 }}
                             </dt>
-                            <dd>{{ release.preview.replacement.album }}</dd>
+                            <dd>{{ job.release.preview.replacement.album }}</dd>
                         </div>
-                        <div v-if="overrides(release).length > 0" class="fact fact-wide">
+                        <div v-if="overrides(job).length > 0" class="fact fact-wide">
                             <dt>Overrides</dt>
                             <dd>
                                 <ul class="plain-list">
                                     <li
-                                        v-for="component in overrides(release)"
+                                        v-for="component in overrides(job)"
                                         :key="component.name"
                                     >
                                         <code>{{ component.name }}</code>
@@ -96,18 +124,27 @@ async function submit(): Promise<void> {
                     </dl>
                 </li>
             </ul>
-            <template v-if="skipped.length > 0">
-                <h2 class="change-title review-skipped-title">Skipped in the review</h2>
-                <ul class="plain-list" data-test="skipped">
-                    <li v-for="release in skipped" :key="release.id">
-                        {{ release.name }}
+            <template v-if="unready.length > 0">
+                <h2 class="change-title review-skipped-title">
+                    Not ready, so not imported
+                </h2>
+                <ul class="plain-list" data-test="unready">
+                    <li v-for="job in unready" :key="job.id">
+                        {{ job.release.name }}: {{ job.state }}
                     </li>
                 </ul>
             </template>
+            <p v-if="refused" class="error" role="alert">{{ refused }}</p>
             <div class="form-actions">
-                <button type="button" class="btn btn-primary" @click="submit">
-                    Submit
-                </button>
+                <ActionButton
+                    test="import-ready"
+                    primary
+                    :enabled="ready.length > 0"
+                    reason="No selected release is ready to import."
+                    @act="submit"
+                >
+                    Import {{ count }}
+                </ActionButton>
                 <button type="button" class="btn" @click="router.push('/')">Back</button>
             </div>
         </div>

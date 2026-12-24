@@ -1,13 +1,15 @@
 import { expect } from '@playwright/test'
 
-import { READY, WARNED } from './names.ts'
+import { IMPORTABLE, READY, WARNED } from './names.ts'
 
 import type { E2eServer } from './server.ts'
 import type { Locator, Page } from '@playwright/test'
 
 const CSP_PREFIX = 'CSP:'
-// How long a run may plan: every worker's server plans its releases at once.
-const PLANNING_MS = 30_000
+// How long the jobs may plan: every worker's server plans its releases at once.
+export const PLANNING_MS = 30_000
+// The states of a job in review.
+export const SECTION = /^(failed|ready|unidentified)$/
 const SENTINEL = 'sentinel'
 
 /** The content security policy violations of a page, and its responses without one. */
@@ -52,16 +54,31 @@ export async function startAll(page: Page, server: E2eServer): Promise<void> {
     await page.getByTestId('import-all').click()
 }
 
-/** Waits until the run has planned its releases and offers its review. */
-export async function expectReview(page: Page): Promise<void> {
-    await expect(page.getByRole('link', { name: 'Review' })).toBeVisible({
-        timeout: PLANNING_MS,
-    })
+/** Waits until the job of each of `names` is planned and in review. */
+export async function expectPlanned(
+    page: Page,
+    names: readonly string[] = IMPORTABLE,
+): Promise<void> {
+    for (const name of names) {
+        await expect(badge(page, name)).toHaveText(SECTION, { timeout: PLANNING_MS })
+    }
 }
 
 export async function reviewAll(page: Page, server: E2eServer): Promise<void> {
     await startAll(page, server)
-    await expectReview(page)
+    await expectPlanned(page)
+}
+
+/** Selects the rows of `names`, and opens the review of those in review. */
+export async function reviewSelected(
+    page: Page,
+    names: readonly string[],
+): Promise<void> {
+    for (const name of names) {
+        await row(page, name).getByRole('checkbox').check()
+    }
+    await page.getByTestId('review-selected').click()
+    await expect(page.getByRole('heading', { name: 'Review', exact: true })).toBeVisible()
 }
 
 export async function openDetail(page: Page, name: string): Promise<Locator> {

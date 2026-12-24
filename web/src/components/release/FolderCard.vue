@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import { useFolderDetail } from '../../queries/folders'
+import ActionButton from '../common/ActionButton.vue'
 import CoverImage from '../common/CoverImage.vue'
 import NameLabel from '../common/NameLabel.vue'
 import TruncatedText from '../common/TruncatedText.vue'
@@ -14,15 +15,14 @@ import FolderFiles from './FolderFiles.vue'
 
 import type { TableRow } from '../table/rows'
 
-// The detail of a folder outside a run: its state, its cached checks, its cached
-// match, and its files; an importable folder offers its import.
-// `blocked` says why no folder can be imported now; null when one can.
-const props = defineProps<{ row: TableRow; blocked: null | string }>()
+// The detail of a folder without a live job: its state, its cached checks, its
+// cached match, and its files; an importable folder offers to queue its job.
+const props = defineProps<{ row: TableRow }>()
 const emit = defineEmits<{ import: [id: string]; previous: []; next: []; close: [] }>()
 
 const folder = useFolderDetail(() => props.row.id)
 const detail = computed(() => folder.data.value ?? null)
-const offered = computed(() => props.blocked === null && importable(props.row))
+const offered = computed(() => importable(props.row))
 </script>
 
 <template>
@@ -62,24 +62,15 @@ const offered = computed(() => props.blocked === null && importable(props.row))
                 {{ row.reason }}
             </p>
             <div class="detail-actions">
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    data-test="import-folder"
-                    :disabled="!offered"
-                    :aria-describedby="blocked ? 'folder-import-blocked' : undefined"
-                    @click="emit('import', row.id)"
+                <ActionButton
+                    test="import-folder"
+                    primary
+                    :enabled="offered"
+                    reason="It is not a release that can be imported."
+                    @act="emit('import', row.id)"
                 >
                     Import this folder
-                </button>
-                <p
-                    v-if="blocked"
-                    id="folder-import-blocked"
-                    class="field-source"
-                    data-test="folder-import-blocked"
-                >
-                    {{ blocked }}
-                </p>
+                </ActionButton>
             </div>
             <template v-if="detail">
                 <dl v-if="detail.match" class="facts">

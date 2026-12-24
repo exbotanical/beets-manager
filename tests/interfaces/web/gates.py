@@ -1,6 +1,7 @@
-"""Pauses a run of the browser tests' server at the first file of a phase.
+"""The endpoints of the browser tests' server that only the tests use.
 
-The run goes on when the test opens the phase's gate.
+A gate pauses each job at the first file of a phase; the job goes on when the
+test opens the phase's gate, or once it is cancelled.
 """
 
 import dataclasses
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
     from music_manager_runtime.progress import ProgressSnapshot
     from music_manager_runtime.signals import ShutdownController
 
-    from beets_manager.interfaces.web.run.io import ContextFactory
+    from beets_manager.interfaces.web.queue.io import ContextFactory
 
 POLL_SECONDS = 0.05
 
@@ -41,7 +42,7 @@ class Gates:
             gate.set()
 
     def wait(self, phase: str | None, shutdown: ShutdownController) -> None:
-        """Wait while the gate of ``phase`` is closed and the run and server go on."""
+        """Wait while the gate of ``phase`` is closed and the job and server go on."""
         if phase is None:
             return
         with self._lock:
@@ -49,7 +50,7 @@ class Gates:
         if gate is None:
             return
         while not gate.wait(POLL_SECONDS):
-            if shutdown.aborting or self._stopping():
+            if shutdown.draining or self._stopping():
                 return
 
 
@@ -97,7 +98,7 @@ class GatedProgress(ProgressState):
 
 
 def gated_contexts(contexts: ContextFactory, gates: Gates) -> ContextFactory:
-    """Return ``contexts`` with each run's progress behind ``gates``."""
+    """Return ``contexts`` with each job's progress behind ``gates``."""
     return lambda io: contexts(
         dataclasses.replace(io, progress=GatedProgress(io.progress, gates, io.shutdown))
     )

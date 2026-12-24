@@ -4,9 +4,8 @@ import { ref } from 'vue'
 import { ApiError } from '../../api/client'
 import { postIdentify } from '../../api/generated/sdk.gen'
 
-import type { ReleaseView } from '../../api/generated/types.gen'
-
-const props = defineProps<{ release: ReleaseView; sources: string }>()
+// `match` is the release's best candidate, if any.
+const props = defineProps<{ job: string; match: null | string; sources: string }>()
 
 const answer = ref('')
 const refused = ref<null | string>(null)
@@ -15,7 +14,7 @@ async function identify(): Promise<void> {
     refused.value = null
     try {
         await postIdentify({
-            path: { release: props.release.id },
+            path: { job: props.job },
             body: { answer: answer.value },
             throwOnError: true,
         })
@@ -30,10 +29,10 @@ async function identify(): Promise<void> {
 
 <template>
     <form class="field identify" @submit.prevent="identify">
-        <dl v-if="release.match" class="facts">
+        <dl v-if="match" class="facts">
             <div class="fact fact-wide">
                 <dt>Best candidate</dt>
-                <dd>{{ release.match }}</dd>
+                <dd>{{ match }}</dd>
             </div>
         </dl>
         <label class="form-row">
