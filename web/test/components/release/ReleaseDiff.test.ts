@@ -13,13 +13,62 @@ function diff(shown: PreviewView = preview()) {
     })
 }
 
+/** Mounts the diff, with every file's changes opened by Expand all. */
+async function opened(shown: PreviewView = preview()) {
+    const wrapper = diff(shown)
+    await wrapper.get('[data-test=toggle-files]').trigger('click')
+    return wrapper
+}
+
 function tags(wrapper: ReturnType<typeof diff>): string[] {
     return wrapper.findAll('[data-test=tag-row] th').map(cell => cell.text())
 }
 
+function twoFiles(): PreviewView {
+    const [file] = preview().files
+    if (!file) {
+        throw new Error('a file was expected')
+    }
+    return preview({ files: [file, { ...file, source: '02.flac' }] })
+}
+
 describe('ReleaseDiff', () => {
+    it('starts with each file collapsed, and Expand all opens every file', async () => {
+        const wrapper = diff(twoFiles())
+        const toggle = wrapper.get('[data-test=toggle-files]')
+        const before = [toggle.text(), tags(wrapper).length]
+        await toggle.trigger('click')
+        expect([before, [toggle.text(), tags(wrapper)]]).toEqual([
+            ['Expand all', 0],
+            ['Collapse all', ['genres', 'title', 'genres', 'title']],
+        ])
+        wrapper.unmount()
+    })
+
+    it('Collapse all closes every file once each is open', async () => {
+        const wrapper = await opened(twoFiles())
+        await wrapper.get('[data-test=toggle-files]').trigger('click')
+        expect([wrapper.get('[data-test=toggle-files]').text(), tags(wrapper)]).toEqual([
+            'Expand all',
+            [],
+        ])
+        wrapper.unmount()
+    })
+
+    it('reads Collapse all once the user opens the last closed file by hand', async () => {
+        const wrapper = diff(twoFiles())
+        for (const summary of wrapper.findAll('.file-summary')) {
+            await summary.trigger('click')
+        }
+        expect([
+            wrapper.get('[data-test=toggle-files]').text(),
+            tags(wrapper).length,
+        ]).toEqual(['Collapse all', 4])
+        wrapper.unmount()
+    })
+
     it('shows the normalized tags first and the raw tags behind the toggle', async () => {
-        const wrapper = diff()
+        const wrapper = await opened()
         const normalized = tags(wrapper)
         await wrapper.get('[data-test=tag-view-raw]').trigger('click')
         expect([normalized, tags(wrapper)]).toEqual([
@@ -29,8 +78,8 @@ describe('ReleaseDiff', () => {
         wrapper.unmount()
     })
 
-    it('marks each row with its change and the changed characters', () => {
-        const wrapper = diff()
+    it('marks each row with its change and the changed characters', async () => {
+        const wrapper = await opened()
         const changed = wrapper.get('[data-test=tag-row][data-change=changed]')
         expect([
             wrapper.findAll('[data-change=added]').length,
@@ -52,7 +101,7 @@ describe('ReleaseDiff', () => {
         wrapper.unmount()
     })
 
-    it('shows markup in a tag value as text', () => {
+    it('shows markup in a tag value as text', async () => {
         const [file] = preview().files
         if (!file) {
             throw new Error('a file was expected')
@@ -63,8 +112,8 @@ describe('ReleaseDiff', () => {
             after: ['<img src=x>'],
             change: 'added',
         }
-        const wrapper = diff(preview({ files: [{ ...file, tags: [row] }] }))
-        expect(wrapper.find('img').exists()).toBe(false)
+        const wrapper = await opened(preview({ files: [{ ...file, tags: [row] }] }))
+        expect([tags(wrapper), wrapper.find('img').exists()]).toEqual([['title'], false])
         wrapper.unmount()
     })
 
@@ -74,7 +123,7 @@ describe('ReleaseDiff', () => {
         wrapper.unmount()
     })
 
-    it('lets a tag key wrap only after an underscore', () => {
+    it('lets a tag key wrap only after an underscore', async () => {
         const [file] = preview().files
         if (!file) {
             throw new Error('a file was expected')
@@ -85,7 +134,7 @@ describe('ReleaseDiff', () => {
             after: ['x'],
             change: 'added',
         }
-        const wrapper = diff(preview({ files: [{ ...file, tags: [row] }] }))
+        const wrapper = await opened(preview({ files: [{ ...file, tags: [row] }] }))
         const key = wrapper.get('[data-test=tag-row] th')
         expect([key.text(), key.element.innerHTML.replaceAll(/<!--.*?-->/g, '')]).toEqual(
             ['mb_releasegroupid', 'mb_<wbr>releasegroupid<wbr>'],

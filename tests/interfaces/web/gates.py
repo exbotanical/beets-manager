@@ -1,7 +1,8 @@
 """The endpoints of the browser tests' server that only the tests use.
 
 A gate pauses each job at the first file of a phase; the job goes on when the
-test opens the phase's gate, or once it is cancelled.
+test opens the phase's gate, or once it is cancelled. The albums endpoint lists
+the library's albums, which the pages do not show.
 """
 
 import dataclasses
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from music_manager_runtime.signals import ShutdownController
 
     from beets_manager.interfaces.web.queue.io import ContextFactory
+    from tests.beets_env import BeetsEnv
 
 POLL_SECONDS = 0.05
 
@@ -115,5 +117,24 @@ def gates_router(gates: Gates) -> APIRouter:
     @router.put("/e2e/gates", status_code=204)
     def put_gate(change: GateChange) -> None:
         gates.set(change.phase, closed=change.closed)
+
+    return router
+
+
+class LibraryAlbum(BaseModel):
+    album: str
+    genres: list[str]
+
+
+def library_router(env: BeetsEnv) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/e2e/albums")
+    def get_albums() -> list[LibraryAlbum]:
+        """Return each album of the library and its genres, in their order."""
+        return [
+            LibraryAlbum(album=album.album, genres=list(album.genres))
+            for album in env.open().albums()
+        ]
 
     return router

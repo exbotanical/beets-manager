@@ -876,6 +876,7 @@ progress.meter:indeterminate::-moz-progress-bar {
     font-size: 11px;
     color: var(--text-3);
 }
+.chip-move,
 .chip-remove {
     display: inline-grid;
     place-items: center;
@@ -886,9 +887,16 @@ progress.meter:indeterminate::-moz-progress-bar {
     background: none;
     color: var(--text-3);
 }
+.chip-move .icon,
 .chip-remove .icon {
     width: 12px;
     height: 12px;
+}
+.chip-move:disabled {
+    opacity: 0.4;
+}
+.chip[draggable='true'] {
+    cursor: grab;
 }
 .suggestions {
     display: flex;

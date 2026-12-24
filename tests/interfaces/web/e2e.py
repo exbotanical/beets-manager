@@ -5,7 +5,7 @@
 which it deletes when it stops. It listens on a port of 127.0.0.1 that the system
 assigns, writes one JSON line with the origin and the config.toml path to standard
 output, and serves the pages in STATIC until SIGTERM. ``PUT /e2e/gates`` pauses
-the jobs at a phase.
+the jobs at a phase, and ``GET /e2e/albums`` lists the library's albums.
 """
 
 import dataclasses
@@ -32,7 +32,12 @@ from beets_manager.interfaces.web.app import create_app
 from beets_manager.interfaces.web.security import own_hosts, own_origins
 from tests.beets_env import BeetsEnv
 from tests.interfaces.web.fixtures import environment
-from tests.interfaces.web.gates import Gates, gated_contexts, gates_router
+from tests.interfaces.web.gates import (
+    Gates,
+    gated_contexts,
+    gates_router,
+    library_router,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -72,6 +77,7 @@ def main(argv: Sequence[str]) -> int:
             services, Path(static), own_origins(port, host), own_hosts(host)
         )
         app.include_router(gates_router(gates))
+        app.include_router(library_router(env))
         ready = {"origin": f"http://{HOST}:{port}", "config": str(web.config_file)}
         _ = sys.stdout.write(json.dumps(ready) + "\n")
         _ = sys.stdout.flush()

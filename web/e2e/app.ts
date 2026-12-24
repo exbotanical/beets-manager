@@ -81,6 +81,31 @@ export async function reviewSelected(
     await expect(page.getByRole('heading', { name: 'Review', exact: true })).toBeVisible()
 }
 
+/** Returns each album of the server's library and its genres, in their order. */
+export async function libraryAlbums(
+    page: Page,
+    server: E2eServer,
+): Promise<{ album: string; genres: string[] }[]> {
+    const response = await page.request.get(server.url('/e2e/albums'))
+    const albums: unknown = await response.json()
+    if (!Array.isArray(albums)) {
+        throw new TypeError('the albums are no list')
+    }
+    return albums.map((album: unknown) => {
+        if (
+            typeof album !== 'object' ||
+            album === null ||
+            !('album' in album) ||
+            typeof album.album !== 'string' ||
+            !('genres' in album) ||
+            !Array.isArray(album.genres)
+        ) {
+            throw new TypeError('an album has another shape')
+        }
+        return { album: album.album, genres: album.genres.map(String) }
+    })
+}
+
 export async function openDetail(page: Page, name: string): Promise<Locator> {
     await row(page, name).locator('button.link').click()
     return detail(page)

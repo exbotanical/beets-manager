@@ -338,6 +338,7 @@ test('Show all changes lists the tags in both views, the library fields, the fil
 }) => {
     const pane = await openDetail(page, REPLACING)
     await pane.getByTestId('show-changes').click()
+    await pane.getByTestId('toggle-files').click()
     const genres = pane
         .getByTestId('tag-row')
         .filter({ has: page.locator('th', { hasText: /^genres$/ }) })
@@ -362,6 +363,7 @@ test('Show all changes lists the tags in both views, the library fields, the fil
     await expect(pane.getByTestId('diff-replacement')).toBeVisible()
     const ready = await openDetail(page, READY)
     await ready.getByTestId('show-changes').click()
+    await ready.getByTestId('toggle-files').click()
     await expect(ready.getByTestId('stripped').first()).toContainText('ID3v1')
 })
 

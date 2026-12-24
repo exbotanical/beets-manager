@@ -1010,7 +1010,9 @@ library folder it gets, the other candidates, and a category and a genre picker
 that start with the proposals and name their sources. The genre picker offers the
 known genres, the library's genres, and the genres added in the queue, each once
 as genres match and without the denied genres; a genre that names a category
-offers Set category. The category picker offers the known categories and
+offers Set category. The chosen genres are in the order in which the import
+applies them; dragging a chip, its earlier and later buttons, or Alt+Up and
+Alt+Down on it move a genre. The category picker offers the known categories and
 the library's, and takes any typed category for the queue alone. Replace, beside
 the album that the release replaces, is unchecked until it is checked, as
 `replace it? [y/N]` defaults to no.
@@ -1028,7 +1030,9 @@ that becomes ready gets the proposals. A command changes its jobs alone.
 
 Show all changes lists, for each file of a ready release, its library path and its
 tag changes, each row added, removed, or changed, with the changed characters
-marked. The tags are in a section headed as written to the files, in one of two
+marked. Each file's changes start collapsed; Expand all opens every file, and,
+once every file is open, the button reads Collapse all and closes them. The tags
+are in a section headed as written to the files, in one of two
 views: the normalized view, the default, names each tag by its beets field, such
 as `genres` and `title`, the names that path formats and queries use; the raw view
 names each by its format's key, such as TCON in ID3, ©gen in MP4, and GENRE in
@@ -1283,8 +1287,9 @@ and serves the built pages with their content security policy, as `serve` does.
 Each test stops its server, which deletes the directory, so the tests share no job
 or config.toml and run in parallel. The server also accepts `PUT /e2e/gates`,
 which stops each job at the first file of a phase until the test opens the phase's
-gate or cancels the job, so a test observes each row state without a fixed wait;
-the endpoint is defined in `tests/`, which the wheel does not contain. `--with-deps` also installs
+gate or cancels the job, so a test observes each row state without a fixed wait,
+and `GET /e2e/albums`, which lists the library's albums and their genres; the
+endpoints are defined in `tests/`, which the wheel does not contain. `--with-deps` also installs
 the browsers' system packages on the distributions that Playwright supports:
 Debian 12 and 13, and Ubuntu 22.04, 24.04, and 26.04. On another distribution,
 `playwright install chromium firefox` installs the browsers only. The tests compare

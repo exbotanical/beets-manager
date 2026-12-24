@@ -1,4 +1,12 @@
-import { badge, expectPlanned, PLANNING_MS, reviewSelected, row } from './app.ts'
+import {
+    badge,
+    expectPlanned,
+    libraryAlbums,
+    openDetail,
+    PLANNING_MS,
+    reviewSelected,
+    row,
+} from './app.ts'
 import { expect, test } from './fixtures.ts'
 import {
     IMPORTABLE,
@@ -107,6 +115,66 @@ test('Cancel all cancels the planning and the queued jobs alike', async ({
     }
     await expect(page.getByTestId('cancel-all')).toBeDisabled()
     await expect(page.getByTestId('import-all')).toBeEnabled()
+})
+
+test('the genres reach the imported album in the order set in its detail', async ({
+    page,
+    server,
+}) => {
+    await page.goto(server.url('/'))
+    await enqueue(page, [READY])
+    await expectPlanned(page, [READY])
+    const pane = await openDetail(page, READY)
+    const chips = pane.locator('.chips-input .chip')
+    await expect(chips.first()).toBeVisible()
+    for (let count = await chips.count(); count > 0; count -= 1) {
+        const removed = page.waitForResponse(response =>
+            response.url().endsWith('/choice'),
+        )
+        await chips.first().locator('.chip-remove').click()
+        await removed
+        await expect(chips).toHaveCount(count - 1)
+    }
+    for (const genre of ['Zeuhl', 'Krautrock']) {
+        const added = page.waitForResponse(response => response.url().endsWith('/choice'))
+        await pane.getByLabel('Genres').fill(genre)
+        await page.locator('.listbox .option', { hasText: genre }).click()
+        await added
+        await expect(chips.filter({ hasText: genre })).toHaveCount(1)
+    }
+    const moved = page.waitForResponse(response => response.url().endsWith('/choice'))
+    await pane.getByRole('button', { name: 'Move Krautrock earlier' }).click()
+    await moved
+    await expect(chips).toHaveText([/^Krautrock/, /^Zeuhl/])
+    await reviewSelected(page, [READY])
+    await expect(page.getByTestId('review-genres')).toHaveText('Krautrock, Zeuhl')
+    await page.getByTestId('import-ready').click()
+    await expect(badge(page, READY)).toHaveText('imported', { timeout: PLANNING_MS })
+    const drumming = (await libraryAlbums(page, server)).find(
+        album => album.album === 'Drumming',
+    )
+    expect(drumming?.genres).toEqual(['Krautrock', 'Zeuhl'])
+})
+
+test('each file of Show all changes starts collapsed, and Expand all and Collapse all toggle them', async ({
+    page,
+    server,
+}) => {
+    await page.goto(server.url('/'))
+    await enqueue(page, [REPLACING])
+    await expectPlanned(page, [REPLACING])
+    const pane = await openDetail(page, REPLACING)
+    await pane.getByTestId('show-changes').click()
+    const toggle = pane.getByTestId('toggle-files')
+    const rows = pane.getByTestId('tag-row')
+    await expect(toggle).toHaveText('Expand all')
+    await expect(rows).toHaveCount(0)
+    await toggle.click()
+    await expect(toggle).toHaveText('Collapse all')
+    await expect(rows.first()).toBeVisible()
+    await toggle.click()
+    await expect(toggle).toHaveText('Expand all')
+    await expect(rows).toHaveCount(0)
 })
 
 test('a click on a name after Apply replaces the bulk editor with its detail', async ({

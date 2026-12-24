@@ -54,4 +54,48 @@ describe('GenrePicker', () => {
         ]).toEqual(['Classical (Western Art Music)', 0, [['Classical']]])
         wrapper.unmount()
     })
+
+    it.each<[string, string[]]>([
+        ['Move Zeuhl earlier', ['Zeuhl', 'Krautrock', 'Ambient']],
+        ['Move Zeuhl later', ['Krautrock', 'Ambient', 'Zeuhl']],
+        ['Move Krautrock later', ['Zeuhl', 'Krautrock', 'Ambient']],
+    ])('%s sends the genres in their new order', async (label, order) => {
+        const wrapper = picker(['Krautrock', 'Zeuhl', 'Ambient'])
+        await wrapper.get(`[aria-label="${label}"]`).trigger('click')
+        expect(wrapper.emitted('update:modelValue')).toEqual([[order]])
+        wrapper.unmount()
+    })
+
+    it.each([
+        ['ArrowUp', 'Zeuhl'],
+        ['ArrowDown', 'Krautrock'],
+    ])('Alt+%s on the chip of %s moves its genre', async (key, genre) => {
+        const wrapper = picker(['Krautrock', 'Zeuhl'])
+        await wrapper.get(`[data-test="genre-chip-${genre}"]`).trigger('keydown', {
+            key,
+            altKey: true,
+        })
+        expect(wrapper.emitted('update:modelValue')).toEqual([[['Zeuhl', 'Krautrock']]])
+        wrapper.unmount()
+    })
+
+    it('disables the moves past either end', () => {
+        const wrapper = picker(['Krautrock', 'Zeuhl'])
+        expect([
+            wrapper.get('[aria-label="Move Krautrock earlier"]').attributes('disabled'),
+            wrapper.get('[aria-label="Move Zeuhl later"]').attributes('disabled'),
+            wrapper.get('[aria-label="Move Krautrock later"]').attributes('disabled'),
+        ]).toEqual(['', '', undefined])
+        wrapper.unmount()
+    })
+
+    it('drops a dragged chip at the place of the chip it is dropped on', async () => {
+        const wrapper = picker(['Krautrock', 'Zeuhl', 'Ambient'])
+        await wrapper.get('[data-test="genre-chip-Ambient"]').trigger('dragstart')
+        await wrapper.get('[data-test="genre-chip-Krautrock"]').trigger('drop')
+        expect(wrapper.emitted('update:modelValue')).toEqual([
+            [['Ambient', 'Krautrock', 'Zeuhl']],
+        ])
+        wrapper.unmount()
+    })
 })

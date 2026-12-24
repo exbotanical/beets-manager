@@ -32,6 +32,7 @@ for (const theme of THEMES) {
 
             const pane = await openDetail(page, UNDECODABLE)
             await pane.getByTestId('show-changes').click()
+            await pane.getByTestId('toggle-files').click()
             await pane.getByTestId('tag-view-raw').click()
             await openTooltip(page)
             await violations.checkpoint()

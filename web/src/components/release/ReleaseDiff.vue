@@ -24,6 +24,14 @@ const props = defineProps<{ preview: PreviewView; replace: boolean }>()
 type TagView = 'normalized' | 'raw'
 
 const tagView = ref<TagView>('normalized')
+// The files whose changes are open; each starts collapsed.
+const openFiles = ref<ReadonlySet<string>>(new Set())
+
+const allOpen = computed(
+    () =>
+        props.preview.files.length > 0 &&
+        props.preview.files.every(file => openFiles.value.has(file.source)),
+)
 
 const sharedNote = computed(() => {
     const others = props.preview.shared_with
@@ -36,6 +44,23 @@ function chooseView(value: unknown): void {
     if (value === 'normalized' || value === 'raw') {
         tagView.value = value
     }
+}
+
+function setOpen(source: string, open: boolean): void {
+    const next = new Set(openFiles.value)
+    if (open) {
+        next.add(source)
+    } else {
+        next.delete(source)
+    }
+    openFiles.value = next
+}
+
+/** Opens every file's changes, or closes them all once every one is open. */
+function toggleAll(): void {
+    openFiles.value = allOpen.value
+        ? new Set()
+        : new Set(props.preview.files.map(file => file.source))
 }
 
 function rowsOf(file: FilePreviewView): TagRowView[] {
@@ -84,14 +109,26 @@ function characters(row: TagRowView): null | Segment[] {
                 Normalized rows use beets' field names, the names that path formats and
                 queries use; Raw rows show each format's own tags.
             </p>
+            <div class="detail-actions">
+                <button
+                    type="button"
+                    class="btn btn-quiet"
+                    data-test="toggle-files"
+                    :aria-expanded="allOpen"
+                    @click="toggleAll"
+                >
+                    {{ allOpen ? 'Collapse all' : 'Expand all' }}
+                </button>
+            </div>
             <ol class="file-list">
                 <CollapsibleRoot
                     v-for="file in preview.files"
                     :key="file.source"
                     as="li"
                     class="file"
-                    :default-open="true"
+                    :open="openFiles.has(file.source)"
                     :data-test="`diff-file-${file.source}`"
+                    @update:open="open => setOpen(file.source, open)"
                 >
                     <CollapsibleTrigger class="file-summary">
                         <span class="group-chevron"><AppIcon name="chevron" /></span>

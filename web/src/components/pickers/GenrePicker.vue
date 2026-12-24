@@ -16,6 +16,8 @@ import { computed, ref } from 'vue'
 
 import AppIcon from '../common/AppIcon.vue'
 
+import { moved } from './order'
+
 import type { GenreOption, ProposalView } from '../../api/generated/types.gen'
 
 const props = defineProps<{
@@ -30,6 +32,8 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
+// The index of the chip that is dragged.
+const dragged = ref<null | number>(null)
 const known = computed(
     () => new Set(props.options.map(option => option.name.toLowerCase())),
 )
@@ -67,6 +71,21 @@ function asText(value: unknown): string {
 function chosen(values: unknown): void {
     changed(Array.isArray(values) ? values.map(asText) : [])
 }
+
+/** Moves the genre at `from` to `to`; the order of the genres is the applied order. */
+function move(from: number, to: number): void {
+    const next = moved(props.modelValue, from, to)
+    if (next.some((genre, index) => genre !== props.modelValue[index])) {
+        emit('update:modelValue', next)
+    }
+}
+
+function dropped(to: number): void {
+    if (dragged.value !== null) {
+        move(dragged.value, to)
+    }
+    dragged.value = null
+}
 </script>
 
 <template>
@@ -87,15 +106,42 @@ function chosen(values: unknown): void {
                     @update:model-value="chosen"
                 >
                     <TagsInputItem
-                        v-for="tag in tags"
+                        v-for="(tag, index) in tags"
                         :key="asText(tag)"
                         :value="tag"
                         class="chip"
+                        draggable="true"
+                        :data-test="`genre-chip-${asText(tag)}`"
+                        @dragstart="dragged = index"
+                        @dragover.prevent
+                        @drop.prevent="dropped(index)"
+                        @keydown.alt.up.prevent="move(index, index - 1)"
+                        @keydown.alt.down.prevent="move(index, index + 1)"
                     >
                         <TagsInputItemText />
                         <small v-if="sources.get(asText(tag))" class="chip-source">
                             ({{ sources.get(asText(tag)) }})</small
                         >
+                        <button
+                            type="button"
+                            class="chip-move"
+                            aria-keyshortcuts="Alt+ArrowUp"
+                            :aria-label="`Move ${asText(tag)} earlier`"
+                            :disabled="index === 0"
+                            @click="move(index, index - 1)"
+                        >
+                            <AppIcon name="arrow-left" />
+                        </button>
+                        <button
+                            type="button"
+                            class="chip-move"
+                            aria-keyshortcuts="Alt+ArrowDown"
+                            :aria-label="`Move ${asText(tag)} later`"
+                            :disabled="index === tags.length - 1"
+                            @click="move(index, index + 1)"
+                        >
+                            <AppIcon name="arrow" />
+                        </button>
                         <TagsInputItemDelete class="chip-remove" aria-label="Remove"
                             ><AppIcon name="close"
                         /></TagsInputItemDelete>

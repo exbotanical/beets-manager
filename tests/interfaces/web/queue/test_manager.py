@@ -553,6 +553,22 @@ def test_both_genre_rows_follow_the_choice_in_its_order(seeded: Environment) -> 
     )
 
 
+def test_the_imported_album_keeps_the_genres_in_the_chosen_order(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    order = ("Zeuhl", "Krautrock", "Ambient")
+    services.queue.choose(job.id, Choice("Jazz", order, replace=False))
+    services.queue.choose(
+        job.id, Choice("Jazz", ("Ambient", "Zeuhl", "Krautrock"), replace=False)
+    )
+    _imported(services, job)
+    (album,) = web.env.open().albums()
+    assert album.genres == ("Ambient", "Zeuhl", "Krautrock")
+
+
 def test_the_import_strips_the_id3v1_tag_of_the_first_file(seeded: Environment) -> None:
     web = seeded.web
     services = web.services()
@@ -774,6 +790,17 @@ def test_a_batch_category_re_renders_each_category_segment(web: WebHarness) -> N
     restored = first_segments()
     services.queue.close()
     assert (batched, restored) == ([("Jazz", False), ("Jazz", False)], before)
+
+
+def test_a_batch_appends_its_genres_in_their_order(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    services.queue.choose(job.id, Choice("Jazz", ("Zeuhl",), replace=False))
+    change = ChoiceChange(add_genres=("Krautrock", "Ambient"))
+    services.queue.batch(Batch((job.id,), (), change))
+    services.queue.close()
+    assert _choice(job).genres == ("Zeuhl", "Krautrock", "Ambient")
 
 
 def test_a_batch_override_readies_two_failing_jobs_and_undo_fails_them_again(
