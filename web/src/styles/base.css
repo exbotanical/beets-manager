@@ -604,6 +604,33 @@ kbd {
     transform: translateX(12px);
 }
 
+/* Candidates */
+.candidate .copy,
+.candidate .btn {
+    margin-left: 4px;
+    vertical-align: middle;
+}
+.release-id {
+    padding: 1px 6px;
+    white-space: nowrap;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text);
+}
+.copy {
+    display: inline-flex;
+    vertical-align: middle;
+    align-items: center;
+    gap: 4px;
+}
+.copy .btn {
+    padding: 2px 4px;
+}
+.copy-status {
+    color: var(--text-2);
+    font-size: 12px;
+}
+
 /* Covers */
 .cover {
     display: block;
@@ -1264,10 +1291,15 @@ progress.meter:indeterminate::-moz-progress-bar {
     flex-direction: column;
     gap: 4px;
 }
-.plain-list li[data-change='removed'] code {
-    color: var(--del-ink);
-    background: var(--del-bg);
+.path-change {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.path-change code {
+    align-self: flex-start;
     padding: 1px 6px;
+    overflow-wrap: anywhere;
 }
 
 /* Controls */

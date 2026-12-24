@@ -11,6 +11,7 @@ from beets_manager.core.albums.proposals import (
     Unreplaceable,
     album_proposals,
     artist_genres,
+    candidate_summary,
     describe_candidate,
     match_failure,
     missing_note,
@@ -527,3 +528,15 @@ def test_match_failure(
 )
 def test_describe_candidate(candidate: Candidate, expected: str) -> None:
     assert describe_candidate(candidate) == expected
+
+
+@pytest.mark.parametrize(
+    ("candidate", "expected"),
+    [
+        (BEST, "A - B (2001), 2 tracks"),
+        (replace(BEST, tracks=1, year=None), "A - B, 1 track"),
+    ],
+    ids=["tracks", "one-track-undated"],
+)
+def test_candidate_summary(candidate: Candidate, expected: str) -> None:
+    assert candidate_summary(candidate) == expected

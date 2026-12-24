@@ -270,19 +270,19 @@ onUnmounted(() => {
                 primary
                 shortcut="I"
                 :enabled="canImportSelected"
-                reason="Select a folder that has no job in the queue to import it."
+                reason="Select a folder that has no job in the queue to queue it."
                 @act="importSelected"
             >
-                Import selected<KeyHint :keys="['I']" />
+                Queue selected<KeyHint :keys="['I']" />
             </ActionButton>
             <ActionButton
                 test="import-all"
                 shortcut="Shift+I"
                 :enabled="canImportAll"
-                reason="Every importable folder has a job in the queue."
+                reason="Every folder that can be queued has a job in the queue."
                 @act="importAll"
             >
-                Import all<KeyHint :keys="['⇧I']" />
+                Queue all<KeyHint :keys="['⇧I']" />
             </ActionButton>
             <ActionButton
                 test="review-selected"

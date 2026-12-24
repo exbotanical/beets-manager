@@ -59,7 +59,7 @@ describe('FolderCard', () => {
             'pending',
             'pending',
             true,
-            'No check has a cached result yet; an import runs them.',
+            'No check has a cached result yet; queueing the folder runs them.',
         ],
         ['rejected', 'rejected', false, 'The folder has no plan.'],
         ['skipped', 'skipped', false, 'The folder has no plan.'],
@@ -90,7 +90,7 @@ describe('FolderCard', () => {
             button.attributes('disabled'),
             button.attributes('aria-describedby') === undefined,
             wrapper.get('[data-test=import-folder-reason]').text(),
-        ]).toEqual(['', false, 'It is not a release that can be imported.'])
+        ]).toEqual(['', false, 'It is not a release that can be queued.'])
     })
 
     it('asks the page to import the folder', async () => {

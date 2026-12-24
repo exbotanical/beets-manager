@@ -58,7 +58,7 @@ export const STATE_LABELS: Readonly<Record<JobState, string>> = {
     ready: 'ready',
     unidentified: 'unidentified',
     failed: 'failed',
-    import_queued: 'import queued',
+    import_queued: 'waiting to import',
     importing: 'importing',
     imported: 'imported',
     skipped: 'skipped',

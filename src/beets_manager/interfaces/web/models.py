@@ -108,11 +108,23 @@ class FolderFileView(BaseModel):
     kind: FileKind
 
 
+class CandidateView(BaseModel):
+    """A release of a metadata source that a release matches, and how closely.
+
+    ``summary`` names its artist, album, year, and track count; ``similarity`` runs
+    from 0 to 1.
+    """
+
+    summary: str
+    similarity: float
+    source: str
+    release_id: str
+
+
 class CachedMatchView(BaseModel):
     """The best candidate of a cached match, and the library folder it would get."""
 
-    candidate: str
-    similarity: float
+    candidate: CandidateView
     destination: str | None
 
 
@@ -239,8 +251,8 @@ class ReleaseView(BaseModel):
     section: Section
     reason: str
     components: list[ComponentView]
-    match: str | None
-    others: list[str]
+    match: CandidateView | None
+    others: list[CandidateView]
     # The album folder's segments; empty for a release that is not ready.
     destination: list[PathSegmentView]
     preview: PreviewView | None

@@ -36,11 +36,16 @@ class GenreSource:
     genres: Sequence[str]
 
 
-def describe_candidate(match: Candidate) -> str:
+def candidate_summary(match: Candidate) -> str:
+    """Return the candidate's artist, album, year, and track count."""
     year = f" ({match.year})" if match.year else ""
+    return f"{match.artist} - {match.album}{year}, {plural(match.tracks, 'track')}"
+
+
+def describe_candidate(match: Candidate) -> str:
     return (
-        f"{match.similarity * PERCENT:.1f}%  {match.artist} - {match.album}{year},"
-        f" {plural(match.tracks, 'track')}, {match.source} {match.release_id}"
+        f"{match.similarity * PERCENT:.1f}%  {candidate_summary(match)},"
+        f" {match.source} {match.release_id}"
     )
 
 

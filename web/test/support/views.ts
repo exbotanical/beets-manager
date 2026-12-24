@@ -1,4 +1,5 @@
 import type {
+    CandidateView,
     ComponentView,
     FolderDetail,
     FolderRow,
@@ -71,6 +72,17 @@ export function preview(fields: Partial<PreviewView> = {}): PreviewView {
     }
 }
 
+/** A candidate release of MusicBrainz, with the fields that a test sets. */
+export function candidate(fields: Partial<CandidateView> = {}): CandidateView {
+    return {
+        summary: 'Steve Reich - Drumming (1974), 4 tracks',
+        similarity: 0.95,
+        source: 'MusicBrainz',
+        release_id: 'rel-drumming',
+        ...fields,
+    }
+}
+
 /** A ready release of a job, with the fields that a test sets. */
 export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): ReleaseView {
     return {
@@ -82,7 +94,7 @@ export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): Relea
         section: 'ready',
         reason: '',
         components: [],
-        match: 'Steve Reich - Drumming (1974) rel-drumming',
+        match: candidate(),
         others: [],
         category: null,
         genres: [],

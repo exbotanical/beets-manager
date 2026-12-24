@@ -82,7 +82,7 @@ describe('ReleaseDiff', () => {
         const wrapper = await opened()
         const changed = wrapper.get('[data-test=tag-row][data-change=changed]')
         expect([
-            wrapper.findAll('[data-change=added]').length,
+            wrapper.findAll('[data-test=tag-row][data-change=added]').length,
             changed.get('del').text(),
             changed.get('ins').text(),
         ]).toEqual([1, '1', 'I'])
@@ -140,5 +140,33 @@ describe('ReleaseDiff', () => {
             ['mb_releasegroupid', 'mb_<wbr>releasegroupid<wbr>'],
         )
         wrapper.unmount()
+    })
+
+    it('shows each other file that moves as its old path removed and its new path added', () => {
+        const changes = diff()
+            .findAll('[data-test=path-change]')
+            .map(change =>
+                change
+                    .findAll('code')
+                    .map(code => [code.attributes('data-change'), code.text()]),
+            )
+        expect(changes).toEqual([
+            [
+                ['removed', '− cover.png'],
+                ['added', '+ cover.jpg'],
+            ],
+            [
+                ['removed', '− back.png'],
+                ['added', '+ Steve Reich/Drumming/back.png'],
+            ],
+        ])
+    })
+
+    it('shows each other file that the import deletes as its path removed', () => {
+        const deleted = diff().get('[data-test=diff-images] li[data-change=removed] code')
+        expect([deleted.attributes('data-change'), deleted.text()]).toEqual([
+            'removed',
+            '− notes.txt',
+        ])
     })
 })

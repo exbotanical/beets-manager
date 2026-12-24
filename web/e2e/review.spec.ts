@@ -138,10 +138,18 @@ test('a review state and a check status explain themselves in a tooltip', async 
     await expect(page.getByRole('tooltip')).toContainText('Audio decoding failed:')
     await page.mouse.move(0, 0)
     const pane = await openDetail(page, OVERRIDABLE)
-    await override(pane, 'decode').locator('.check-status').focus()
-    await expect(page.getByRole('tooltip')).toContainText(
-        'The check failed: 01.flac: 51 damaged frames. An override accepts it.',
-    )
+    // A tooltip closes when its trigger scrolls, and the detail's content that loads
+    // last can scroll the pane, so the status is focused again until its tooltip shows.
+    const status = override(pane, 'decode').locator('.check-status')
+    await status.scrollIntoViewIfNeeded()
+    await expect(async () => {
+        await status.blur()
+        await status.focus()
+        await expect(page.getByRole('tooltip')).toContainText(
+            'The check failed: 01.flac: 51 damaged frames. An override accepts it.',
+            { timeout: 1000 },
+        )
+    }).toPass()
 })
 
 test('Import incomplete readies a release with a missing track', async ({ page }) => {

@@ -10,10 +10,10 @@ import type { TableRow } from './rows'
 const REASON_LENGTH = 160
 
 const FOLDER_STATES: Readonly<Record<FolderRow['state'], string>> = {
-    accepted: 'Its cached plan passes every check, so an import imports it.',
-    pending: 'A check of its cached plan has not run; an import runs it first.',
-    stale: 'Its files changed since its cached plan, so an import runs every check again.',
-    failed: 'A check of its cached plan failed, so an import skips it',
+    accepted: 'Its cached plan passes every check, so once queued it is ready to review.',
+    pending: 'A check of its cached plan has not run; queueing the folder runs it.',
+    stale: 'Its files changed since its cached plan, so queueing the folder runs every check again.',
+    failed: 'A check of its cached plan failed, so its review shows the failure',
     rejected: 'It is not a release',
     skipped: 'It cannot be planned',
 }
@@ -80,7 +80,7 @@ function readyDescription(release: ReleaseView): string {
         replacement && release.choice?.replace === true
             ? ` It replaces ${replacement.album}.`
             : ''
-    return `It passes every check; the import puts it in ${into}.${replaces}`
+    return `It passes every check; importing it into the library puts it in ${into}.${replaces}`
 }
 
 function failedDescription(release: ReleaseView): string {

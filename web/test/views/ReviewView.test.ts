@@ -82,7 +82,7 @@ describe('ReviewView', () => {
             ['review-a'],
             'Zeuhl, Krautrock',
             'Cluster - Zuckerzeit: failed',
-            'Import 1 release',
+            'Import 1 release into library',
         ])
     })
 

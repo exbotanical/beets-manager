@@ -43,7 +43,7 @@ test('Select all matching selects only the filtered rows', async ({ page }) => {
     }
 })
 
-test('a shift-click selects the range and Import selected queues only those releases', async ({
+test('a shift-click selects the range and Queue selected queues only those releases', async ({
     page,
 }) => {
     const chosen = IMPORTABLE.slice(0, 4)
@@ -61,13 +61,13 @@ test('a shift-click selects the range and Import selected queues only those rele
     }
 })
 
-test('Import all queues every importable release', async ({ page }) => {
+test('Queue all queues every importable release', async ({ page }) => {
     await page.getByTestId('import-all').click()
     await expectPlanned(page)
     await expect(page.getByTestId('import-all')).toBeDisabled()
 })
 
-test('a click on a name opens its folder detail, and Import this folder queues it alone', async ({
+test('a click on a name opens its folder detail, and Queue this folder queues it alone', async ({
     page,
 }) => {
     await row(page, READY).locator('button.link').click()

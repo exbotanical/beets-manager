@@ -9,11 +9,11 @@ from music_manager_runtime.errors import UsageError
 
 from beets_manager.common.files import file_extension
 from beets_manager.common.text import label
-from beets_manager.core.albums.proposals import describe_candidate
 from beets_manager.core.plan.component import Result
 from beets_manager.core.plan.components.lookups import MatchResult
 from beets_manager.core.plan.plan import Plan, Skipped, judge, skip_none
 from beets_manager.core.releases.release import DISC_FOLDER
+from beets_manager.interfaces.web.candidates import candidate_view
 from beets_manager.interfaces.web.contexts import request_context
 from beets_manager.interfaces.web.labels import (
     RELEASE_ID,
@@ -199,8 +199,7 @@ def _cached_match(plan: Plan) -> CachedMatchView | None:
         return None
     destination = match.files[0].destination.parent if match.files else None
     return CachedMatchView(
-        candidate=describe_candidate(match.best),
-        similarity=match.best.similarity,
+        candidate=candidate_view(match.best),
         destination=None if destination is None else label(destination),
     )
 

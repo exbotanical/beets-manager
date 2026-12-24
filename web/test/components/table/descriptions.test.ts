@@ -39,12 +39,12 @@ describe('stateDescription', () => {
         [
             'accepted',
             folder('accepted'),
-            'Its cached plan passes every check, so an import imports it.',
+            'Its cached plan passes every check, so once queued it is ready to review.',
         ],
         [
             'failed',
             folder('failed', 'decode failed'),
-            'A check of its cached plan failed, so an import skips it: decode failed.',
+            'A check of its cached plan failed, so its review shows the failure: decode failed.',
         ],
         [
             'rejected',
@@ -75,12 +75,12 @@ describe('stateDescription', () => {
         [
             'ready',
             reviewed(readyRelease()),
-            'It passes every check; the import puts it in Steve Reich/Drumming.',
+            'It passes every check; importing it into the library puts it in Steve Reich/Drumming.',
         ],
         [
             'ready and replacing',
             reviewed(REPLACING),
-            'It passes every check; the import puts it in Steve Reich/Drumming. It replaces Steve Reich - Drumming (1971, FLAC) in /music/Steve Reich/Drumming.',
+            'It passes every check; importing it into the library puts it in Steve Reich/Drumming. It replaces Steve Reich - Drumming (1971, FLAC) in /music/Steve Reich/Drumming.',
         ],
         [
             'failed',

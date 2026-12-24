@@ -4,8 +4,8 @@ import { ref } from 'vue'
 import { ApiError } from '../../api/client'
 import { postIdentify } from '../../api/generated/sdk.gen'
 
-// `match` is the release's best candidate, if any.
-const props = defineProps<{ job: string; match: null | string; sources: string }>()
+// Matches the job's release against the release that an ID or URL of `sources` names.
+const props = defineProps<{ job: string; sources: string }>()
 
 const answer = ref('')
 const refused = ref<null | string>(null)
@@ -29,12 +29,6 @@ async function identify(): Promise<void> {
 
 <template>
     <form class="field identify" @submit.prevent="identify">
-        <dl v-if="match" class="facts">
-            <div class="fact fact-wide">
-                <dt>Best candidate</dt>
-                <dd>{{ match }}</dd>
-            </div>
-        </dl>
         <label class="form-row">
             <span class="field-label">{{ sources }} release ID or URL</span>
             <input v-model="answer" class="input" type="text" required />

@@ -140,10 +140,10 @@ async function submit(): Promise<void> {
                     test="import-ready"
                     primary
                     :enabled="ready.length > 0"
-                    reason="No selected release is ready to import."
+                    reason="No selected release is ready to import into the library."
                     @act="submit"
                 >
-                    Import {{ count }}
+                    Import {{ count }} into library
                 </ActionButton>
                 <button type="button" class="btn" @click="router.push('/')">Back</button>
             </div>

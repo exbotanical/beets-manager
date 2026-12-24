@@ -33,6 +33,11 @@ const allOpen = computed(
         props.preview.files.every(file => openFiles.value.has(file.source)),
 )
 
+// The other files that the import renames in place or moves, each with its verb.
+const pathChanges = computed(() => [
+    ...props.preview.images.renamed.map(change => ({ ...change, verb: 'Renamed' })),
+    ...props.preview.images.moved.map(change => ({ ...change, verb: 'Moved' })),
+])
 const sharedNote = computed(() => {
     const others = props.preview.shared_with
     return others.length > 0
@@ -232,24 +237,31 @@ function characters(row: TagRowView): null | Segment[] {
                     The folder stays, because {{ preview.images.kept_for }} remains in it.
                 </p>
                 <ul class="plain-list">
-                    <li v-for="rename in preview.images.renamed" :key="rename.source">
-                        rename <code class="path-from">{{ rename.source }}</code>
-                        <AppIcon name="arrow" />
-                        <code class="path-to">{{ rename.destination }}</code>
-                    </li>
-                    <li v-for="moved in preview.images.moved" :key="moved.source">
-                        move <code class="path-from">{{ moved.source }}</code>
-                        <AppIcon name="arrow" />
-                        <code class="path-to">{{ moved.destination }}</code>
+                    <li
+                        v-for="change in pathChanges"
+                        :key="change.source"
+                        class="path-change"
+                        data-test="path-change"
+                    >
+                        <span class="sr-only">{{ change.verb }}</span>
+                        <code class="diff" data-change="removed"
+                            ><span aria-hidden="true">− </span>{{ change.source }}</code
+                        >
+                        <span class="sr-only">to</span>
+                        <code class="diff" data-change="added"
+                            ><span aria-hidden="true">+ </span
+                            >{{ change.destination }}</code
+                        >
                     </li>
                     <li
                         v-for="deleted in preview.images.deleted"
                         :key="deleted"
+                        class="path-change"
                         data-change="removed"
                     >
-                        delete
-                        <code
-                            ><del>{{ deleted }}</del></code
+                        <span class="sr-only">Deleted</span>
+                        <code class="diff" data-change="removed"
+                            ><span aria-hidden="true">− </span>{{ deleted }}</code
                         >
                     </li>
                 </ul>

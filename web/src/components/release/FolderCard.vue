@@ -9,6 +9,7 @@ import TruncatedText from '../common/TruncatedText.vue'
 import { importable } from '../table/rows'
 import RowState from '../table/RowState.vue'
 
+import CandidateText from './CandidateText.vue'
 import CheckList from './CheckList.vue'
 import DetailNav from './DetailNav.vue'
 import FolderFiles from './FolderFiles.vue'
@@ -66,17 +67,17 @@ const offered = computed(() => importable(props.row))
                     test="import-folder"
                     primary
                     :enabled="offered"
-                    reason="It is not a release that can be imported."
+                    reason="It is not a release that can be queued."
                     @act="emit('import', row.id)"
                 >
-                    Import this folder
+                    Queue this folder
                 </ActionButton>
             </div>
             <template v-if="detail">
                 <dl v-if="detail.match" class="facts">
                     <div class="fact fact-wide">
                         <dt>Cached match</dt>
-                        <dd>{{ detail.match.candidate }}</dd>
+                        <dd><CandidateText :candidate="detail.match.candidate" /></dd>
                     </div>
                     <div v-if="detail.match.destination" class="fact fact-wide">
                         <dt>Destination</dt>
@@ -91,7 +92,7 @@ const offered = computed(() => importable(props.row))
                 <p v-else class="field-source" data-test="no-cached-plan">
                     {{
                         detail.components.length > 0
-                            ? 'No check has a cached result yet; an import runs them.'
+                            ? 'No check has a cached result yet; queueing the folder runs them.'
                             : 'The folder has no plan.'
                     }}
                 </p>

@@ -5,7 +5,6 @@ from beets_manager.actions.import_.overrides import suggested_justification
 from beets_manager.actions.import_.questions import Decision, describe_replaced
 from beets_manager.actions.import_.replacement import kept_in_place
 from beets_manager.common.text import label
-from beets_manager.core.albums.proposals import describe_candidate
 from beets_manager.core.checks.checks import overridable
 from beets_manager.core.library.retag import TagChange
 from beets_manager.core.plan.component import Result
@@ -13,8 +12,10 @@ from beets_manager.core.plan.components.checks import CheckResult
 from beets_manager.core.plan.components.lookups import MatchResult
 from beets_manager.core.plan.plan import Blocked, NotRun, passed
 from beets_manager.core.plan.plan import Skipped as Unplanned
+from beets_manager.interfaces.web.candidates import candidate_view
 from beets_manager.interfaces.web.labels import name_label, release_key, text_label
 from beets_manager.interfaces.web.models import (
+    CandidateView,
     ChoiceView,
     ComponentView,
     Control,
@@ -240,16 +241,16 @@ def _findings(state: State) -> list[FindingView]:
     ]
 
 
-def _best(plan: Plan) -> str | None:
+def _best(plan: Plan) -> CandidateView | None:
     match = plan.result(MatchResult)
     if match is None or match.best is None:
         return None
-    return describe_candidate(match.best)
+    return candidate_view(match.best)
 
 
-def _others(plan: Plan) -> list[str]:
+def _others(plan: Plan) -> list[CandidateView]:
     match = plan.result(MatchResult)
-    return [] if match is None else [describe_candidate(o) for o in match.others]
+    return [] if match is None else [candidate_view(o) for o in match.others]
 
 
 def _segments(segments: Iterable[PathSegment]) -> list[PathSegmentView]:

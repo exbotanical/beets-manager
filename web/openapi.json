@@ -122,8 +122,7 @@
         "description": "The best candidate of a cached match, and the library folder it would get.",
         "properties": {
           "candidate": {
-            "title": "Candidate",
-            "type": "string"
+            "$ref": "#/components/schemas/CandidateView"
           },
           "destination": {
             "anyOf": [
@@ -135,15 +134,10 @@
               }
             ],
             "title": "Destination"
-          },
-          "similarity": {
-            "title": "Similarity",
-            "type": "number"
           }
         },
         "required": [
           "candidate",
-          "similarity",
           "destination"
         ],
         "title": "CachedMatchView",
@@ -167,6 +161,35 @@
           }
         },
         "title": "CancelRequest",
+        "type": "object"
+      },
+      "CandidateView": {
+        "description": "A release of a metadata source that a release matches, and how closely.\n\n``summary`` names its artist, album, year, and track count; ``similarity`` runs\nfrom 0 to 1.",
+        "properties": {
+          "release_id": {
+            "title": "Release Id",
+            "type": "string"
+          },
+          "similarity": {
+            "title": "Similarity",
+            "type": "number"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "similarity",
+          "source",
+          "release_id"
+        ],
+        "title": "CandidateView",
         "type": "object"
       },
       "ChoiceRequest": {
@@ -1121,13 +1144,12 @@
           "match": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/CandidateView"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Match"
+            ]
           },
           "name": {
             "title": "Name",
@@ -1139,7 +1161,7 @@
           },
           "others": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/CandidateView"
             },
             "title": "Others",
             "type": "array"

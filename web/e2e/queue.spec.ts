@@ -24,7 +24,7 @@ function place(page: Page, name: string): Locator {
     return row(page, name).locator('[data-test^=place-]')
 }
 
-/** Selects the rows of `names` and queues their folders with Import selected. */
+/** Selects the rows of `names` and queues their folders with Queue selected. */
 async function enqueue(page: Page, names: readonly string[]): Promise<void> {
     for (const name of names) {
         await row(page, name).getByRole('checkbox').check()

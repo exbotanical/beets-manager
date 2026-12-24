@@ -4,7 +4,12 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui
 import { computed, ref } from 'vue'
 
 import { ApiError } from '../../api/client'
-import { postGenres, postOverride, putChoice } from '../../api/generated/sdk.gen'
+import {
+    postGenres,
+    postIdentify,
+    postOverride,
+    putChoice,
+} from '../../api/generated/sdk.gen'
 import { useFolderDetail } from '../../queries/folders'
 import AppIcon from '../common/AppIcon.vue'
 import CoverImage from '../common/CoverImage.vue'
@@ -16,6 +21,7 @@ import GenrePicker from '../pickers/GenrePicker.vue'
 import { jobRow, REVIEW_STATES } from '../table/rows'
 import RowState from '../table/RowState.vue'
 
+import CandidateFacts from './CandidateFacts.vue'
 import CheckList from './CheckList.vue'
 import DetailNav from './DetailNav.vue'
 import FolderFiles from './FolderFiles.vue'
@@ -84,6 +90,17 @@ function choose(change: Partial<ChoiceView>): Promise<void> {
     )
 }
 
+// Matches the release against the candidate `releaseId`, as Identify does.
+function identify(releaseId: string): Promise<void> {
+    return sent(() =>
+        postIdentify({
+            path: { job: props.job.id },
+            body: { answer: releaseId },
+            throwOnError: true,
+        }),
+    )
+}
+
 function addGenre(genre: string): Promise<void> {
     return sent(() => postGenres({ body: { genre }, throwOnError: true }))
 }
@@ -147,27 +164,29 @@ function addGenre(genre: string): Promise<void> {
             </template>
             <template v-else-if="release.section === 'ready'">
                 <dl class="facts">
-                    <div v-if="release.match" class="fact fact-wide">
-                        <dt>Match</dt>
-                        <dd>{{ release.match }}</dd>
-                    </div>
                     <div class="fact fact-wide">
                         <dt>Destination</dt>
                         <dd data-test="destination">
                             <PathSegments :segments="release.destination" />
                         </dd>
                     </div>
-                    <div v-if="release.others.length > 0" class="fact fact-wide">
-                        <dt>Other candidates</dt>
-                        <dd>
-                            <ul class="plain-list">
-                                <li v-for="other in release.others" :key="other">
-                                    {{ other }}
-                                </li>
-                            </ul>
-                        </dd>
-                    </div>
+                    <CandidateFacts
+                        :match="release.match"
+                        :others="release.others"
+                        label="Match"
+                        :usable="editable"
+                        @use="identify"
+                    />
                 </dl>
+                <CollapsibleRoot v-if="editable" class="changes">
+                    <CollapsibleTrigger class="btn btn-quiet" data-test="match-another"
+                        ><span class="group-chevron"><AppIcon name="chevron" /></span
+                        >Match another release</CollapsibleTrigger
+                    >
+                    <CollapsibleContent>
+                        <IdentifyForm :job="job.id" :sources="queue.sources" />
+                    </CollapsibleContent>
+                </CollapsibleRoot>
                 <template v-if="release.choice">
                     <template v-if="editable">
                         <div class="form-row">
@@ -257,13 +276,18 @@ function addGenre(genre: string): Promise<void> {
                 >
                     <AppIcon name="alert" />{{ release.reason }}
                 </p>
-                <template v-if="release.section === 'unidentified' && editable">
-                    <IdentifyForm
-                        :job="job.id"
+                <dl class="facts">
+                    <CandidateFacts
                         :match="release.match"
-                        :sources="queue.sources"
+                        :others="release.others"
+                        label="Best candidate"
+                        :usable="editable"
+                        @use="identify"
                     />
-                    <div class="detail-actions">
+                </dl>
+                <template v-if="editable">
+                    <IdentifyForm :job="job.id" :sources="queue.sources" />
+                    <div v-if="release.section === 'unidentified'" class="detail-actions">
                         <button
                             type="button"
                             class="btn"
@@ -274,7 +298,7 @@ function addGenre(genre: string): Promise<void> {
                         </button>
                     </div>
                     <ManualReleaseForm
-                        v-if="describing"
+                        v-if="release.section === 'unidentified' && describing"
                         :job="job.id"
                         @done="describing = false"
                     />

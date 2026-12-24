@@ -142,7 +142,7 @@ describe('FolderTable', () => {
     })
 
     it.each([
-        ['import-selected', 'Select a folder that has no job in the queue to import it.'],
+        ['import-selected', 'Select a folder that has no job in the queue to queue it.'],
         [
             'review-selected',
             'Select a release that is ready, unidentified, or failed to review it.',

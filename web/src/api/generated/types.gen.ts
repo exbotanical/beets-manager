@@ -82,18 +82,11 @@ export type BatchRequest = {
  * The best candidate of a cached match, and the library folder it would get.
  */
 export type CachedMatchView = {
-    /**
-     * Candidate
-     */
-    candidate: string;
+    candidate: CandidateView;
     /**
      * Destination
      */
     destination: string | null;
-    /**
-     * Similarity
-     */
-    similarity: number;
 };
 
 /**
@@ -110,6 +103,33 @@ export type CancelRequest = {
      * Jobs
      */
     jobs?: Array<string>;
+};
+
+/**
+ * CandidateView
+ *
+ * A release of a metadata source that a release matches, and how closely.
+ *
+ * ``summary`` names its artist, album, year, and track count; ``similarity`` runs
+ * from 0 to 1.
+ */
+export type CandidateView = {
+    /**
+     * Release Id
+     */
+    release_id: string;
+    /**
+     * Similarity
+     */
+    similarity: number;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Summary
+     */
+    summary: string;
 };
 
 /**
@@ -687,10 +707,7 @@ export type ReleaseView = {
      * Id
      */
     id: string;
-    /**
-     * Match
-     */
-    match: string | null;
+    match: CandidateView | null;
     /**
      * Name
      */
@@ -702,7 +719,7 @@ export type ReleaseView = {
     /**
      * Others
      */
-    others: Array<string>;
+    others: Array<CandidateView>;
     /**
      * Path
      */

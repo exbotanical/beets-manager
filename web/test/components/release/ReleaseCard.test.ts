@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { client } from '../../../src/api/generated/client.gen'
 import ReleaseCard from '../../../src/components/release/ReleaseCard.vue'
 import {
+    candidate,
     folderDetail,
     jobView,
     pending,
@@ -26,6 +27,14 @@ const PLANNING = readyRelease('a', {
 })
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
+
+const FAILED = readyRelease('a', {
+    section: 'failed',
+    reason: 'match failed',
+    choice: null,
+    preview: null,
+    others: [candidate({ release_id: 'rel-other', similarity: 0.6 })],
+})
 
 /** Answers the folder detail of the release, which lists one audio file. */
 function serving(): void {
@@ -53,7 +62,64 @@ function card(release: ReleaseView, editable: boolean) {
     })
 }
 
+/** Mounts an editable card of `release` and records each POST's path and body. */
+function posting(release: ReleaseView): {
+    wrapper: ReturnType<typeof card>
+    posted: unknown[]
+} {
+    const posted: unknown[] = []
+    client.setConfig({
+        baseUrl: 'http://127.0.0.1:8338',
+        fetch: async (input: RequestInfo | URL) => {
+            const request = input instanceof Request ? input : new Request(input)
+            const path = new URL(request.url).pathname
+            if (request.method === 'POST') {
+                posted.push([path, await request.json()])
+                return new Response(null, { status: 204 })
+            }
+            return new Response(
+                JSON.stringify(folderDetail(path.split('/').at(-1) ?? '')),
+                {
+                    headers: JSON_HEADERS,
+                },
+            )
+        },
+    })
+    const job = jobView(release, {
+        state: release.section === 'failed' ? 'failed' : 'ready',
+    })
+    const wrapper = mount(ReleaseCard, {
+        props: { job, queue: queueView({ jobs: [job] }) },
+        attachTo: document.body,
+        global: { plugins: [createPinia(), PiniaColada] },
+    })
+    return { wrapper, posted }
+}
+
 describe('ReleaseCard', () => {
+    it('offers a failed release its candidates and a release ID of its own', async () => {
+        const { wrapper, posted } = posting(FAILED)
+        const identify = wrapper.find('form.identify')
+        await wrapper.get('[data-test=others] [data-test=use-candidate]').trigger('click')
+        await flushPromises()
+        expect([
+            wrapper.get('[data-test=match] dt').text(),
+            identify.exists(),
+            posted,
+        ]).toEqual([
+            'Best candidate',
+            true,
+            [['/api/jobs/job-a/identify', { answer: 'rel-other' }]],
+        ])
+    })
+
+    it('keeps the release ID form of a ready release behind Match another release', async () => {
+        const { wrapper } = posting(readyRelease())
+        const before = wrapper.find('form.identify').exists()
+        await wrapper.get('[data-test=match-another]').trigger('click')
+        expect([before, wrapper.find('form.identify').exists()]).toEqual([false, true])
+    })
+
     it('lists the files of its folder', async () => {
         const wrapper = card(readyRelease(), false)
         await flushPromises()

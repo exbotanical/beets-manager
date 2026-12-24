@@ -54,7 +54,7 @@ describe('rowStatus', () => {
 
     it.each<[JobState, string]>([
         ['queued', 'queued'],
-        ['import_queued', 'import queued'],
+        ['import_queued', 'waiting to import'],
     ])('a %s job shows its place in its lane', (state, label) => {
         expect(rowStatus(rowOf(state, 0, 0, 3))).toEqual({ ...status(label), place: 3 })
     })

@@ -453,11 +453,6 @@ def test_a_command_for_a_job_outside_its_review_is_a_conflict(
     assert refused == [JobState.CANCELLED, JobState.CANCELLED]
 
 
-def _candidate_id(candidate: str | None) -> str | None:
-    """Return the release ID that ends a candidate's description."""
-    return None if candidate is None else candidate.rsplit(maxsplit=1)[-1]
-
-
 def _segments(segments: list[PathSegmentView]) -> list[tuple[str, bool]]:
     return [(segment.text, segment.pending) for segment in segments]
 
@@ -499,8 +494,8 @@ def test_a_ready_release_shows_its_match_destination_changes_and_replacement(
     first = preview.files[0]
     assert (
         reviewed,
-        _candidate_id(view.match),
-        [_candidate_id(other) for other in view.others],
+        None if view.match is None else (view.match.source, view.match.release_id),
+        [other.release_id for other in view.others],
         _segments(view.destination),
         preview.images,
         preview.replacement,
@@ -511,7 +506,7 @@ def test_a_ready_release_shows_its_match_destination_changes_and_replacement(
         (_warnings(view), _warnings(warned.view)),
     ) == (
         [JobState.READY, JobState.READY],
-        "rel-trains",
+        ("FakeSource", "rel-trains"),
         ["rel-18", "rel-drumming"],
         [("Steve Reich", False), ("Different Trains", False)],
         ImagesView(
