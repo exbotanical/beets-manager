@@ -10,7 +10,7 @@ dependencies = [
   "cyclopts>=5.5.3",
   "defusedxml>=0.7.1",
   "fastapi>=0.168.3",
-  "music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.3.0",
+  "music-manager-runtime @ git+https://github.com/exbotanical/music-manager-runtime@v0.3.1",
   "numpy>=2.5.5",
   "packaging>=26.4",
   "pydantic>=2.14.4",
@@ -181,6 +181,8 @@ addopts = [
   "--strict-markers",
   "--import-mode=importlib",
 ]
+# A resource that is never closed, such as a database connection, fails its test.
+filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]
 testpaths = ["tests"]
 # tests/test_hatch_build.py imports hatch_build.py from the project root.
 pythonpath = ["."]

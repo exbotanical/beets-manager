@@ -198,7 +198,7 @@ requires-dist = [
     { name = "cyclopts", specifier = ">=5.5.3" },
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "fastapi", specifier = ">=0.168.3" },
-    { name = "music-manager-runtime", git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.3.0" },
+    { name = "music-manager-runtime", git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.3.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "packaging", specifier = ">=26.4" },
     { name = "pydantic", specifier = ">=2.14.4" },
@@ -753,8 +753,8 @@ wheels = [
 
 [[package]]
 name = "music-manager-runtime"
-version = "0.3.0"
-source = { git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.3.0#f7070e44f04c374fb905fb5723fecdcbb4e52856" }
+version = "0.3.1"
+source = { git = "https://github.com/exbotanical/music-manager-runtime?rev=v0.3.1#bf049b8386ec4fb87f4f6bca993710dcf11c5e87" }
 dependencies = [
     { name = "concurrent-log-handler" },
     { name = "cyclopts" },
