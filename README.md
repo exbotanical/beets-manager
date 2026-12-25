@@ -1039,7 +1039,9 @@ applies them; dragging a chip, its earlier and later buttons, or Alt+Up and
 Alt+Down on it move a genre. The category picker offers the known categories and
 the library's, and takes any typed category for the queue alone. Replace, beside
 the album that the release replaces, is unchecked until it is checked, as
-`replace it? [y/N]` defaults to no.
+`replace it? [y/N]` defaults to no. While a job is in review, each candidate, the
+best one included, offers Use this release, which matches the release against that
+release at any similarity, as `import --identify` does.
 Unidentified lists each release whose plan fails only because no release fits it,
 as `import --identify` asks about, with a field for a release or release group ID
 or URL and, when beets loaded the manual source, a sheet that describes the release

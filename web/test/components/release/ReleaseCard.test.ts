@@ -131,6 +131,28 @@ describe('ReleaseCard', () => {
         ])
     })
 
+    it.each([
+        ['a best candidate below the threshold', FAILED],
+        ['the match of a ready release', readyRelease('a')],
+    ])(
+        'offers to use %s, which identifies the release with it',
+        async (_name, release) => {
+            const { wrapper, posted } = posting(release)
+            await wrapper
+                .get('[data-test=match] [data-test=use-candidate]')
+                .trigger('click')
+            await flushPromises()
+            expect(posted).toEqual([
+                ['/api/jobs/job-a/identify', { answer: 'rel-drumming' }],
+            ])
+        },
+    )
+
+    it('offers no candidate to a job outside its review', () => {
+        const wrapper = card(FAILED, false)
+        expect(wrapper.find('[data-test=use-candidate]').exists()).toBe(false)
+    })
+
     it('lists each check that stops a failed release, with its facts', () => {
         const { wrapper } = posting(FAILED)
         expect(

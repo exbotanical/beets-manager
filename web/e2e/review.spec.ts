@@ -211,6 +211,14 @@ test('Import incomplete readies a release with a missing track', async ({ page }
     await expect(badge(page, INCOMPLETE)).toHaveText('ready')
 })
 
+test('the best candidate below the threshold is used, which forces the match to it', async ({
+    page,
+}) => {
+    const pane = await openDetail(page, UNIDENTIFIED)
+    await pane.getByTestId('match').getByTestId('use-candidate').click()
+    await expect(badge(page, UNIDENTIFIED)).toHaveText(/^(failed|ready)$/)
+})
+
 test('an ID identifies an unidentified release', async ({ page }) => {
     const form = (await openDetail(page, UNIDENTIFIED)).locator('form.identify')
     await form.getByRole('textbox').fill(UNIDENTIFIED_ID)
