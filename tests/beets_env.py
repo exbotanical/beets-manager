@@ -1,16 +1,18 @@
 import json
 import os
 import shutil
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from beets.library import Item, Library
+from beets.library import Item
 from music_manager_runtime.logs import RedactingFilter
 from music_manager_runtime.testing import RecordedRunner
 from pydantic import TypeAdapter
 
 from beets_manager.adapters.beets.compatibility import BeetsGuard
+from beets_manager.adapters.beets.gateway import ClosableLibrary
 from beets_manager.adapters.beets.runtime import Additions, BeetsRuntime
 from beets_manager.core.config.model import BeetsSettings
 from beets_manager.core.lookup.sources import MANUAL
@@ -21,7 +23,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from beets_manager.adapters.beets.gateway import BeetsLibrary
+    from beets_manager.adapters.beets.gateway import BeetsLibrary, OpenLibrary
     from tests.plugins.fakesource import FakeCatalog
 
 PLUGINS = Path(__file__).parent / "plugins"
@@ -47,13 +49,17 @@ class AlbumSpec:
 
 @dataclass(frozen=True, slots=True)
 class BeetsEnv:
-    """A beets configuration and an empty library, both in a temporary directory."""
+    """A beets configuration and an empty library, both in a temporary directory.
+
+    ``close`` closes each library that ``open`` opened.
+    """
 
     root: Path
     music: Path
     library_path: Path
     releases: Path
     runtime: BeetsRuntime
+    resources: ExitStack = field(default_factory=ExitStack)
 
     @classmethod
     def create(
@@ -98,12 +104,24 @@ class BeetsEnv:
         )
         # A new database commits each schema migration with its own fsync.
         if not template.exists():
-            _ = Library(template, str(music))
+            ClosableLibrary(template, str(music)).close()
         _ = shutil.copyfile(template, library_path)
         return cls(root, music, library_path, releases, runtime)
 
     def open(self) -> BeetsLibrary:
-        return self.runtime.open_library()
+        return self.resources.enter_context(closing(self.runtime.open_library()))
+
+    def beets_library(self) -> ClosableLibrary:
+        """Open the library as beets does, without the runtime."""
+        library = ClosableLibrary(self.library_path, str(self.music))
+        return self.resources.enter_context(closing(library))
+
+    def owns(self, library: OpenLibrary) -> None:
+        """Have ``close`` close ``library``, which the runtime opened."""
+        _ = self.resources.callback(library.close)
+
+    def close(self) -> None:
+        self.resources.close()
 
     def write_releases(self, catalog: FakeCatalog) -> None:
         _ = self.releases.write_text(catalog.model_dump_json())
@@ -115,25 +133,29 @@ class BeetsEnv:
         _ = config_file.write_text(json.dumps({**user, "paths": {"default": template}}))
 
     def add_album(self, spec: AlbumSpec) -> int:
-        library = Library(self.library_path, str(self.music))
-        items = [
-            Item(
-                path=os.fsencode(spec.folder / f"{number:02} {title}.flac"),
-                title=title,
-                track=number,
-                artist=spec.albumartist,
-                albumartist=spec.albumartist,
-                album=spec.album,
-                mb_albumid=spec.mb_albumid,
-                year=spec.year,
-                genres=list(spec.genres),
-                format=spec.format,
-            )
-            for number, title in enumerate(spec.titles, start=1)
-        ]
-        added = library.add_album(items)
-        for key, value in spec.flexible.items():
-            added[key] = value
-        added.store(inherit=True)
-        assert added.id is not None
-        return added.id
+        with closing(ClosableLibrary(self.library_path, str(self.music))) as library:
+            return _added(library, spec)
+
+
+def _added(library: ClosableLibrary, spec: AlbumSpec) -> int:
+    items = [
+        Item(
+            path=os.fsencode(spec.folder / f"{number:02} {title}.flac"),
+            title=title,
+            track=number,
+            artist=spec.albumartist,
+            albumartist=spec.albumartist,
+            album=spec.album,
+            mb_albumid=spec.mb_albumid,
+            year=spec.year,
+            genres=list(spec.genres),
+            format=spec.format,
+        )
+        for number, title in enumerate(spec.titles, start=1)
+    ]
+    added = library.add_album(items)
+    for key, value in spec.flexible.items():
+        added[key] = value
+    added.store(inherit=True)
+    assert added.id is not None
+    return added.id

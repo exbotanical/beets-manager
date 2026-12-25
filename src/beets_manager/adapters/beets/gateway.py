@@ -2,6 +2,7 @@ import os
 from typing import TYPE_CHECKING
 
 from beets.dbcore.query import ParsingError, PathQuery
+from beets.library import Library
 
 from beets_manager.adapters.beets.records import (
     album_record,
@@ -16,11 +17,23 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from beets.library import Album, Library
+    from beets.library import Album
 
     from beets_manager.core.library.backend import FieldValue
     from beets_manager.core.library.records import AlbumRecord, ItemRecord
     from beets_manager.core.library.selectors import Selector
+
+
+class ClosableLibrary(Library):
+    """A beets library whose opener closes it.
+
+    beets opens one database connection per thread that uses a library, and only
+    ``Database._close``, which beet calls as it exits, closes them.
+    """
+
+    def close(self) -> None:
+        """Close the connection of each thread; a later query opens a new one."""
+        self._close()
 
 
 class BeetsLibrary:
@@ -82,3 +95,14 @@ class BeetsLibrary:
             message = f"the library has no album {album_id}"
             raise LibraryError(message)
         return album
+
+
+class OpenLibrary(BeetsLibrary):
+    """A ``BeetsLibrary`` over a library that it owns, which ``close`` closes."""
+
+    def __init__(self, library: ClosableLibrary) -> None:
+        super().__init__(library)
+        self._owned: ClosableLibrary = library
+
+    def close(self) -> None:
+        self._owned.close()

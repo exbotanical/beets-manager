@@ -129,4 +129,4 @@ def test_no_library_opens_while_the_system_beets_is_unsupported(
     guard = _guard(tmp_path, _beet("99.0"), [])
     runtime = BeetsRuntime.start(settings, RedactingFilter(), guard)
     with pytest.raises(DependencyError):
-        _ = runtime.open_library()
+        runtime.open_library().close()

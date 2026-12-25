@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from beets.library import Library
 from music_manager_runtime.errors import ConfigError
 from music_manager_runtime.logs import RedactingFilter
 
@@ -190,6 +189,7 @@ def test_scratch_copy_leaves_the_live_library_unchanged(
     scratch_dir = tmp_path / "scratch"
     scratch_dir.mkdir()
     scratch, _ = beets_env.runtime.open_scratch(scratch_dir, NO_SOURCES, NO_GROUPS)
+    beets_env.owns(scratch)
     scratch.remove_album(album_id)
     assert (scratch.album(album_id), beets_env.open().album(album_id) is not None) == (
         None,
@@ -207,8 +207,7 @@ def test_missing_library_is_a_config_error(beets_env: BeetsEnv, tmp_path: Path) 
 
 def test_an_album_without_items_has_no_path(beets_env: BeetsEnv) -> None:
     album_id = beets_env.add_album(AlbumSpec("A", "B", beets_env.music / "A/B"))
-    library = Library(beets_env.library_path, str(beets_env.music))
-    for item in library.items():
+    for item in beets_env.beets_library().items():
         item.remove(with_album=False)
     album = beets_env.open().album(album_id)
     assert album is not None

@@ -41,6 +41,7 @@ def write(
     """
     runtime = beets_runtime(ctx)
     library, retagger = runtime.open_retagger(Sources.of(ctx.sources))
+    _ = ctx.resources.callback(library.close)
     selector = library.parse_query(shlex.join(query)) if query else None
     with mutating(ctx, lambda: library, dry_run=dry_run):
         retagged = [

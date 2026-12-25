@@ -225,7 +225,10 @@ class WebHarness:
         return jobs
 
     def services(self, contexts: ContextFactory | None = None) -> Services:
-        """Return the app's services; the queue's contexts come from ``contexts``."""
+        """Return the app's services; the queue's contexts come from ``contexts``.
+
+        The environment's close closes the queue, and the libraries that it opened.
+        """
         settings = SettingsStore(self.config_file)
         base = self.context(_quiet_io(settings.load()))
         runtime = beets_runtime(base, import_overlay(base))
@@ -234,6 +237,7 @@ class WebHarness:
             QueueDependencies(runtime, factory, settings),
             worker_count(settings.load().resources),
         )
+        _ = self.env.resources.callback(queue.close)
         return Services(runtime, factory, self.control, queue, settings, PORT)
 
     def app(self, services: Services) -> FastAPI:

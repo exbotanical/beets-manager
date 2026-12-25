@@ -63,6 +63,7 @@ class LookupLane:
             library, matcher = scratch_library(
                 context, self._runtime, Path(scratch), self._sources
             )
+        _ = self._copies.callback(library.close)
         lookup = Lookup(library, matcher, BeetsCatalog())
         self._lookup = (imports, lookup)
         return lookup

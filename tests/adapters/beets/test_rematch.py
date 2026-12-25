@@ -2,7 +2,7 @@ import os
 from typing import TYPE_CHECKING
 
 import pytest
-from beets.library import Item, Library
+from beets.library import Item
 
 from beets_manager.core.lookup.groups import GroupLookup, Version
 from beets_manager.core.lookup.sources import Sources
@@ -41,7 +41,7 @@ def _release(album_id: str, titles: tuple[str, ...] = TITLES) -> FakeRelease:
 
 def _add_album(env: BeetsEnv, media: str = '12" Vinyl', *, files: bool = False) -> int:
     """Add the vinyl Drumming of release rel-vinyl, in group g1, as A1 and A2."""
-    library = Library(env.library_path, str(env.music))
+    library = env.beets_library()
     folder = env.music / "Old"
     items: list[Item] = []
     for number, title in enumerate(TITLES, start=1):
@@ -78,7 +78,10 @@ def _rematcher(
     env: BeetsEnv, listed: dict[str, tuple[Version, ...] | SourceFailure]
 ) -> BeetsRematcher:
     groups = GroupLookup(FakeGroups(listed), limit=10)
-    _, rematcher = env.runtime.open_rematcher(Sources.of(TEST_SOURCES), groups, None)
+    library, rematcher = env.runtime.open_rematcher(
+        Sources.of(TEST_SOURCES), groups, None
+    )
+    env.owns(library)
     return rematcher
 
 
@@ -183,6 +186,7 @@ def test_a_dry_run_changes_no_file(beets_env: BeetsEnv, tmp_path: Path) -> None:
     library, rematcher = beets_env.runtime.open_rematcher(
         Sources.of(TEST_SOURCES), groups, tmp_path
     )
+    beets_env.owns(library)
     result = rematcher.rematch(album_id, keep=False, write=False)
     live = beets_env.open().album(album_id)
     assert live is not None
@@ -203,17 +207,17 @@ def test_a_source_that_stores_no_group_is_asked_for_the_release_s_group(
     catalog = FakeCatalog(releases=[vinyl, _release("102")], integer_ids=True)
     beets_env.write_releases(catalog)
     album_id = _add_album(beets_env)
-    library = Library(beets_env.library_path, str(beets_env.music))
-    album = library.get_album(album_id)
+    album = beets_env.beets_library().get_album(album_id)
     assert album is not None
     album["discogs_albumid"] = 101
     album["mb_releasegroupid"] = ""
     album.store(inherit=True)
     versions = (Version("101", ("Vinyl",)), Version("102", ("CD",)))
     groups = GroupLookup(FakeGroups({"g1": versions}), limit=10)
-    _, rematcher = beets_env.runtime.open_rematcher(
+    library, rematcher = beets_env.runtime.open_rematcher(
         Sources.of(DISCOGS_SOURCES), groups, None
     )
+    beets_env.owns(library)
     result = rematcher.rematch(album_id, keep=False, write=False)
     assert _outcome(result) == (False, "FakeSource 102 (CD)", False)
 

@@ -90,9 +90,11 @@ def _scratch(
 ) -> tuple[LibraryBackend, BeetsMatcher]:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    return env.runtime.open_scratch(
+    library, matcher = env.runtime.open_scratch(
         scratch, sources or Sources.of(TEST_SOURCES), groups
     )
+    env.owns(library)
+    return library, matcher
 
 
 def test_match_by_id_reports_the_release_and_previews_paths(

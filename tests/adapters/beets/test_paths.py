@@ -86,7 +86,10 @@ def _chosen(
     write_flac(track, {"TITLE": "Part I", "ARTIST": "Steve Reich", "ALBUM": "Drumming"})
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    _, matcher = env.runtime.open_scratch(scratch, Sources.of(TEST_SOURCES), NO_GROUPS)
+    library, matcher = env.runtime.open_scratch(
+        scratch, Sources.of(TEST_SOURCES), NO_GROUPS
+    )
+    env.owns(library)
     _ = matcher.match([track], "rel-drumming")
     return matcher.chosen(matcher.destinations(matcher.preview(), None), fields, None)
 

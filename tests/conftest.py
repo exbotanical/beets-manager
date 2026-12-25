@@ -45,5 +45,7 @@ def empty_library(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture
 def beets_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, empty_library: Path
-) -> BeetsEnv:
-    return BeetsEnv.create(tmp_path, monkeypatch, empty_library)
+) -> Iterator[BeetsEnv]:
+    env = BeetsEnv.create(tmp_path, monkeypatch, empty_library)
+    yield env
+    env.close()

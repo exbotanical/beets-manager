@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING, Self
 
 from beets import config, plugins
 from beets.context import music_dir
-from beets.library import Library
 from confuse import NotFoundError
 from music_manager_runtime.errors import ConfigError
 
-from beets_manager.adapters.beets.gateway import BeetsLibrary
+from beets_manager.adapters.beets.gateway import (
+    ClosableLibrary,
+    OpenLibrary,
+)
 from beets_manager.adapters.beets.importer import BeetsAlbumImporter
 from beets_manager.adapters.beets.matcher import BeetsMatcher
 from beets_manager.adapters.beets.rematch import BeetsRematcher
@@ -100,8 +102,8 @@ class BeetsRuntime:
     def directory(self) -> Path:
         return Path(config["directory"].as_filename())
 
-    def open_library(self) -> BeetsLibrary:
-        return BeetsLibrary(self._open_live())
+    def open_library(self) -> OpenLibrary:
+        return OpenLibrary(self._open_live())
 
     @contextmanager
     def bound(self) -> Generator[None]:
@@ -114,41 +116,41 @@ class BeetsRuntime:
         with music_dir(self.directory):
             yield
 
-    def open_importer(self) -> tuple[BeetsLibrary, BeetsAlbumImporter]:
+    def open_importer(self) -> tuple[OpenLibrary, BeetsAlbumImporter]:
         """Open the live library and an importer into it.
 
         The runtime must have started with ``IMPORT_OVERLAY``.
         """
         library = self._open_live()
-        return BeetsLibrary(library), BeetsAlbumImporter(library)
+        return OpenLibrary(library), BeetsAlbumImporter(library)
 
-    def open_retagger(self, sources: Sources) -> tuple[BeetsLibrary, BeetsRetagger]:
+    def open_retagger(self, sources: Sources) -> tuple[OpenLibrary, BeetsRetagger]:
         library = self._open_live()
-        return BeetsLibrary(library), BeetsRetagger(library, sources)
+        return OpenLibrary(library), BeetsRetagger(library, sources)
 
     def loaded_plugins(self) -> frozenset[str]:
         return frozenset(plugin.name for plugin in plugins.find_plugins())
 
     def open_scratch(
         self, scratch_dir: Path, sources: Sources, groups: GroupLookup
-    ) -> tuple[BeetsLibrary, BeetsMatcher]:
+    ) -> tuple[OpenLibrary, BeetsMatcher]:
         """Open a copy of the live library; previews change only the copy."""
         library = self._open_copy(scratch_dir)
         scratch = scratch_dir / SCRATCH_DATABASE
-        return BeetsLibrary(library), BeetsMatcher(
+        return OpenLibrary(library), BeetsMatcher(
             library, partial(self._fork, scratch), sources, groups
         )
 
     def open_rematcher(
         self, sources: Sources, groups: GroupLookup, scratch_dir: Path | None
-    ) -> tuple[BeetsLibrary, BeetsRematcher]:
+    ) -> tuple[OpenLibrary, BeetsRematcher]:
         """Open the live library, or a copy in ``scratch_dir``, and a rematcher."""
         library = (
             self._open_live() if scratch_dir is None else self._open_copy(scratch_dir)
         )
-        return BeetsLibrary(library), BeetsRematcher(library, sources, groups)
+        return OpenLibrary(library), BeetsRematcher(library, sources, groups)
 
-    def _open_copy(self, scratch_dir: Path) -> Library:
+    def _open_copy(self, scratch_dir: Path) -> ClosableLibrary:
         live = self.library_path
         if not live.is_file():
             message = f"no beets library at {live}"
@@ -164,32 +166,40 @@ class BeetsRuntime:
         return self._open(scratch)
 
     @contextmanager
-    def _fork(self, scratch: Path) -> Generator[Library]:
+    def _fork(self, scratch: Path) -> Generator[ClosableLibrary]:
         # A copy of the scratch library, deleted after use.
         fork = scratch.with_name(FORK_DATABASE)
         copy_library(scratch, fork)
         try:
-            yield self._open(fork)
+            library = self._open(fork)
+            try:
+                yield library
+            finally:
+                library.close()
         finally:
             fork.unlink(missing_ok=True)
 
-    def _open_live(self) -> Library:
+    def _open_live(self) -> ClosableLibrary:
         path = self.library_path
         if not path.is_file():
             message = f"no beets library at {path}"
             raise ConfigError(message)
         return self._open(path)
 
-    def _open(self, path: Path) -> Library:
+    def _open(self, path: Path) -> ClosableLibrary:
         # Opening a library migrates its schema to the version of this beets.
         if not self._guarded:
             self._guard.ensure()
             self._guarded = True
         directory = self.directory
         try:
-            library = Library(path, str(directory))
-            # As beet does: the first query reports a database it cannot read.
-            _ = library.get_item(0)
+            library = ClosableLibrary(path, str(directory))
+            try:
+                # As beet does: the first query reports a database it cannot read.
+                _ = library.get_item(0)
+            except sqlite3.Error:
+                library.close()
+                raise
         except sqlite3.Error as error:
             message = f"cannot open the beets library {path}: {error}"
             raise LibraryError(message) from None

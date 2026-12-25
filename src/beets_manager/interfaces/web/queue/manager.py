@@ -3,7 +3,7 @@ import signal
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -130,6 +130,8 @@ class ImportQueue:
             None
         )
         self._session: QueueSession | None = None
+        # The libraries of the session, which close() closes.
+        self._resources: ExitStack = ExitStack()
         self.log: QueueLog = QueueLog()
         self._started: datetime = datetime.now(UTC).astimezone()
         self._slots: threading.BoundedSemaphore = threading.BoundedSemaphore(workers)
@@ -325,6 +327,7 @@ class ImportQueue:
         self._planning.shutdown(wait=True, cancel_futures=True)
         if self._session is not None:
             self._session.lookups.close()
+        self._resources.close()
 
     def _plan(self, job: Job) -> None:
         if job.state is not JobState.QUEUED:
@@ -562,6 +565,7 @@ class ImportQueue:
         with self._context(self._shutdown, ProgressState()) as context:
             sources = Sources.of(context.sources).loaded(runtime.loaded_plugins())
         library, importer = runtime.open_importer()
+        _ = self._resources.callback(library.close)
 
         def copying() -> AppContext:
             return self._context(self._shutdown, ProgressState())

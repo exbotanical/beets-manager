@@ -1,4 +1,4 @@
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from typing import TYPE_CHECKING
 
 from music_manager_runtime.lock import Flock
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from beets_manager.actions.import_.journal.recovery import RecoveredAlbum
+    from beets_manager.adapters.beets.gateway import OpenLibrary
     from beets_manager.adapters.beets.views import OverlayValue
     from beets_manager.core.library.backend import LibraryBackend, Matcher
     from beets_manager.core.lookup.sources import Sources
@@ -52,13 +53,19 @@ def beets_runtime(
 
 
 def live_library(context: AppContext) -> LibraryBackend:
-    return beets_runtime(context).open_library()
+    """Open the live library, which closes with the context's resources."""
+    return context.resources.enter_context(
+        closing(beets_runtime(context).open_library())
+    )
 
 
 def scratch_library(
     context: AppContext, runtime: BeetsRuntime, scratch_dir: Path, sources: Sources
-) -> tuple[LibraryBackend, Matcher]:
-    """Copy the live library into ``scratch_dir`` and open the copy."""
+) -> tuple[OpenLibrary, Matcher]:
+    """Copy the live library into ``scratch_dir`` and open the copy.
+
+    The caller closes the copy before it deletes ``scratch_dir``.
+    """
     live = runtime.library_path
     size = live.stat().st_size if live.is_file() else 0
     progress = context.progress()

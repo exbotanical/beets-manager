@@ -59,6 +59,7 @@ def _import(
         settings, RedactingFilter(), BUNDLED_ONLY, IMPORT_OVERLAY
     )
     library, importer = runtime.open_importer()
+    env.owns(library)
     events: list[ImportEvent] = []
 
     def observe(event: ImportEvent) -> None:

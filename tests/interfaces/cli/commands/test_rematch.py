@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from beets.library import Library
 
 from beets_manager.interfaces.cli.commands.import_ import import_releases
 from beets_manager.interfaces.cli.commands.rematch import rematch
@@ -43,8 +42,7 @@ def _imported_without_sides(env: BeetsEnv, root: Path) -> Harness:
         [sheet((folder, "noise", "-"))],
     )
     assert imported is ExitCode.OK
-    library = Library(env.library_path, str(env.music))
-    for album in library.albums():
+    for album in env.beets_library().albums():
         album.set_parse("sided", "False")
         album.store(inherit=True)
         for item in album.items():
@@ -81,7 +79,7 @@ def test_rematch_sets_sided_from_the_release_group(
 ) -> None:
     harness = _imported_without_sides(beets_env, tmp_path)
     code = harness.run(lambda ctx: rematch(dry_run=dry_run, ctx=ctx))
-    library = Library(beets_env.library_path, str(beets_env.music))
+    library = beets_env.beets_library()
     assert (
         code,
         "  set sided: False -> True" in harness.output_lines(),

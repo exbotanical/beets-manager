@@ -247,7 +247,7 @@ class Scenario:
 
     @classmethod
     def beets(cls, root: Path, env: BeetsEnv, resources: ExitStack) -> Scenario:
-        writer = BeetsWriter(Library(env.library_path, str(env.music)))
+        writer = BeetsWriter(env.beets_library())
         return cls._prepared(root, env.open(), writer, resources)
 
     @classmethod

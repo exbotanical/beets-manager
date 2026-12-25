@@ -71,6 +71,7 @@ def rematch(
         else None
     )
     library, rematcher = runtime.open_rematcher(sources, groups, scratch)
+    _ = ctx.resources.callback(library.close)
     selector = library.parse_query(shlex.join(query)) if query else None
     albums = library.albums(selector)
     if release_id is not None and len(albums) != 1:

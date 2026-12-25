@@ -1,3 +1,4 @@
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
@@ -82,7 +83,8 @@ def settings_router(services: Services) -> APIRouter:
         """Add the genres of the library's albums to the known genres."""
         del request
         names = store.load().vocabulary
-        albums = services.runtime.open_library().albums()
+        with closing(services.runtime.open_library()) as library:
+            albums = library.albums()
         vocabulary = Vocabulary.of(albums, names.category_names, names.denied_genres)
         try:
             added = store.add_known_genres(sorted(vocabulary.spellings.values()))

@@ -117,6 +117,8 @@ def start_session(
     # The live library opens first: the scratch copy turns off the backup that
     # beets makes before it migrates a library.
     live = None if dry_run else runtime.open_importer()
+    if live is not None:
+        _ = context.resources.callback(live[0].close)
 
     @cache
     def lookup() -> Lookup:
@@ -124,6 +126,7 @@ def start_session(
             tempfile.TemporaryDirectory(prefix="beets-manager-")
         )
         library, matcher = scratch_library(context, runtime, Path(scratch), sources)
+        _ = context.resources.callback(library.close)
         return Lookup(library, matcher, BeetsCatalog())
 
     return ImportSession(sources, live, lookup, justify)
