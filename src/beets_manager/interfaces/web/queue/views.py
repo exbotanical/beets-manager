@@ -92,7 +92,9 @@ def release_view(entry: Entry, library: LibraryBackend) -> ReleaseView:
         others=[] if isinstance(planned, Unplanned) else _others(planned.plan),
         destination=_segments(entry.chosen[0].segments[:-1]) if entry.chosen else [],
         preview=_preview(entry, library),
-        category=None if album is None else _proposal(album.category),
+        category=None
+        if album is None or album.category is None
+        else _proposal(album.category),
         genres=[] if album is None else [_proposal(genre) for genre in album.genres],
         choice=None if entry.choice is None else _choice(entry.choice),
     )

@@ -490,7 +490,8 @@ proposed genres, each album counting once per shared genre; a tie goes to the
 category of more library albums, and then to the category that sorts first. Without
 one, it is the library category that the most dropped genres of the release and of
 the files' tags name, through `vocabulary.category_names`, the release's genre first
-on a tie. Without one, `import` proposes no category.
+on a tie. Without one, `import` proposes no category: the sheet comments its empty
+category with `# no category proposed`, and the web app shows no proposal.
 
 After the questions, `import` writes one TOML file, the sheet, with an `[[album]]`
 table for each album that the answers keep. The sheet is a new file in

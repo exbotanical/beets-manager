@@ -50,14 +50,15 @@ genres = [
 [[album]]
 # match: 97.5%  Steve\x01 Reich - Drumming (1974), 2 tracks, Discogs 440955
 folder = "/downloads/two"
-category = "" # no category from albums by Steve\x01 Reich
+category = "" # no category proposed
 genres = []
 """.removeprefix("\n")
+OTHER = Proposed(value="other", source="albums by Steve Reich")
 
 
 def _album(
     folder: Path = FOLDER,
-    category: Proposed | None = None,
+    category: Proposed | None = OTHER,
     genres: tuple[Proposed, ...] = (),
     match: Candidate = MATCH,
 ) -> AlbumImport:
@@ -75,7 +76,7 @@ def _album(
                 tags=PlannedTags(normalized=(), raw=(), genres=()),
             ),
         ),
-        category=category or Proposed(value="other", source="albums by Steve Reich"),
+        category=category,
         genres=genres,
         missing=0,
         missing_note="",
@@ -92,7 +93,7 @@ def test_the_sheet_lists_each_album_with_its_proposals_and_their_sources() -> No
         ),
         _album(
             Path("/downloads/two"),
-            Proposed(value="", source="albums by Steve\x01 Reich"),
+            None,
             match=replace(MATCH, artist="Steve\x01 Reich"),
         ),
     ]

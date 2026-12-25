@@ -112,25 +112,23 @@ def proposed_genres(
 
 
 def proposed_category(
-    artist: Proposed,
+    known: Proposed | None,
     hints: Sequence[GenreSource],
     genres: Sequence[Proposed],
     vocabulary: Vocabulary,
-) -> Proposed:
-    """Return ``artist``, the category of the artist's albums, when it is not empty.
+) -> Proposed | None:
+    """Return ``known``, the category of the replaced album or the artist's albums.
 
     Otherwise the category is that of the library albums that share the most of
     ``genres``, and then the library category that the most genres of ``hints``
     name, the earlier genre on a tie. The name of each source of ``hints`` is the
-    possessive that names one of its genres, such as "the files'". ``artist``, empty,
-    is the result when no library category fits.
+    possessive that names one of its genres, such as "the files'". None is the
+    result when no library category fits.
     """
-    if artist.value:
-        return artist
+    if known is not None:
+        return known
     category = _shared_category(genres, vocabulary)
-    if category is None:
-        category = _named_category(hints, vocabulary)
-    return artist if category is None else category
+    return _named_category(hints, vocabulary) if category is None else category
 
 
 class Relation(StrEnum):
@@ -296,7 +294,8 @@ def _relation(blockers: Blockers, album: AlbumRecord) -> Relation:
 
 @dataclass(frozen=True, slots=True)
 class AlbumProposals:
-    category: Proposed
+    # None when no source names a category.
+    category: Proposed | None
     genres: tuple[Proposed, ...]
     # The genres that the sources gave and the vocabulary denies.
     denied: tuple[str, ...]
@@ -345,10 +344,15 @@ def album_proposals(
         GenreSource("the files'", tag_genres),
     ]
     tally = most_common(album.category for album in by_artist)
-    artist = Proposed(value=tally.value, source=artist_albums)
     own = "" if replaced is None else replaced.category
-    first = Proposed(value=own, source=REPLACED) if own else artist
-    category = proposed_category(first, hints, genres[:MAX_GENRES], vocabulary)
+    known = (
+        Proposed(value=own, source=REPLACED)
+        if own
+        else Proposed(value=tally.value, source=artist_albums)
+        if tally.value
+        else None
+    )
+    category = proposed_category(known, hints, genres[:MAX_GENRES], vocabulary)
     allowed = tuple(genre for genre in genres if not vocabulary.denies(genre.value))
     denied = tuple(genre.value for genre in genres if vocabulary.denies(genre.value))
     return AlbumProposals(category, allowed[:MAX_GENRES], denied)

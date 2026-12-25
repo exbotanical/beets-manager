@@ -24,6 +24,8 @@ SHEET_NAME = "import.toml"
 ALBUMS_KEY = "album"
 ERROR_PREFIX = "# ERROR: "
 NO_GENRES = "-"
+# The comment of a category that no source proposes.
+NO_CATEGORY = "no category proposed"
 LINE_WIDTH = 88
 # What precedes each line of a listing: the "# " of a comment and an indent.
 LISTING_PREFIX = "#   "
@@ -155,11 +157,12 @@ def _album_table(album: AlbumImport) -> Table:
         tomlkit.comment(_printable(f"match: {describe_candidate(album.match)}"))
     )
     _ = table.add("folder", label(album.folder))
-    category = tomlkit.string(album.category.value)
-    if album.category.value:
-        _ = category.comment(_printable(f"from {album.category.source}"))
+    proposed = album.category
+    category = tomlkit.string("" if proposed is None else proposed.value)
+    if proposed is None:
+        _ = category.comment(NO_CATEGORY)
     else:
-        _ = category.comment(_printable(f"no category from {album.category.source}"))
+        _ = category.comment(_printable(f"from {proposed.source}"))
     _ = table.add("category", category)
     genres = tomlkit.array()
     for genre in album.genres:

@@ -112,7 +112,7 @@ function entered(): void {
             </ComboboxContent>
         </ComboboxPortal>
     </ComboboxRoot>
-    <small v-if="proposal" class="field-source"
+    <small v-if="proposal?.value" class="field-source"
         >proposed: {{ proposal.value }} ({{ proposal.source }})</small
     >
 </template>

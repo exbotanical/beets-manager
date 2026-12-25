@@ -60,7 +60,8 @@ class AlbumImport:
     match: Candidate
     manifest: tuple[ManifestEntry, ...]
     files: tuple[PlannedFile, ...]
-    category: Proposed
+    # None when no source proposes a category.
+    category: Proposed | None
     genres: tuple[Proposed, ...]
     missing: int
     missing_note: str

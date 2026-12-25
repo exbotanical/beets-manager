@@ -189,7 +189,7 @@ def test_proposed_genres(
 
 
 ARTIST = Proposed(value="Jazz", source="albums by A")
-NO_ARTIST = Proposed(value="", source="albums by A")
+NO_ARTIST = None
 RELEASE = "the MusicBrainz release's"
 TAGS = "the files'"
 
@@ -266,10 +266,10 @@ TAGS = "the files'"
     ],
 )
 def test_proposed_category(
-    artist: Proposed,
+    artist: Proposed | None,
     hints: dict[str, tuple[str, ...]],
     genres: tuple[str, ...],
-    expected: Proposed,
+    expected: Proposed | None,
 ) -> None:
     sources = [GenreSource(name, values) for name, values in hints.items()]
     proposed = _proposed(*((genre, "release") for genre in genres))
@@ -401,8 +401,15 @@ def test_a_replaced_album_proposes_its_category_and_genres_first(
     by_artist = [EARLIER.model_copy(update={"category": "Pop"}), replaced]
     albums = LibraryAlbums(by_artist, replaced)
     proposals = album_proposals(BEST, albums, ("Math Rock",), (), VOCABULARY)
-    category = (proposals.category.value, proposals.category.source)
+    proposed = proposals.category
+    category = None if proposed is None else (proposed.value, proposed.source)
     assert (category, proposals.genres) == expected
+
+
+def test_albums_by_the_artist_without_a_category_propose_no_category() -> None:
+    albums = LibraryAlbums(_by_artist("Footwork Jungle"))
+    proposals = album_proposals(BEST, albums, ("Footwork Jungle",), (), VOCABULARY)
+    assert proposals.category is None
 
 
 def test_artist_genres_are_most_common_first() -> None:

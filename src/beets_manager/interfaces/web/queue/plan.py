@@ -116,14 +116,13 @@ def prepare(
             replacement.folder, library.directory, replaced_directory(context)
         )
     )
-    decision = Decision(album, album.category.value, genres)
+    category = "" if album.category is None else album.category.value
+    decision = Decision(album, category, genres)
     entry.refused = None
     entry.album = album
     entry.changes = album_changes(decision, album.files, target, folder_rules(context))
     entry.stripped = stripped
-    entry.choice = (
-        Choice(album.category.value, genres, replace=False) if kept is None else kept
-    )
+    entry.choice = Choice(category, genres, replace=False) if kept is None else kept
     choose_paths(session, entry)
 
 

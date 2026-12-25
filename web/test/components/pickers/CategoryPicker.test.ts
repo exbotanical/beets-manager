@@ -3,16 +3,32 @@ import { describe, expect, it } from 'vitest'
 
 import CategoryPicker from '../../../src/components/pickers/CategoryPicker.vue'
 
+import type { ProposalView } from '../../../src/api/generated/types.gen'
+
 const OPTIONS = ['Jazz', 'Rock', 'Western Art Music']
 
-function picker() {
+function picker(proposal: null | ProposalView = null) {
     return mount(CategoryPicker, {
-        props: { modelValue: '', options: OPTIONS, proposal: null },
+        props: { modelValue: '', options: OPTIONS, proposal },
         attachTo: document.body,
     })
 }
 
 describe('CategoryPicker', () => {
+    it.each<[string, ProposalView, null | string]>([
+        [
+            'a category',
+            { value: 'Jazz', source: 'albums by Charles Mingus' },
+            'proposed: Jazz (albums by Charles Mingus)',
+        ],
+        ['no category', { value: '', source: 'albums by Chisanahana' }, null],
+    ])('shows the proposal of %s only when it names one', (_name, proposal, text) => {
+        const wrapper = picker(proposal)
+        const shown = wrapper.find('.field-source')
+        expect(shown.exists() ? shown.text() : null).toBe(text)
+        wrapper.unmount()
+    })
+
     it('opens its list without a style element', async () => {
         const wrapper = picker()
         await wrapper.get('input').trigger('keydown', { key: 'ArrowDown' })
