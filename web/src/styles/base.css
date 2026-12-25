@@ -263,7 +263,8 @@ kbd {
     display: flex;
     align-items: center;
     gap: 8px;
-    flex: 1;
+    flex: 1 1 220px;
+    min-width: 180px;
     max-width: 420px;
     padding: 0 8px;
 }
@@ -285,8 +286,19 @@ kbd {
 .toolbar-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    align-items: center;
+    gap: 12px;
     margin-left: auto;
+}
+/* The groups of the toolbar: queue, review, cancel, and clear, each set apart. */
+.toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.toolbar-group + .toolbar-group {
+    padding-left: 12px;
+    border-left: 1px solid var(--line);
 }
 .import-blocked {
     display: flex;
@@ -980,8 +992,8 @@ progress.meter:indeterminate::-moz-progress-bar {
 .chip-remove {
     display: inline-grid;
     place-items: center;
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     background: none;
@@ -1077,17 +1089,19 @@ progress.meter:indeterminate::-moz-progress-bar {
     gap: 8px;
 }
 .override {
-    display: grid;
-    grid-template-columns: var(--form-label) minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px var(--form-gap);
+    gap: 8px 16px;
 }
 .override .switch-label {
-    justify-content: space-between;
+    flex: none;
+    white-space: nowrap;
     color: var(--text-2);
     font-size: 12px;
 }
 .override .input {
+    flex: 1 1 14rem;
     min-width: 0;
 }
 
@@ -1118,6 +1132,18 @@ progress.meter:indeterminate::-moz-progress-bar {
     min-width: 0;
     border: 1px solid var(--line);
     border-radius: var(--radius-1);
+    container-type: inline-size;
+}
+/* In a list as narrow as a detail pane, a check's detail takes a line of its own. */
+@container (max-width: 640px) {
+    .check-line {
+        grid-template-columns: 16px 5.25rem minmax(0, 1fr) auto;
+        padding-block: 6px;
+    }
+    .check-line .check-detail {
+        grid-column: 2 / -1;
+        grid-row: 2;
+    }
 }
 .check-list > li + li {
     border-top: 1px solid var(--line);

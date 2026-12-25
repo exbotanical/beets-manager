@@ -37,7 +37,7 @@ const summary = computed(() =>
             <IconButton
                 v-if="editable"
                 test="rerun-all"
-                icon="replay"
+                icon="rerun"
                 label="Re-run all checks"
                 quiet
                 @act="emit('rerun', [])"

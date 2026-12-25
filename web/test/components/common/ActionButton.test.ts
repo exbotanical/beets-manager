@@ -1,7 +1,8 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import ActionButton from '../../../src/components/common/ActionButton.vue'
+import { tooltips } from '../../support/tooltips'
 
 function button(enabled: boolean) {
     return mount(ActionButton, {
@@ -9,6 +10,10 @@ function button(enabled: boolean) {
         slots: { default: 'Cancel all' },
     })
 }
+
+afterEach(() => {
+    document.body.innerHTML = ''
+})
 
 describe('ActionButton', () => {
     it('stays rendered while disabled and names its reason as its description', () => {
@@ -30,5 +35,20 @@ describe('ActionButton', () => {
             wrapper.emitted('act'),
             wrapper.find('[data-test=cancel-all-reason]').exists(),
         ]).toEqual([[[]], false])
+    })
+
+    it('shows the keys of its shortcut in a tooltip on focus, outside its text', async () => {
+        const wrapper = mount(ActionButton, {
+            props: { test: 'import-selected', enabled: true, reason: '', keys: ['I'] },
+            slots: { default: 'Queue selected' },
+            attachTo: document.body,
+        })
+        await wrapper.get('button').trigger('focus')
+        await flushPromises()
+        expect([wrapper.get('button').text(), tooltips()]).toEqual([
+            'Queue selected',
+            ['ShortcutI'],
+        ])
+        wrapper.unmount()
     })
 })

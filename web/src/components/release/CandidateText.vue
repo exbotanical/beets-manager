@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import CopyButton from '../common/CopyButton.vue'
+import IconButton from '../common/IconButton.vue'
 
 import type { CandidateView } from '../../api/generated/types.gen'
 
@@ -31,14 +32,13 @@ const percent = computed(() => `${(props.candidate.similarity * 100).toFixed(1)}
             :text="candidate.release_id"
             :label="`Copy the ${candidate.source} release ID`"
         />
-        <button
+        <IconButton
             v-if="usable"
-            type="button"
-            class="btn btn-quiet btn-compact"
-            data-test="use-candidate"
-            @click="emit('use', candidate.release_id)"
-        >
-            Use this release
-        </button>
+            test="use-candidate"
+            icon="use"
+            label="Use this release"
+            quiet
+            @act="emit('use', candidate.release_id)"
+        />
     </span>
 </template>

@@ -80,7 +80,7 @@ const justification = computed(() =>
                 <IconButton
                     v-if="editable"
                     :test="`rerun-${row.component.name}`"
-                    icon="replay"
+                    icon="rerun"
                     :label="`Re-run ${row.component.label}`"
                     quiet
                     @act="emit('rerun')"

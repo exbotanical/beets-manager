@@ -83,7 +83,7 @@ const offered = computed(() => importable(props.row))
                 </ActionButton>
                 <IconButton
                     test="import-folder-rerun"
-                    icon="replay"
+                    icon="rerun"
                     label="Queue and re-run all checks"
                     :enabled="offered"
                     reason="It is not a release that can be queued."

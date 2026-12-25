@@ -221,3 +221,37 @@ test('a state shows what it means in a tooltip on hover and on focus', async ({
     await expect(tooltip).toContainText('A check of its cached plan has not run')
     await expect(state).toHaveAttribute('aria-describedby', /.+/)
 })
+
+// The filter and the toolbar's groups are on one line when they overlap vertically.
+async function oneLine(page: Page): Promise<boolean> {
+    const boxes = await page
+        .locator('.toolbar > .filter, .toolbar-group')
+        .evaluateAll(elements => elements.map(element => element.getBoundingClientRect()))
+    const lowestTop = Math.max(...boxes.map(box => box.top))
+    const highestBottom = Math.min(...boxes.map(box => box.bottom))
+    return lowestTop < highestBottom
+}
+
+for (const width of [1280, 1440]) {
+    test(`the toolbar stays on one line at ${String(width)} px, with the detail closed and open`, async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width, height: 900 })
+        const closed = await oneLine(page)
+        await row(page, READY).locator('button.link').click()
+        await expect(folderDetail(page)).toBeVisible()
+        expect([closed, await oneLine(page)]).toEqual([true, true])
+    })
+}
+
+test('each icon button of the toolbar is a target of at least 24 by 24 px', async ({
+    page,
+}) => {
+    for (const box of await page
+        .locator('.toolbar .btn-icon')
+        .evaluateAll(elements =>
+            elements.map(element => element.getBoundingClientRect()),
+        )) {
+        expect([box.width >= 24, box.height >= 24]).toEqual([true, true])
+    }
+})

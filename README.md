@@ -989,7 +989,9 @@ folder has a disabled checkbox and its reason, in a collapsed Not importable gro
 below the table. A name, reason, destination, or match that its column cannot fit
 ends in an ellipsis, and hovering or focusing it shows the full text in a tooltip.
 Each button of the toolbar stays shown; while it cannot act, it is disabled and its
-description says why.
+description says why. Queue selected, Review selected, Import N into library, and Queue
+this folder show their names; every other action is an icon whose name shows in a
+tooltip on hover and on focus, as the keys of each shortcut do.
 
 The pages use the theme that `web.theme` names, in the appearance that
 `web.appearance` names; Settings changes either, and a save applies it at once.

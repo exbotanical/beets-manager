@@ -1,15 +1,8 @@
 <script setup lang="ts">
-import {
-    TooltipContent,
-    TooltipPortal,
-    TooltipProvider,
-    TooltipRoot,
-    TooltipTrigger,
-} from 'reka-ui'
 import { useId } from 'vue'
 
 import AppIcon from './AppIcon.vue'
-import KeyHint from './KeyHint.vue'
+import ButtonTip from './ButtonTip.vue'
 
 import type { IconName } from './AppIcon.vue'
 
@@ -31,36 +24,26 @@ withDefaults(
 )
 const emit = defineEmits<{ act: [] }>()
 
-const DELAY_MS = 300
 const reasonId = useId()
 </script>
 
 <template>
-    <TooltipProvider :delay-duration="DELAY_MS">
-        <TooltipRoot>
-            <TooltipTrigger as-child>
-                <button
-                    type="button"
-                    class="btn btn-icon"
-                    :class="{ 'btn-quiet': quiet }"
-                    :data-test="test"
-                    :aria-label="label"
-                    :aria-keyshortcuts="shortcut"
-                    :disabled="!enabled"
-                    :aria-describedby="enabled ? undefined : reasonId"
-                    :title="enabled ? undefined : reason"
-                    @click="emit('act')"
-                >
-                    <AppIcon :name="icon" />
-                </button>
-            </TooltipTrigger>
-            <TooltipPortal>
-                <TooltipContent class="tooltip" side="top" :side-offset="6"
-                    >{{ label }}<KeyHint v-if="keys.length > 0" :keys="keys"
-                /></TooltipContent>
-            </TooltipPortal>
-        </TooltipRoot>
-    </TooltipProvider>
+    <ButtonTip :text="label" :keys="keys">
+        <button
+            type="button"
+            class="btn btn-icon"
+            :class="{ 'btn-quiet': quiet }"
+            :data-test="test"
+            :aria-label="label"
+            :aria-keyshortcuts="shortcut"
+            :disabled="!enabled"
+            :aria-describedby="enabled ? undefined : reasonId"
+            :title="enabled ? undefined : reason"
+            @click="emit('act')"
+        >
+            <AppIcon :name="icon" />
+        </button>
+    </ButtonTip>
     <span v-if="!enabled" :id="reasonId" class="sr-only" :data-test="`${test}-reason`">{{
         reason
     }}</span>

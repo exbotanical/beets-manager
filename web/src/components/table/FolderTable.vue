@@ -13,6 +13,7 @@ import {
 import { shortcutOf } from '../../lib/keys/shortcuts'
 import ActionButton from '../common/ActionButton.vue'
 import AppIcon from '../common/AppIcon.vue'
+import IconButton from '../common/IconButton.vue'
 import KeyHint from '../common/KeyHint.vue'
 
 import { nextOrder, sortedRows } from './order'
@@ -329,57 +330,67 @@ onUnmounted(() => {
             <KeyHint :keys="['/']" />
         </label>
         <div class="toolbar-actions">
-            <ActionButton
-                test="import-selected"
-                primary
-                shortcut="I"
-                :enabled="canImportSelected"
-                reason="Select a folder that has no job in the queue to queue it."
-                @act="importSelected"
-            >
-                Queue selected<KeyHint :keys="['I']" />
-            </ActionButton>
-            <ActionButton
-                test="import-all"
-                shortcut="Shift+I"
-                :enabled="canImportAll"
-                reason="Every folder that can be queued has a job in the queue."
-                @act="importAll"
-            >
-                Queue all<KeyHint :keys="['⇧I']" />
-            </ActionButton>
-            <ActionButton
-                test="review-selected"
-                :enabled="canReviewSelected"
-                reason="Select a release that is ready, unidentified, or failed to review it."
-                @act="reviewSelected"
-            >
-                Review selected
-            </ActionButton>
-            <ActionButton
-                test="cancel-selected"
-                :enabled="canCancelSelected"
-                reason="Select a job that has not begun importing to cancel it."
-                @act="cancelSelected"
-            >
-                Cancel selected
-            </ActionButton>
-            <ActionButton
-                test="cancel-all"
-                :enabled="canCancelAll"
-                reason="No job waits, plans, or is in review."
-                @act="emit('cancelAll')"
-            >
-                Cancel all
-            </ActionButton>
-            <ActionButton
-                test="clear-finished"
-                :enabled="canClear"
-                reason="No job has ended."
-                @act="emit('clear')"
-            >
-                Clear finished
-            </ActionButton>
+            <div class="toolbar-group" role="group" aria-label="Queue">
+                <ActionButton
+                    test="import-selected"
+                    primary
+                    shortcut="I"
+                    :keys="['I']"
+                    :enabled="canImportSelected"
+                    reason="Select a folder that has no job in the queue to queue it."
+                    @act="importSelected"
+                >
+                    Queue selected
+                </ActionButton>
+                <IconButton
+                    test="import-all"
+                    icon="queue"
+                    label="Queue all"
+                    shortcut="Shift+I"
+                    :keys="['⇧I']"
+                    :enabled="canImportAll"
+                    reason="Every folder that can be queued has a job in the queue."
+                    @act="importAll"
+                />
+            </div>
+            <div class="toolbar-group" role="group" aria-label="Review">
+                <ActionButton
+                    test="review-selected"
+                    :enabled="canReviewSelected"
+                    reason="Select a release that is ready, unidentified, or failed to review it."
+                    @act="reviewSelected"
+                >
+                    Review selected
+                </ActionButton>
+            </div>
+            <div class="toolbar-group" role="group" aria-label="Cancel">
+                <IconButton
+                    test="cancel-selected"
+                    icon="cancel"
+                    label="Cancel selected"
+                    :enabled="canCancelSelected"
+                    reason="Select a job that has not begun importing to cancel it."
+                    @act="cancelSelected"
+                />
+                <IconButton
+                    test="cancel-all"
+                    icon="cancel-all"
+                    label="Cancel all"
+                    :enabled="canCancelAll"
+                    reason="No job waits, plans, or is in review."
+                    @act="emit('cancelAll')"
+                />
+            </div>
+            <div class="toolbar-group" role="group" aria-label="Clear">
+                <IconButton
+                    test="clear-finished"
+                    icon="clear"
+                    label="Clear finished"
+                    :enabled="canClear"
+                    reason="No job has ended."
+                    @act="emit('clear')"
+                />
+            </div>
         </div>
     </div>
     <table class="ftable" :aria-busy="loading || undefined">

@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 
-import KeyHint from './components/common/KeyHint.vue'
+import ButtonTip from './components/common/ButtonTip.vue'
 import { shortcutOf } from './lib/keys/shortcuts'
 import { systemDarkPreference } from './lib/theme/appearance'
 import { useTheme } from './lib/theme/useTheme'
@@ -42,15 +42,17 @@ onUnmounted(() => {
             <RouterLink to="/">Downloads</RouterLink>
             <RouterLink to="/settings">Settings</RouterLink>
         </nav>
-        <button
-            type="button"
-            class="btn btn-ghost theme-toggle"
-            data-test="appearance-toggle"
-            aria-keyshortcuts="Shift+D"
-            @click="theme.toggle()"
-        >
-            Appearance: {{ theme.scheme.value }}<KeyHint :keys="['⇧D']" />
-        </button>
+        <ButtonTip text="Shortcut" :keys="['⇧D']">
+            <button
+                type="button"
+                class="btn btn-ghost theme-toggle"
+                data-test="appearance-toggle"
+                aria-keyshortcuts="Shift+D"
+                @click="theme.toggle()"
+            >
+                Appearance: {{ theme.scheme.value }}
+            </button>
+        </ButtonTip>
     </header>
     <main id="main" class="page">
         <RouterView v-if="appearance.status.value !== 'pending'" />

@@ -36,9 +36,9 @@ describe('ReleaseDiff', () => {
     it('starts with each file collapsed, and Expand all opens every file', async () => {
         const wrapper = diff(twoFiles())
         const toggle = wrapper.get('[data-test=toggle-files]')
-        const before = [toggle.text(), tags(wrapper).length]
+        const before = [toggle.attributes('aria-label'), tags(wrapper).length]
         await toggle.trigger('click')
-        expect([before, [toggle.text(), tags(wrapper)]]).toEqual([
+        expect([before, [toggle.attributes('aria-label'), tags(wrapper)]]).toEqual([
             ['Expand all', 0],
             ['Collapse all', ['genres', 'title', 'genres', 'title']],
         ])
@@ -48,10 +48,10 @@ describe('ReleaseDiff', () => {
     it('Collapse all closes every file once each is open', async () => {
         const wrapper = await opened(twoFiles())
         await wrapper.get('[data-test=toggle-files]').trigger('click')
-        expect([wrapper.get('[data-test=toggle-files]').text(), tags(wrapper)]).toEqual([
-            'Expand all',
-            [],
-        ])
+        expect([
+            wrapper.get('[data-test=toggle-files]').attributes('aria-label'),
+            tags(wrapper),
+        ]).toEqual(['Expand all', []])
         wrapper.unmount()
     })
 
@@ -61,7 +61,7 @@ describe('ReleaseDiff', () => {
             await summary.trigger('click')
         }
         expect([
-            wrapper.get('[data-test=toggle-files]').text(),
+            wrapper.get('[data-test=toggle-files]').attributes('aria-label'),
             tags(wrapper).length,
         ]).toEqual(['Collapse all', 4])
         wrapper.unmount()

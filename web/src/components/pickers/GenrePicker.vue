@@ -15,6 +15,7 @@ import {
 import { computed, ref } from 'vue'
 
 import AppIcon from '../common/AppIcon.vue'
+import ButtonTip from '../common/ButtonTip.vue'
 
 import { moved } from './order'
 
@@ -122,29 +123,35 @@ function dropped(to: number): void {
                         <small v-if="sources.get(asText(tag))" class="chip-source">
                             ({{ sources.get(asText(tag)) }})</small
                         >
-                        <button
-                            type="button"
-                            class="chip-move"
-                            aria-keyshortcuts="Alt+ArrowUp"
-                            :aria-label="`Move ${asText(tag)} earlier`"
-                            :disabled="index === 0"
-                            @click="move(index, index - 1)"
-                        >
-                            <AppIcon name="arrow-left" />
-                        </button>
-                        <button
-                            type="button"
-                            class="chip-move"
-                            aria-keyshortcuts="Alt+ArrowDown"
-                            :aria-label="`Move ${asText(tag)} later`"
-                            :disabled="index === tags.length - 1"
-                            @click="move(index, index + 1)"
-                        >
-                            <AppIcon name="arrow" />
-                        </button>
-                        <TagsInputItemDelete class="chip-remove" aria-label="Remove"
-                            ><AppIcon name="close"
-                        /></TagsInputItemDelete>
+                        <ButtonTip text="Move earlier" :keys="['Alt', '↑']">
+                            <button
+                                type="button"
+                                class="chip-move"
+                                aria-keyshortcuts="Alt+ArrowUp"
+                                :aria-label="`Move ${asText(tag)} earlier`"
+                                :disabled="index === 0"
+                                @click="move(index, index - 1)"
+                            >
+                                <AppIcon name="arrow-left" />
+                            </button>
+                        </ButtonTip>
+                        <ButtonTip text="Move later" :keys="['Alt', '↓']">
+                            <button
+                                type="button"
+                                class="chip-move"
+                                aria-keyshortcuts="Alt+ArrowDown"
+                                :aria-label="`Move ${asText(tag)} later`"
+                                :disabled="index === tags.length - 1"
+                                @click="move(index, index + 1)"
+                            >
+                                <AppIcon name="arrow" />
+                            </button>
+                        </ButtonTip>
+                        <ButtonTip text="Remove">
+                            <TagsInputItemDelete class="chip-remove" aria-label="Remove"
+                                ><AppIcon name="close"
+                            /></TagsInputItemDelete>
+                        </ButtonTip>
                     </TagsInputItem>
                     <ComboboxInput v-model="query" as-child>
                         <TagsInputInput placeholder="Genres" aria-label="Genres" />

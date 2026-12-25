@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 
 import { charSegments } from '../../lib/diff/segments'
 import AppIcon from '../common/AppIcon.vue'
+import ButtonTip from '../common/ButtonTip.vue'
 import PathSegments from '../common/PathSegments.vue'
 
 import { replacedName } from './outcomes'
@@ -117,15 +118,18 @@ function characters(row: TagRowView): null | Segment[] {
                 queries use; Raw rows show each format's own tags.
             </p>
             <div class="detail-actions">
-                <button
-                    type="button"
-                    class="btn btn-quiet"
-                    data-test="toggle-files"
-                    :aria-expanded="allOpen"
-                    @click="toggleAll"
-                >
-                    {{ allOpen ? 'Collapse all' : 'Expand all' }}
-                </button>
+                <ButtonTip :text="allOpen ? 'Collapse all' : 'Expand all'">
+                    <button
+                        type="button"
+                        class="btn btn-quiet btn-icon"
+                        data-test="toggle-files"
+                        :aria-label="allOpen ? 'Collapse all' : 'Expand all'"
+                        :aria-expanded="allOpen"
+                        @click="toggleAll"
+                    >
+                        <AppIcon :name="allOpen ? 'collapse' : 'expand'" />
+                    </button>
+                </ButtonTip>
             </div>
             <ol class="file-list">
                 <CollapsibleRoot
