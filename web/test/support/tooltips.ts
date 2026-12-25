@@ -16,3 +16,19 @@ export function tooltips(): string[] {
         tooltip => tooltip.textContent?.trim() ?? '',
     )
 }
+
+/** Gives the text box the heights that a layout would; happy-dom lays out nothing. */
+export function heights(
+    element: Element,
+    scrollHeight: number,
+    clientHeight: number,
+): void {
+    Object.defineProperty(element, 'scrollHeight', {
+        configurable: true,
+        value: scrollHeight,
+    })
+    Object.defineProperty(element, 'clientHeight', {
+        configurable: true,
+        value: clientHeight,
+    })
+}

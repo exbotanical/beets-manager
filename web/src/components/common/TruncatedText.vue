@@ -8,13 +8,15 @@ import {
 } from 'reka-ui'
 import { onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 
-// Shows `text` on one line, cut with an ellipsis where it overflows; a cut text
-// shows in full in a tooltip on hover and on focus. A button takes the trigger's
-// attributes and listeners; a span is focusable while its text is cut.
+// Shows `text` on one line, or on at most two `lines`, cut with an ellipsis where it
+// overflows; a cut text shows in full in a tooltip on hover and on focus. A button
+// takes the trigger's attributes and listeners; a span is focusable while its text is
+// cut.
 defineOptions({ inheritAttrs: false })
-const props = withDefaults(defineProps<{ text: string; as?: 'button' | 'span' }>(), {
-    as: 'span',
-})
+const props = withDefaults(
+    defineProps<{ text: string; as?: 'button' | 'span'; lines?: 1 | 2 }>(),
+    { as: 'span', lines: 1 },
+)
 
 const DELAY_MS = 300
 
@@ -25,7 +27,11 @@ let observer: null | ResizeObserver = null
 
 function measure(): boolean {
     const element = box.value
-    overflowing.value = element !== null && element.scrollWidth > element.clientWidth
+    overflowing.value =
+        element !== null &&
+        (props.lines === 1
+            ? element.scrollWidth > element.clientWidth
+            : element.scrollHeight > element.clientHeight)
     return overflowing.value
 }
 
@@ -62,7 +68,7 @@ onUnmounted(() => {
                 :as="as"
                 class="truncated"
                 :tabindex="as === 'span' && overflowing ? 0 : undefined"
-                ><span ref="box" class="truncate"
+                ><span ref="box" :class="lines === 1 ? 'truncate' : 'clamp'"
                     ><slot>{{ text }}</slot></span
                 ></TooltipTrigger
             >

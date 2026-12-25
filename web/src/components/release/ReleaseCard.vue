@@ -18,7 +18,6 @@ import CoverImage from '../common/CoverImage.vue'
 import NameLabel from '../common/NameLabel.vue'
 import PathSegments from '../common/PathSegments.vue'
 import RequestError from '../common/RequestError.vue'
-import TruncatedText from '../common/TruncatedText.vue'
 import CategoryPicker from '../pickers/CategoryPicker.vue'
 import GenrePicker from '../pickers/GenrePicker.vue'
 import { jobRow, REVIEW_STATES } from '../table/rows'
@@ -190,7 +189,9 @@ function addGenre(genre: string): Promise<boolean> {
                     /></span>
                 </h2>
                 <p v-if="release" class="detail-meta mono">
-                    <TruncatedText data-test="detail-path" :text="release.path" />
+                    <span class="wrap-anywhere" data-test="detail-path">{{
+                        release.path
+                    }}</span>
                 </p>
             </div>
             <DetailNav

@@ -1,13 +1,16 @@
+import glob
 import os
 import tomllib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import tomlkit
+from music_manager_runtime.testing import Recording
 
 from beets_manager.core.plan.store import ResultStore
 from tests.audio import id3v1
 from tests.beets_env import AlbumSpec
+from tests.fakes import piped
 from tests.interfaces.cli.albums import JPEG, PNG, AlbumFolder, release
 from tests.interfaces.web.harness import WebHarness
 from tests.plugins.fakesource import FakeCatalog
@@ -37,6 +40,23 @@ UNDECODABLE = release("rel-re", "Café Tacvba", "Re", ["La Ingrata"])
 # A folder whose lookup cache file cannot be read, so that its release is skipped.
 SKIPPED_NAME = "Popol Vuh - Hosianna Mantra"
 HOSIANNA = release("rel-hosianna", "Popol Vuh", "Hosianna Mantra", ["Ah!"])
+# A failed release in no catalog whose name, failed checks, and check error are long.
+LONG_NAME = (
+    "The Hilliard Ensemble [ECM New Series 1385] (2024 Remaster) [24-96 FLAC]"
+    " {Deluxe Edition, Bonus Tracks} - Perotin Leonin"
+)
+LONG = release(
+    "rel-perotin",
+    "The Hilliard Ensemble",
+    "Perotin",
+    ["Viderunt omnes", "Sederunt principes", "Alleluia Posui adiutorium"],
+)
+# What `file` says of the content of LONG's third file: 300 characters that name no
+# audio format.
+LONG_CONTENT = (
+    "ISO-8859 text, with very long lines (4096), with CRLF, LF line terminators, "
+    + "with escape sequences, with overstriking, " * 6
+)[:300]
 RUBYCON = release("lib-rubycon", "Tangerine Dream", "Rubycon", ["Rubycon"])
 MINGUS = release("lib-mingus", "Charles Mingus", "Mingus Ah Um", ["Fables"])
 
@@ -86,6 +106,7 @@ class Folders:
     skipped: Path
     empty: Path
     ignored: Path
+    long_failed: Path
 
     def listed(self) -> list[Path]:
         """Return the folders that the home view lists, in its order."""
@@ -101,6 +122,7 @@ class Folders:
             self.undecodable_scans,
             self.skipped,
             self.empty,
+            self.long_failed,
         ]
         return sorted(folders, key=os.fsencode)
 
@@ -191,9 +213,11 @@ def _write_downloads(web: WebHarness, ignored: Path) -> Folders:
     _ = cache_file.write_text("{", encoding="utf-8")
     empty = web.downloads / "Untitled"
     empty.mkdir()
+    long_failed = web.folder(LONG_NAME, LONG)
     _ = AlbumFolder(ignored, IGNORED).write()
     web.damage(warned / "01.flac", WARNED_FRAMES)
     web.damage(overridable / "01.flac", FAILED_FRAMES)
+    _fail_three_checks(web, long_failed)
     web.infect(infected / "01.flac")
     return Folders(
         ready=ready,
@@ -208,7 +232,23 @@ def _write_downloads(web: WebHarness, ignored: Path) -> Folders:
         skipped=skipped,
         empty=empty,
         ignored=ignored,
+        long_failed=long_failed,
     )
+
+
+def _fail_three_checks(web: WebHarness, folder: Path) -> None:
+    """Have the decode, flac, and content checks fail, each on one file of ``folder``.
+
+    The content check reports LONG_CONTENT.
+    """
+    web.damage(folder / "01.flac", FAILED_FRAMES)
+    untested = Recording(returncode=1, seconds=web.tool_seconds)
+    content = Recording(stdout=LONG_CONTENT.encode() + b"\n")
+    web.recordings = [
+        (("*/flac", "-t", piped(glob.escape(str(folder / "02.flac")))), untested),
+        (("*/file", "-b", "--", glob.escape(str(folder / "03.flac"))), content),
+        *web.recordings,
+    ]
 
 
 def _seed_library(env: BeetsEnv) -> Path:

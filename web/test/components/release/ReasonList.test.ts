@@ -42,6 +42,35 @@ describe('ReasonList', () => {
         ])
     })
 
+    it('shows the first two lines of a compact list, and counts the others in a tooltip', async () => {
+        const reason: ReasonView = {
+            kind: 'not_accepted',
+            stoppers: ['content', 'decode', 'flac', 'match'].map(name => ({
+                name,
+                label: name,
+                outcome: 'blocked',
+                failure: null,
+                blocked_by: null,
+            })),
+        }
+        const wrapper = mount(ReasonList, {
+            props: { reason, compact: true },
+            attachTo: document.body,
+        })
+        const shown = wrapper.findAll('.reason-line').length
+        const more = wrapper.get('[data-test=reason-more]')
+        await more.trigger('focus')
+        await flushPromises()
+        expect([shown, more.text(), tooltips()]).toEqual([
+            2,
+            '+2 more',
+            [
+                'content: Did not run; decode: Did not run; flac: Did not run; match: Did not run',
+            ],
+        ])
+        wrapper.unmount()
+    })
+
     it.each([
         ['a cut line', 300, 120, ['Audio decoding: 51 damaged frames in 01.flac'], '0'],
         ['a line that fits', 120, 120, [], undefined],

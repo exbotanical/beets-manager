@@ -995,8 +995,12 @@ its cached checks with their findings, its cached match and library folder, and 
 files by disc folder with each one's kind and size; an importable folder offers
 Import this folder. A job's detail lists the same files. A rejected or skipped
 folder has a disabled checkbox and its reason, in a collapsed Not importable group
-below the table. A name, reason, destination, or match that its column cannot fit
-ends in an ellipsis, and hovering or focusing it shows the full text in a tooltip.
+below the table. In the table, a name takes one line and a reason at most two, the
+first two checks that stop the release, with a count of the others; a cut name or
+line ends in an ellipsis. In a detail, each line of the reason banner, each check's
+detail, and each finding's message take at most two lines, and its path and name
+break at any character. Hovering or focusing a cut text, or the count, shows the
+full text in a tooltip. Buttons keep the width of their labels, which never wrap.
 Each button of the toolbar stays shown; while it cannot act, it is disabled and its
 description says why. The toolbar and the selection's bar are each one tab stop,
 and the left and right arrow keys move between their enabled buttons. Queue selected,
@@ -1312,19 +1316,20 @@ The environment has a beets library of three albums with genres and categories,
 a config.toml with known genres and known categories, and a download folder that
 the home view lists as follows:
 
-| Folder                                   | State                                                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `Steve Reich - Drumming`                 | Ready; its first file has an ID3v1 tag after its FLAC stream, which the import removes                 |
-| `Steve Reich - Music for 18 Musicians`   | Ready, with a decode warning                                                                           |
-| `Steve Reich - Different Trains`         | Ready; replaces the library's album when Replace is checked, keeps two images, and deletes a text file |
-| `Terry Riley - In C`                     | Failed: one track is missing; Import incomplete makes it Ready                                         |
-| `Kraftwerk - Ralf und Florian`           | Unidentified; the ID `rel-ralf` identifies it                                                          |
-| `Tangerine Dream - Phaedra`              | Failed on decode; an override with a justification makes it Ready                                      |
-| `Cluster - Zuckerzeit`                   | Failed on malware, which no override accepts                                                           |
-| `Caf\xe9 Tacvba - Re`, not UTF-8         | Ready; the pages read its name as cp1252                                                               |
-| `Caf\xe9 Tacvba - Re (scans)`, not UTF-8 | Rejected: it has no audio files                                                                        |
-| `Popol Vuh - Hosianna Mantra`            | Skipped: its lookup cache file cannot be read                                                          |
-| `Untitled`                               | Rejected: it has no files                                                                              |
+| Folder                                                                                                                     | State                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `Steve Reich - Drumming`                                                                                                   | Ready; its first file has an ID3v1 tag after its FLAC stream, which the import removes                 |
+| `Steve Reich - Music for 18 Musicians`                                                                                     | Ready, with a decode warning                                                                           |
+| `Steve Reich - Different Trains`                                                                                           | Ready; replaces the library's album when Replace is checked, keeps two images, and deletes a text file |
+| `Terry Riley - In C`                                                                                                       | Failed: one track is missing; Import incomplete makes it Ready                                         |
+| `Kraftwerk - Ralf und Florian`                                                                                             | Unidentified; the ID `rel-ralf` identifies it                                                          |
+| `Tangerine Dream - Phaedra`                                                                                                | Failed on decode; an override with a justification makes it Ready                                      |
+| `Cluster - Zuckerzeit`                                                                                                     | Failed on malware, which no override accepts                                                           |
+| `The Hilliard Ensemble [ECM New Series 1385] (2024 Remaster) [24-96 FLAC] {Deluxe Edition, Bonus Tracks} - Perotin Leonin` | Failed on decode, flac, and content, the last with a 300-character description; no source has it       |
+| `Caf\xe9 Tacvba - Re`, not UTF-8                                                                                           | Ready; the pages read its name as cp1252                                                               |
+| `Caf\xe9 Tacvba - Re (scans)`, not UTF-8                                                                                   | Rejected: it has no audio files                                                                        |
+| `Popol Vuh - Hosianna Mantra`                                                                                              | Skipped: its lookup cache file cannot be read                                                          |
+| `Untitled`                                                                                                                 | Rejected: it has no files                                                                              |
 
 A folder of `paths.ignore` is in the download folder and not listed. The checks
 read recorded tool output, the metadata source answers from a catalog file, and

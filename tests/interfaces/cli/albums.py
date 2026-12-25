@@ -110,12 +110,14 @@ class AlbumFolder:
         if trailer:
             with path.open("ab") as file:
                 _ = file.write(trailer)
+        # A folder name can have glob characters, such as brackets.
+        name = glob.escape(str(path))
         return [
-            (("*/file", "--mime-type", str(path)), Recording(stdout=b"audio/flac\n")),
-            (("*/file", str(path)), Recording(stdout=b"FLAC audio bitstream data\n")),
-            (("*/ffprobe", str(path)), Recording(stdout=PROBE, seconds=self.seconds)),
-            (("*/ffmpeg", str(path), "hash"), Recording(seconds=self.seconds)),
-            (("*/flac", "-t", piped(path)), Recording(seconds=self.seconds)),
+            (("*/file", "--mime-type", name), Recording(stdout=b"audio/flac\n")),
+            (("*/file", name), Recording(stdout=b"FLAC audio bitstream data\n")),
+            (("*/ffprobe", name), Recording(stdout=PROBE, seconds=self.seconds)),
+            (("*/ffmpeg", name, "hash"), Recording(seconds=self.seconds)),
+            (("*/flac", "-t", piped(name)), Recording(seconds=self.seconds)),
         ]
 
 

@@ -1,6 +1,6 @@
 import { badge, badges, expectPlanned, openDetail, SECTION, startAll } from './app.ts'
 import { expect, test } from './fixtures.ts'
-import { IMPORTABLE, INFECTED, READY } from './names.ts'
+import { IMPORTABLE, INFECTED, LONG, READY } from './names.ts'
 
 import type { Locator, Page } from '@playwright/test'
 
@@ -106,12 +106,16 @@ test('a job whose checks end waits for the lookup lane as looking up, never as a
     ])
     await server.setGate('looking up releases', true)
     await startAll(page, server)
-    // The infected release fails its malware check, and its lookup is blocked.
-    const lookups = IMPORTABLE.filter(name => name !== INFECTED)
+    // The infected release fails its malware check, and the long one its content check;
+    // each check blocks the lookup.
+    const blocked = [INFECTED, LONG]
+    const lookups = IMPORTABLE.filter(name => !blocked.includes(name))
     for (const name of lookups) {
         await expect(badge(page, name)).toHaveText('looking up')
     }
-    await expect(badge(page, INFECTED)).toHaveText('failed')
+    for (const name of blocked) {
+        await expect(badge(page, name)).toHaveText('failed')
+    }
     for (const finished of ['hashing', 'checking', 'scanning for malware', 'queued']) {
         await expect(badges(page, finished)).toHaveCount(0)
     }

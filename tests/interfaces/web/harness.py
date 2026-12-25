@@ -1,3 +1,4 @@
+import glob
 import os
 import time
 from contextlib import nullcontext
@@ -164,7 +165,8 @@ class WebHarness:
         It applies to a folder that is already written.
         """
         damaged = Recording(stderr=DAMAGED_FRAME * frames, seconds=self.tool_seconds)
-        self.recordings = [(("*/ffmpeg", str(path), "hash"), damaged), *self.recordings]
+        name = glob.escape(str(path))
+        self.recordings = [(("*/ffmpeg", name, "hash"), damaged), *self.recordings]
 
     def infect(self, path: Path) -> None:
         """Have the malware check find a signature in the file ``path``.

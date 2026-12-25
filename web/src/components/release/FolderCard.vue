@@ -6,7 +6,6 @@ import ActionButton from '../common/ActionButton.vue'
 import CoverImage from '../common/CoverImage.vue'
 import IconButton from '../common/IconButton.vue'
 import NameLabel from '../common/NameLabel.vue'
-import TruncatedText from '../common/TruncatedText.vue'
 import { importable } from '../table/rows'
 import RowState from '../table/RowState.vue'
 
@@ -60,7 +59,9 @@ const refusal = computed(() =>
                     /></span>
                 </h2>
                 <p v-if="detail" class="detail-meta mono">
-                    <TruncatedText data-test="detail-path" :text="detail.path" />
+                    <span class="wrap-anywhere" data-test="detail-path">{{
+                        detail.path
+                    }}</span>
                 </p>
             </div>
             <DetailNav

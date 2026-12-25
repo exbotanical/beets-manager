@@ -228,6 +228,8 @@ input:focus-visible {
     align-items: center;
     gap: 8px;
     white-space: nowrap;
+    /* A button keeps the width of its label, whatever its container gives. */
+    flex: none;
     padding: 5px 10px;
     text-decoration: none;
 }
@@ -581,6 +583,13 @@ kbd {
 .reason-list[data-compact] {
     gap: 0;
 }
+.reason-line > .truncated {
+    flex: 0 1 auto;
+}
+.reason-more {
+    flex: none;
+    white-space: nowrap;
+}
 .reason-list[data-compact] .reason-label {
     font-weight: 500;
 }
@@ -604,6 +613,19 @@ kbd {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+/* Text cut with an ellipsis after its second line. */
+.clamp {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+}
+/* A path or a name that breaks at any character where its line ends. */
+.wrap-anywhere {
+    overflow-wrap: anywhere;
 }
 /* An overlay that Reka places beside its trigger; it moves no other element. */
 .tooltip {
@@ -707,10 +729,17 @@ kbd {
 }
 
 /* Candidates */
-.candidate .copy,
-.candidate .btn {
-    margin-left: 4px;
-    vertical-align: middle;
+/* A candidate's text wraps beside its buttons, which keep their place at its end. */
+.candidate {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+}
+.candidate-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 .release-id {
     padding: 1px 6px;
@@ -892,7 +921,7 @@ progress.meter:indeterminate::-moz-progress-bar {
 }
 .facts {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 14px 16px;
 }
 .fact {

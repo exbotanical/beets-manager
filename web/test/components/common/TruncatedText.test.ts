@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import TruncatedText from '../../../src/components/common/TruncatedText.vue'
-import { tooltips, widths } from '../../support/tooltips'
+import { heights, tooltips, widths } from '../../support/tooltips'
 
 const TEXT = 'Steve Reich/Music for 18 Musicians'
 
@@ -20,6 +20,21 @@ describe('TruncatedText', () => {
             attachTo: document.body,
         })
         widths(wrapper.get('.truncate').element, scroll, client)
+        await wrapper.get('.truncated').trigger('focus')
+        await flushPromises()
+        expect(tooltips()).toEqual(shown)
+        wrapper.unmount()
+    })
+
+    it.each([
+        ['a text cut after its second line', 60, 36, [TEXT]],
+        ['a text of two lines', 36, 36, []],
+    ])('shows %s in a tooltip on focus', async (_name, scroll, client, shown) => {
+        const wrapper = mount(TruncatedText, {
+            props: { text: TEXT, lines: 2 },
+            attachTo: document.body,
+        })
+        heights(wrapper.get('.clamp').element, scroll, client)
         await wrapper.get('.truncated').trigger('focus')
         await flushPromises()
         expect(tooltips()).toEqual(shown)

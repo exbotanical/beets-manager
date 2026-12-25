@@ -6,6 +6,8 @@ import AppIcon from '../common/AppIcon.vue'
 import AppTooltip from '../common/AppTooltip.vue'
 import FormattedText from '../common/FormattedText.vue'
 import IconButton from '../common/IconButton.vue'
+import { plainText } from '../common/parts'
+import TruncatedText from '../common/TruncatedText.vue'
 
 import { SEVERITY_LABELS, STATUS_LABELS, statusDescription } from './checks'
 import { detailParts, trackText } from './outcomes'
@@ -65,9 +67,13 @@ const justification = computed(() =>
                 ><span class="check-label">{{ row.component.label }}</span
                 ><code class="check-id">{{ row.component.name }}</code></span
             >
-            <span class="check-detail" data-test="check-detail"
+            <TruncatedText
+                class="check-detail"
+                data-test="check-detail"
+                :text="plainText(row.detail)"
+                :lines="2"
                 ><FormattedText :parts="row.detail"
-            /></span>
+            /></TruncatedText>
             <span class="check-actions">
                 <CollapsibleTrigger
                     v-if="findings.length > 0"
@@ -102,9 +108,12 @@ const justification = computed(() =>
                     <span class="finding-severity count-tag">{{
                         SEVERITY_LABELS[finding.severity]
                     }}</span>
-                    <span class="finding-detail"
+                    <TruncatedText
+                        class="finding-detail"
+                        :text="plainText(detailParts(finding.detail))"
+                        :lines="2"
                         ><FormattedText :parts="detailParts(finding.detail)"
-                    /></span>
+                    /></TruncatedText>
                 </li>
             </ul>
         </CollapsibleContent>
