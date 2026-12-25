@@ -62,7 +62,6 @@ if TYPE_CHECKING:
     from beets_manager.actions.share.service import Selection, SyncPlan, SyncReport
     from beets_manager.adapters.device.mirror import MirrorPlan
     from beets_manager.adapters.device.session import DeviceReport
-    from beets_manager.core.albums.album import Replacement
     from beets_manager.core.cache.store import CacheStats
     from beets_manager.core.checks.checks import Finding
     from beets_manager.core.checks.engine import CheckReport
@@ -277,9 +276,7 @@ def release_lines(verdict: Verdict, *, verbose: bool) -> list[str | Text]:
         if isinstance(state, CheckResult):
             lines.extend(_finding_lines(state, verbose=verbose))
     if (match := plan.result(MatchResult)) is not None:
-        placed = plan.result(LibraryResult)
-        replacement = None if placed is None else placed.replacement
-        lines.extend(_match_lines(match, replacement, verbose=verbose))
+        lines.extend(_match_lines(match, plan.result(LibraryResult), verbose=verbose))
     lines.extend(_note_lines(plan))
     return lines
 
@@ -451,20 +448,26 @@ def _finding_lines(result: CheckResult, *, verbose: bool) -> list[str]:
 
 
 def _match_lines(
-    match: MatchResult, replacement: Replacement | None, *, verbose: bool
+    match: MatchResult, placed: LibraryResult | None, *, verbose: bool
 ) -> list[str]:
+    """Return the match's lines, with the files where the library step placed them.
+
+    ``placed`` is None while the library step has not run.
+    """
     best = match.best
     if best is None:
         return []
     if not match.passed:
         return [_labelled("best", describe_candidate(best))]
-    destination = match.files[0].destination.parent if match.files else "?"
+    files = () if placed is None else placed.files
+    replacement = None if placed is None else placed.replacement
+    destination = files[0].destination.parent if files else "?"
     lines = [
         _labelled("release", describe_candidate(best)),
         _labelled("folder", str(destination)),
         *(
             _labelled("file", f"{planned.source.name} -> {planned.destination.name}")
-            for planned in (match.files if verbose else ())
+            for planned in (files if verbose else ())
         ),
         *(_labelled("other", describe_candidate(other)) for other in match.others),
     ]

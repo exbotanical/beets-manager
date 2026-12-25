@@ -88,7 +88,7 @@ def _chosen(
     scratch.mkdir()
     _, matcher = env.runtime.open_scratch(scratch, Sources.of(TEST_SOURCES), NO_GROUPS)
     _ = matcher.match([track], "rel-drumming")
-    return matcher.chosen(matcher.preview(None), fields, None)
+    return matcher.chosen(matcher.destinations(matcher.preview(), None), fields, None)
 
 
 def test_an_unknown_field_inside_if_keeps_its_segment_pending(

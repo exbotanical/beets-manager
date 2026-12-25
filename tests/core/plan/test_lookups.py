@@ -6,10 +6,13 @@ import pytest
 from music_manager_runtime.progress import ProgressState
 from music_manager_runtime.signals import ShutdownController
 
+from beets_manager.actions.import_.admission import album_import
 from beets_manager.core.albums.album import Replacement
+from beets_manager.core.albums.vocabulary import Vocabulary
 from beets_manager.core.library.backend import (
     AssignedFile,
     Candidate,
+    MatchedFile,
     MatchReport,
     NoCandidates,
     NoMatch,
@@ -20,6 +23,7 @@ from beets_manager.core.library.backend import (
     SourceFailure,
     Track,
 )
+from beets_manager.core.lookup.sources import SOURCES, Sources
 from beets_manager.core.plan.component import Result, Status, Store
 from beets_manager.core.plan.components.lookups import (
     CompletenessComponent,
@@ -30,10 +34,18 @@ from beets_manager.core.plan.components.lookups import (
     MatchComponent,
     SourceErrors,
 )
-from beets_manager.core.plan.plan import Blocked, NotRun, Plan, Skipped
+from beets_manager.core.plan.plan import (
+    Blocked,
+    NotRun,
+    Plan,
+    Skipped,
+    judge,
+    skip_none,
+)
 from beets_manager.core.plan.runner import ComponentRunner
 from beets_manager.core.plan.store import ResultStore
 from beets_manager.workflows.console.outcomes import failure_text, skip_text
+from beets_manager.workflows.console.render import release_lines
 from tests.core.plan.fakes import Counting, release
 from tests.fakes import FakeLibrary, album_record
 
@@ -95,15 +107,24 @@ class FakeMatcher:
         self.asked.append(release_id)
         return self.outcomes[files[0].parent.name]
 
-    def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
-        destination = Path("A/B" if replacing is None else "A/B (replacing)")
-        planned = PlannedFile(
-            source=Path("01.flac"),
-            destination=destination / "01",
-            fields={},
-            tags=PlannedTags(normalized=(), raw=(), genres=()),
+    def preview(self) -> tuple[MatchedFile, ...]:
+        tags = PlannedTags(normalized=(), raw=(), genres=())
+        return (MatchedFile(source=Path("01.flac"), fields={}, tags=tags),)
+
+    def destinations(
+        self, files: Sequence[MatchedFile], replacing: int | None
+    ) -> tuple[PlannedFile, ...]:
+        """Place each file in A/B, or in a folder that names the album it replaces."""
+        folder = Path("A/B" if replacing is None else f"A/B (replacing {replacing})")
+        return tuple(
+            PlannedFile(
+                source=file.source,
+                fields=file.fields,
+                tags=file.tags,
+                destination=folder / file.source.name,
+            )
+            for file in files
         )
-        return (planned,)
 
     def chosen(
         self,
@@ -374,10 +395,42 @@ def test_an_album_added_after_a_cached_match_blocks_the_next_plan(
         second.states["library"],
         matcher.asked,
     ) == (
-        LibraryResult(status=Status.PASSED),
+        LibraryResult(status=Status.PASSED, files=_placed("A/B")),
         LibraryResult(
             status=Status.PASSED,
             replacement=Replacement(album_id=9, folder=LIBRARY / "A/B"),
+            files=_placed("A/B (replacing 9)"),
         ),
         [None],
     )
+
+
+def test_the_next_plan_places_the_files_for_an_album_added_after_a_cached_match(
+    tmp_path: Path,
+) -> None:
+    one = release(tmp_path / "one", "01.flac", "02.flac")
+    matcher = FakeMatcher({"one": _report(one.path)})
+    catalog = FakeCatalog({"rel-1": TRACKS})
+    _ = _plans(tmp_path, [one], Lookup(FakeLibrary.of(LIBRARY, []), matcher, catalog))
+    later = FakeLibrary.of(LIBRARY, [album_record(9, "A", "B", LIBRARY / "A/B")])
+    plan = _plans(tmp_path, [one], Lookup(later, matcher, catalog))["one"]
+    assert isinstance(plan, Plan)
+    lines = release_lines(judge(plan, skipping=skip_none), verbose=False)
+    shown = [str(line).split(maxsplit=1) for line in lines]
+    imported = album_import(plan, later, Vocabulary.of((), {}, ()), Sources.of(SOURCES))
+    assert (
+        matcher.asked,
+        [text for label, text in shown if label == "folder"],
+        imported.destination,
+    ) == ([None], ["A/B (replacing 9)"], Path("A/B (replacing 9)"))
+
+
+def _placed(folder: str) -> tuple[PlannedFile, ...]:
+    tags = PlannedTags(normalized=(), raw=(), genres=())
+    planned = PlannedFile(
+        source=Path("01.flac"),
+        fields={},
+        tags=tags,
+        destination=Path(folder, "01.flac"),
+    )
+    return (planned,)

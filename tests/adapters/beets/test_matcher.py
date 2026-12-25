@@ -112,7 +112,10 @@ def test_match_by_id_reports_the_release_and_previews_paths(
         report.existing,
         report.duplicates,
         report.duplicate_key,
-        [(f.source, f.destination) for f in matcher.preview(None)],
+        [
+            (f.source, f.destination)
+            for f in matcher.destinations(matcher.preview(), None)
+        ],
     ) == (
         (
             Candidate(
@@ -147,7 +150,7 @@ def _previewed(
 ) -> tuple[LibraryBackend, BeetsMatcher, tuple[PlannedFile, ...]]:
     library, matcher = _scratch(env, tmp_path, sources)
     _ = matcher.match(_folder(env, album="drumming"), "rel-drumming")
-    return library, matcher, matcher.preview(None)
+    return library, matcher, matcher.destinations(matcher.preview(), None)
 
 
 def test_the_preview_lists_each_file_s_tag_changes_in_both_views_apart_from_its_genres(
@@ -177,7 +180,7 @@ def test_a_discogs_preview_writes_the_release_id_tag(
     source_tags().use(DISCOGS_SOURCES)
     _, matcher = _scratch(beets_env, tmp_path, Sources.of(DISCOGS_SOURCES))
     _ = matcher.match(_folder(beets_env), "123")
-    raw = matcher.preview(None)[0].tags.raw
+    raw = matcher.preview()[0].tags.raw
     assert [row.after for row in raw if row.tag == "DISCOGS_RELEASE_ID"] == [("123",)]
 
 
@@ -386,7 +389,7 @@ def test_a_release_is_in_the_library_by_the_id_field_of_its_source(
     assert ([album.id for album in report.existing] == [album_id]) is found
 
 
-def test_preview_of_a_replacement_drops_the_disambiguation(
+def test_destinations_of_a_replacement_drop_the_disambiguation(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[DRUMMING]))
@@ -395,9 +398,9 @@ def test_preview_of_a_replacement_drops_the_disambiguation(
     )
     library, matcher = _scratch(beets_env, tmp_path)
     _ = matcher.match(_folder(beets_env), "rel-drumming")
-    kept = matcher.preview(None)[0].destination.parent
-    _ = matcher.match(_folder(beets_env), "rel-drumming")
-    replaced = matcher.preview(old)[0].destination.parent
+    files = matcher.preview()
+    kept = matcher.destinations(files, None)[0].destination.parent
+    replaced = matcher.destinations(files, old)[0].destination.parent
     assert (kept != DESTINATION, replaced, [a.id for a in library.albums()]) == (
         True,
         DESTINATION,
@@ -405,7 +408,7 @@ def test_preview_of_a_replacement_drops_the_disambiguation(
     )
 
 
-def test_a_replacement_preview_leaves_the_album_for_later_folders(
+def test_the_destinations_of_a_replacement_leave_the_album_for_later_folders(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[DRUMMING]))
@@ -414,7 +417,7 @@ def test_a_replacement_preview_leaves_the_album_for_later_folders(
     )
     _, matcher = _scratch(beets_env, tmp_path)
     _ = matcher.match(_folder(beets_env), "rel-drumming")
-    _ = matcher.preview(old)
+    _ = matcher.destinations(matcher.preview(), old)
     later = matcher.match(_folder(beets_env), "rel-drumming")
     assert isinstance(later, MatchReport)
     assert [album.id for album in later.duplicates] == [old]
@@ -423,7 +426,7 @@ def test_a_replacement_preview_leaves_the_album_for_later_folders(
 def test_preview_without_a_match_raises(beets_env: BeetsEnv, tmp_path: Path) -> None:
     _, matcher = _scratch(beets_env, tmp_path)
     with pytest.raises(LibraryError):
-        _ = matcher.preview(None)
+        _ = matcher.preview()
 
 
 DRUMMING_GROUP = "group:drumming"
@@ -515,7 +518,8 @@ def test_a_match_is_sided_when_every_release_of_its_group_has_sides(
     _, matcher = _scratch(beets_env, tmp_path, groups=groups)
     report = matcher.match(_folder(beets_env), "rel-drumming")
     assert isinstance(report, MatchReport)
-    assert (report.sided, matcher.preview(None)[0].destination.name) == (
+    planned = matcher.destinations(matcher.preview(), None)
+    assert (report.sided, planned[0].destination.name) == (
         expected,
         f"{expected} Part I.flac",
     )

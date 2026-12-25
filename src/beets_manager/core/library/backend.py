@@ -226,16 +226,25 @@ class PlannedTags(FrozenModel):
     error: str = ""
 
 
-class PlannedFile(FrozenModel):
-    """A file of a match, its library path, its beets fields, and its tag changes.
+class MatchedFile(FrozenModel):
+    """A file of a match, its beets fields, and its tag changes.
 
     ``fields`` are the item's fields after the match, without its IDs and path.
     """
 
     source: StoredPath
-    destination: StoredPath
     fields: Mapping[str, StoredValue]
     tags: PlannedTags
+
+
+class PlannedFile(MatchedFile):
+    """A matched file and its path relative to the library folder.
+
+    The path depends on the library's albums and on the album that the import
+    replaces.
+    """
+
+    destination: StoredPath
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,8 +280,14 @@ class ChosenFile:
 class Matcher(Protocol):
     def match(self, files: Sequence[Path], release_id: str | None) -> MatchOutcome: ...
 
-    def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
-        """Return the library paths the files of the last match would get.
+    def preview(self) -> tuple[MatchedFile, ...]:
+        """Return the beets fields and tag changes of the files of the last match."""
+        ...
+
+    def destinations(
+        self, files: Sequence[MatchedFile], replacing: int | None
+    ) -> tuple[PlannedFile, ...]:
+        """Return each of ``files`` with the library path that it would get.
 
         ``replacing`` names a library album that the import removes first.
         """

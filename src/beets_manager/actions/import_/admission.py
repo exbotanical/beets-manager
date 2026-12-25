@@ -132,8 +132,8 @@ def album_import(
     best = _best(match)
     source = sources.by_label(best.source)
     completeness = plan.result(CompletenessResult)
-    placed = plan.result(LibraryResult)
-    replacement = None if placed is None else placed.replacement
+    placed = _placed(plan)
+    replacement = placed.replacement
     albums = LibraryAlbums(
         by_artist=library.albums(FieldEquals("albumartist", best.artist)),
         replaced=None if replacement is None else library.album(replacement.album_id),
@@ -148,7 +148,7 @@ def album_import(
         release_id=best.release_id,
         match=best,
         manifest=manifest(release.path, release.files),
-        files=match.files,
+        files=placed.files,
         category=proposals.category,
         genres=proposals.genres,
         missing=0 if completeness is None else len(completeness.missing),
@@ -167,6 +167,13 @@ def _match(plan: Plan) -> MatchResult:
     if match is None:
         raise LookupError(MatchResult)
     return match
+
+
+def _placed(plan: Plan) -> LibraryResult:
+    placed = plan.result(LibraryResult)
+    if placed is None:
+        raise LookupError(LibraryResult)
+    return placed
 
 
 def _best(match: MatchResult) -> Candidate:

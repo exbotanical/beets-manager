@@ -10,7 +10,7 @@ from music_manager_runtime.errors import UsageError
 from beets_manager.common.files import file_extension
 from beets_manager.common.text import label
 from beets_manager.core.plan.component import Result
-from beets_manager.core.plan.components.lookups import MatchResult
+from beets_manager.core.plan.components.lookups import LibraryResult, MatchResult
 from beets_manager.core.plan.plan import Plan, Skipped, judge, skip_none
 from beets_manager.core.releases.release import DISC_FOLDER
 from beets_manager.interfaces.web.candidates import candidate_view
@@ -193,7 +193,9 @@ def _cached_match(plan: Plan) -> CachedMatchView | None:
     match = plan.result(MatchResult)
     if match is None or match.best is None:
         return None
-    destination = match.files[0].destination.parent if match.files else None
+    placed = plan.result(LibraryResult)
+    files = () if placed is None else placed.files
+    destination = files[0].destination.parent if files else None
     return CachedMatchView(
         candidate=candidate_view(match.best),
         destination=None if destination is None else label(destination),

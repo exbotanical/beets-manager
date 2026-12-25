@@ -170,7 +170,8 @@ runs only the components without a fresh result. Any change to a release's files
 its plan stale, and every component runs again; a change of a match runs
 `completeness` and `library` again. `library` also runs again in each command that
 runs components, since the library changes apart from the release; it reads the
-library and looks nothing up, and `status` shows its last result. A check
+library, computes the library path of each file for the album that the import
+replaces, and looks nothing up, and `status` shows its last result. A check
 component's version includes the
 `[check]` settings, and its verdict comes from the measurements that the
 measurement cache keeps per file content, so a change of a setting judges each

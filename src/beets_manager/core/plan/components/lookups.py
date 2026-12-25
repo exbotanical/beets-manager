@@ -19,6 +19,7 @@ from beets_manager.core.library.backend import (
     AssignedFile,
     Candidate,
     EmptyGroup,
+    MatchedFile,
     NoCandidates,
     NoMatch,
     PlannedFile,
@@ -56,7 +57,7 @@ LOOKING_UP = "looking up releases"
 # The other candidates that a match keeps, after the best one.
 ALTERNATIVES = 2
 MATCH = "match"
-MATCH_VERSION = "6"
+MATCH_VERSION = "7"
 
 # Why a match failed.
 type MatchFailure = Annotated[
@@ -86,8 +87,8 @@ class MatchResult(Result):
     forced: bool = False
     assigned: tuple[AssignedFile, ...] = ()
     unassigned: tuple[StoredPath, ...] = ()
-    # Where beets would copy each assigned file, relative to the library folder.
-    files: tuple[PlannedFile, ...] = ()
+    # The beets fields and tag changes of each assigned file.
+    files: tuple[MatchedFile, ...] = ()
     tag_genres: tuple[str, ...] = ()
     release_genres: tuple[str, ...] = ()
     # The fields of beets' duplicate keys, and the best candidate's values of them.
@@ -194,17 +195,7 @@ class MatchComponent(Component):
         return Ran(release, result, durable=result.passed or not result.failed_sources)
 
     def _matched(self, lookup: Lookup, report: MatchReport) -> MatchResult:
-        library = lookup.library
-        blockers = Blockers(report.existing, report.duplicates)
-        target = replacement_target(
-            report.best,
-            blockers,
-            library.albums(),
-            library.album_items,
-            library.directory,
-        )
-        replacing = target if isinstance(target, AlbumRecord) else None
-        files = lookup.matcher.preview(None if replacing is None else replacing.id)
+        files = lookup.matcher.preview()
         failure = match_failure(report, forced=self.release_id is not None)
         return MatchResult(
             status=Status.PASSED if failure is None else Status.FAILED,
@@ -303,8 +294,15 @@ type LibraryFailure = Annotated[InLibrary | Unreplaceable, Field(discriminator="
 
 
 class LibraryResult(Result):
+    """The album that the release replaces, and where each of its files goes.
+
+    ``files`` are the match's files, each with the path that it gets in the
+    library as it is now.
+    """
+
     replacement: Replacement | None = None
     failure: LibraryFailure | None = None
+    files: tuple[PlannedFile, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,19 +320,23 @@ class LibraryComponent(Component):
     @override
     def spec(self) -> Spec:
         return Spec(
-            "library", "3", Store.LOOKUPS, LibraryResult, (MATCH,), always_runs=True
+            "library", "4", Store.LOOKUPS, LibraryResult, (MATCH,), always_runs=True
         )
 
     @override
     def run(self, jobs: Iterable[Job]) -> Iterator[Ran | Lost]:
         for job in jobs:
             match = job.upstream.get(MatchResult)
-            library = self.lookup().library
-            if job.release.path.is_relative_to(library.directory):
-                result = LibraryResult(status=Status.FAILED, failure=InLibrary())
+            lookup = self.lookup()
+            if job.release.path.is_relative_to(lookup.library.directory):
+                placed = LibraryResult(status=Status.FAILED, failure=InLibrary())
             else:
-                result = _placed(library, match)
-            yield Ran(job.release, result)
+                placed = _placed(lookup.library, match)
+            replacement = placed.replacement
+            files = lookup.matcher.destinations(
+                match.files, None if replacement is None else replacement.album_id
+            )
+            yield Ran(job.release, placed.model_copy(update={"files": files}))
 
 
 def _placed(library: LibraryBackend, match: MatchResult) -> LibraryResult:

@@ -30,6 +30,7 @@ from beets_manager.core.library.backend import (
     Candidate,
     ChosenFile,
     EmptyGroup,
+    MatchedFile,
     MatchReport,
     NoCandidates,
     NoMatch,
@@ -216,18 +217,23 @@ class BeetsMatcher:
             sided=self._sided,
         )
 
-    def preview(self, replacing: int | None) -> tuple[PlannedFile, ...]:
+    def preview(self) -> tuple[MatchedFile, ...]:
         match, source = self._last, self._source
         if match is None or source is None:
             message = "no match to preview"
             raise LibraryError(message)
         fields = source.import_fields()
+        return _matched(self._library, match, sided=self._sided, fields=fields)
+
+    def destinations(
+        self, files: Sequence[MatchedFile], replacing: int | None
+    ) -> tuple[PlannedFile, ...]:
         if replacing is None:
-            return _destinations(self._library, match, sided=self._sided, fields=fields)
+            return _planned(self._library, files)
         # Later folders must still find the album that this one would replace.
         with self._fork() as library:
             BeetsLibrary(library).remove_album(replacing)
-            return _destinations(library, match, sided=self._sided, fields=fields)
+            return _planned(library, files)
 
     def chosen(
         self,
@@ -251,18 +257,18 @@ class BeetsMatcher:
         return tuple(album_record(album) for album in self._library.albums(query))
 
 
-def _destinations(
+def _matched(
     library: Library,
     match: AlbumMatch,
     *,
     sided: bool,
     fields: Mapping[str, FieldValue],
-) -> tuple[PlannedFile, ...]:
-    """Return each file's path, beets fields, and tag changes for ``match``.
+) -> tuple[MatchedFile, ...]:
+    """Return each file's beets fields and tag changes for ``match``.
 
-    It adds the album to compute the paths, then removes it again. The stored
-    fields are the item's after the match; the tag changes are those of an import
-    that also assigns the source's ``fields``.
+    It reads the tag changes with the album added, then removes the album again.
+    The stored fields are the item's after the match; the tag changes are those of
+    an import that also assigns the source's ``fields``.
     """
     if not match.items:
         return ()
@@ -271,31 +277,43 @@ def _destinations(
         assign_fields(item, {SIDED_FIELD: sided})
     stored = [_stored_fields(item) for item in match.items]
     album = library.add_album(match.items)
-    destinations = [
-        Path(os.fsdecode(item.destination(relative_to_libdir=True)))
-        for item in match.items
-    ]
     for item in match.items:
         assign_fields(item, fields)
     files = tuple(
         sorted(
             (
-                PlannedFile(
-                    source=_path(item),
-                    destination=destination,
-                    fields=kept,
-                    tags=planned_tags(item),
-                )
-                for item, destination, kept in zip(
-                    match.items, destinations, stored, strict=True
-                )
+                MatchedFile(source=_path(item), fields=kept, tags=planned_tags(item))
+                for item, kept in zip(match.items, stored, strict=True)
             ),
-            key=lambda planned: planned.source,
+            key=lambda matched: matched.source,
         )
     )
     if album.id is not None:
         BeetsLibrary(library).remove_album(album.id)
     return files
+
+
+def _planned(library: Library, files: Sequence[MatchedFile]) -> tuple[PlannedFile, ...]:
+    """Return each of ``files`` with its path relative to the library folder.
+
+    It adds the album to compute the paths, then removes it again.
+    """
+    if not files:
+        return ()
+    items = [_item(matched) for matched in files]
+    album = library.add_album(items)
+    planned = tuple(
+        PlannedFile(
+            source=matched.source,
+            fields=matched.fields,
+            tags=matched.tags,
+            destination=Path(os.fsdecode(item.destination(relative_to_libdir=True))),
+        )
+        for matched, item in zip(files, items, strict=True)
+    )
+    if album.id is not None:
+        BeetsLibrary(library).remove_album(album.id)
+    return planned
 
 
 def _retired_folder(library: Library, album_id: int) -> Path | None:
@@ -344,15 +362,15 @@ def _chosen(
     return chosen
 
 
-def _item(planned: PlannedFile) -> Item:
+def _item(matched: MatchedFile) -> Item:
     item = Item()
     item.update(
         {
             key: list(value) if isinstance(value, tuple) else value
-            for key, value in planned.fields.items()
+            for key, value in matched.fields.items()
         }
     )
-    item.path = os.fsencode(planned.source)
+    item.path = os.fsencode(matched.source)
     return item
 
 
