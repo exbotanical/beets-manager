@@ -77,6 +77,26 @@ export type BatchRequest = {
 };
 
 /**
+ * BelowThresholdView
+ *
+ * The best match's similarity is below the threshold; both run from 0 to 1.
+ */
+export type BelowThresholdView = {
+    /**
+     * Kind
+     */
+    kind: 'below_threshold';
+    /**
+     * Similarity
+     */
+    similarity: number;
+    /**
+     * Threshold
+     */
+    threshold: number;
+};
+
+/**
  * CachedMatchView
  *
  * The best candidate of a cached match, and the library folder it would get.
@@ -133,6 +153,47 @@ export type CandidateView = {
 };
 
 /**
+ * ChangedSincePlanView
+ */
+export type ChangedSincePlanView = {
+    /**
+     * Kind
+     */
+    kind: 'changed_since_plan';
+};
+
+/**
+ * ChangedWhileCheckedView
+ */
+export type ChangedWhileCheckedView = {
+    /**
+     * Kind
+     */
+    kind: 'changed_while_checked';
+};
+
+/**
+ * CheckFailureView
+ *
+ * A check's first failing file, and how many other files fail it.
+ */
+export type CheckFailureView = {
+    detail: DetailView;
+    /**
+     * Kind
+     */
+    kind: 'check';
+    /**
+     * Others
+     */
+    others: number;
+    /**
+     * Path
+     */
+    path: string;
+};
+
+/**
  * ChoiceRequest
  */
 export type ChoiceRequest = {
@@ -169,18 +230,32 @@ export type ChoiceView = {
 };
 
 /**
+ * ClosingView
+ *
+ * The server is stopping.
+ */
+export type ClosingView = {
+    /**
+     * Kind
+     */
+    kind: 'closing';
+};
+
+/**
  * ComponentView
  *
  * A component's outcome for one release, and the override that it takes.
  *
- * ``detail`` is a failure's reason, or the component that blocks this one.
+ * ``failure`` is why a failed component failed; ``blocked_by`` names the
+ * component that blocks this one.
  */
 export type ComponentView = {
-    control: Control;
     /**
-     * Detail
+     * Blocked By
      */
-    detail: string;
+    blocked_by: string | null;
+    control: Control;
+    failure: FailureView | null;
     /**
      * Findings
      */
@@ -208,7 +283,113 @@ export type ComponentView = {
     suggestion: string | null;
 };
 
+/**
+ * ContentMismatchView
+ *
+ * The file's content is not of its kind; ``description`` is what file names.
+ */
+export type ContentMismatchView = {
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Kind
+     */
+    kind: 'content_mismatch';
+};
+
 export type Control = 'justify' | 'incomplete' | 'none';
+
+/**
+ * DamagedCacheView
+ *
+ * The release's cache file, ``file``, cannot be read.
+ */
+export type DamagedCacheView = {
+    /**
+     * File
+     */
+    file: string;
+    /**
+     * Kind
+     */
+    kind: 'damaged_cache';
+};
+
+/**
+ * DamagedFramesView
+ */
+export type DamagedFramesView = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Kind
+     */
+    kind: 'damaged_frames';
+};
+
+/**
+ * DeclinedIncompleteView
+ */
+export type DeclinedIncompleteView = {
+    /**
+     * Kind
+     */
+    kind: 'declined_incomplete';
+};
+
+export type DetailView = ({
+    kind: 'not_media';
+} & NotMediaView) | ({
+    kind: 'content_mismatch';
+} & ContentMismatchView) | ({
+    kind: 'undecodable';
+} & UndecodableView) | ({
+    kind: 'damaged_frames';
+} & DamagedFramesView) | ({
+    kind: 'tags_after_stream';
+} & TagsAfterStreamView) | ({
+    kind: 'flac_test_failed';
+} & FlacTestFailedView) | ({
+    kind: 'lowpass_cutoff';
+} & LowpassCutoffView) | ({
+    kind: 'malware_found';
+} & MalwareFoundView);
+
+/**
+ * DuplicateInLibraryView
+ *
+ * beets skipped the import as a duplicate of the library's ``albums``.
+ */
+export type DuplicateInLibraryView = {
+    /**
+     * Albums
+     */
+    albums: Array<LibraryAlbumView>;
+    /**
+     * Kind
+     */
+    kind: 'duplicate_in_library';
+};
+
+/**
+ * DuplicateInRunView
+ *
+ * beets would skip the release as a duplicate of the release ``earlier``.
+ */
+export type DuplicateInRunView = {
+    /**
+     * Earlier
+     */
+    earlier: string;
+    /**
+     * Kind
+     */
+    kind: 'duplicate_in_run';
+};
 
 export type EditValue = string | number | number | boolean | Array<EditValue> | {
     [key: string]: EditValue;
@@ -219,6 +400,26 @@ export type EditValue = string | number | number | boolean | Array<EditValue> | 
  */
 export type Empty = {
     [key: string]: never;
+};
+
+/**
+ * EmptyGroupView
+ *
+ * The release group that the release ID names has no releases.
+ */
+export type EmptyGroupView = {
+    /**
+     * Group Id
+     */
+    group_id: string;
+    /**
+     * Kind
+     */
+    kind: 'empty_group';
+    /**
+     * Source
+     */
+    source: string;
 };
 
 /**
@@ -238,6 +439,32 @@ export type EnqueueRequest = {
      */
     release_id?: string | null;
 };
+
+export type FailureView = ({
+    kind: 'check';
+} & CheckFailureView) | ({
+    kind: 'no_candidates';
+} & NoCandidatesView) | ({
+    kind: 'unreadable_files';
+} & UnreadableFilesView) | ({
+    kind: 'source_failed';
+} & SourceFailedView) | ({
+    kind: 'empty_group';
+} & EmptyGroupView) | ({
+    kind: 'below_threshold';
+} & BelowThresholdView) | ({
+    kind: 'incomplete';
+} & IncompleteView) | ({
+    kind: 'tracks_unavailable';
+} & TracksUnavailableView) | ({
+    kind: 'in_library';
+} & InLibraryView) | ({
+    kind: 'many_blocking';
+} & ManyBlockingView) | ({
+    kind: 'split_album';
+} & SplitAlbumView) | ({
+    kind: 'outside_library';
+} & OutsideLibraryView);
 
 export type FileKind = 'audio' | 'image' | 'note' | 'other';
 
@@ -283,15 +510,22 @@ export type FilePreviewView = {
  * A check's finding on one file, by the file's path in its release.
  */
 export type FindingView = {
-    /**
-     * Detail
-     */
-    detail: string;
+    detail: DetailView;
     /**
      * Path
      */
     path: string;
     severity: Severity;
+};
+
+/**
+ * FlacTestFailedView
+ */
+export type FlacTestFailedView = {
+    /**
+     * Kind
+     */
+    kind: 'flac_test_failed';
 };
 
 /**
@@ -340,10 +574,7 @@ export type FolderDetail = {
      * Raw Name
      */
     raw_name: string | null;
-    /**
-     * Reason
-     */
-    reason: string;
+    reason: ReasonView | null;
     state: FolderState;
     /**
      * Total Bytes
@@ -404,10 +635,7 @@ export type FolderRow = {
      * Raw Name
      */
     raw_name: string | null;
-    /**
-     * Reason
-     */
-    reason: string;
+    reason: ReasonView | null;
     state: FolderState;
 };
 
@@ -440,6 +668,40 @@ export type GenreRequest = {
 };
 
 /**
+ * GoneView
+ */
+export type GoneView = {
+    /**
+     * Kind
+     */
+    kind: 'gone';
+};
+
+/**
+ * GroupUnlistedView
+ *
+ * ``source`` lists no releases of a group; ``error`` is the request's, if any.
+ */
+export type GroupUnlistedView = {
+    /**
+     * Error
+     */
+    error: string | null;
+    /**
+     * Group Id
+     */
+    group_id: string;
+    /**
+     * Kind
+     */
+    kind: 'group_unlisted';
+    /**
+     * Source
+     */
+    source: string;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -447,6 +709,18 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * HoldsReleasesView
+ *
+ * The folder's audio files are in folders that are not named as discs.
+ */
+export type HoldsReleasesView = {
+    /**
+     * Kind
+     */
+    kind: 'holds_releases';
 };
 
 /**
@@ -486,6 +760,86 @@ export type ImagesView = {
 };
 
 /**
+ * InLibraryView
+ *
+ * The release's folder is in the library folder.
+ */
+export type InLibraryView = {
+    /**
+     * Kind
+     */
+    kind: 'in_library';
+};
+
+/**
+ * IncompleteView
+ *
+ * The tracks of the release without a file, of ``tracks``, and stray files.
+ *
+ * ``unassigned`` counts the files that match no track of the release.
+ */
+export type IncompleteView = {
+    /**
+     * Kind
+     */
+    kind: 'incomplete';
+    /**
+     * Missing
+     */
+    missing: Array<TrackView>;
+    /**
+     * Tracks
+     */
+    tracks: number;
+    /**
+     * Unassigned
+     */
+    unassigned: number;
+};
+
+/**
+ * InsideReleaseView
+ */
+export type InsideReleaseView = {
+    /**
+     * Kind
+     */
+    kind: 'inside_release';
+    /**
+     * Outer
+     */
+    outer: string;
+};
+
+/**
+ * InterruptedView
+ *
+ * The server stopped before the import began.
+ */
+export type InterruptedView = {
+    /**
+     * Kind
+     */
+    kind: 'interrupted';
+};
+
+/**
+ * JobErrorView
+ *
+ * Planning or importing raised ``message``.
+ */
+export type JobErrorView = {
+    /**
+     * Kind
+     */
+    kind: 'error';
+    /**
+     * Message
+     */
+    message: string;
+};
+
+/**
  * JobState
  *
  * Where a job of the import queue is: planned, reviewed, imported, or ended.
@@ -514,10 +868,7 @@ export type JobView = {
      * Place
      */
     place: number | null;
-    /**
-     * Reason
-     */
-    reason: string;
+    reason: ReasonView | null;
     release: ReleaseView;
     state: JobState;
     /**
@@ -539,6 +890,30 @@ export type JobsRequest = {
 export type JsonValue = unknown;
 
 /**
+ * LibraryAlbumView
+ *
+ * An album of the library; ``year`` is None when unset.
+ */
+export type LibraryAlbumView = {
+    /**
+     * Album
+     */
+    album: string;
+    /**
+     * Album Id
+     */
+    album_id: number;
+    /**
+     * Artist
+     */
+    artist: string;
+    /**
+     * Year
+     */
+    year: number | null;
+};
+
+/**
  * LibraryFieldView
  *
  * A field that beets stores in its library and does not write to the files.
@@ -555,6 +930,54 @@ export type LibraryFieldView = {
 };
 
 /**
+ * LockedView
+ *
+ * Another beets-manager import has the library's lock.
+ */
+export type LockedView = {
+    /**
+     * Kind
+     */
+    kind: 'locked';
+};
+
+/**
+ * LowpassCutoffView
+ *
+ * A lossy source's lowpass: the drop in dB at the band edge ``edge_hz``.
+ */
+export type LowpassCutoffView = {
+    /**
+     * Drop Db
+     */
+    drop_db: number;
+    /**
+     * Edge Hz
+     */
+    edge_hz: number;
+    /**
+     * Kind
+     */
+    kind: 'lowpass_cutoff';
+};
+
+/**
+ * MalwareFoundView
+ *
+ * ClamAV found malware; ``signature`` is the name it reports.
+ */
+export type MalwareFoundView = {
+    /**
+     * Kind
+     */
+    kind: 'malware_found';
+    /**
+     * Signature
+     */
+    signature: string;
+};
+
+/**
  * ManualSheet
  */
 export type ManualSheet = {
@@ -564,7 +987,140 @@ export type ManualSheet = {
     text: string;
 };
 
+/**
+ * ManyBlockingView
+ *
+ * Several library albums block the import, of which only one can be replaced.
+ */
+export type ManyBlockingView = {
+    /**
+     * Albums
+     */
+    albums: Array<string | null>;
+    /**
+     * Kind
+     */
+    kind: 'many_blocking';
+};
+
+/**
+ * NoAudioView
+ */
+export type NoAudioView = {
+    /**
+     * Kind
+     */
+    kind: 'no_audio';
+};
+
+/**
+ * NoCandidatesView
+ */
+export type NoCandidatesView = {
+    /**
+     * Kind
+     */
+    kind: 'no_candidates';
+};
+
+/**
+ * NoPlannedCandidateView
+ *
+ * beets offered no candidate of the planned release; ``offered`` are theirs.
+ */
+export type NoPlannedCandidateView = {
+    /**
+     * Kind
+     */
+    kind: 'no_planned_candidate';
+    /**
+     * Offered
+     */
+    offered: Array<string>;
+    /**
+     * Release Id
+     */
+    release_id: string;
+};
+
+/**
+ * NoReleaseGroupsView
+ */
+export type NoReleaseGroupsView = {
+    /**
+     * Kind
+     */
+    kind: 'no_release_groups';
+    /**
+     * Source
+     */
+    source: string;
+};
+
+/**
+ * NotAcceptedView
+ *
+ * The plan is not accepted; ``stoppers`` are the components that stop it.
+ */
+export type NotAcceptedView = {
+    /**
+     * Kind
+     */
+    kind: 'not_accepted';
+    /**
+     * Stoppers
+     */
+    stoppers: Array<StopperView>;
+};
+
+/**
+ * NotMediaView
+ */
+export type NotMediaView = {
+    /**
+     * Kind
+     */
+    kind: 'not_media';
+};
+
+/**
+ * NotReplacingView
+ *
+ * The choice declined to replace the library album in ``folder``.
+ */
+export type NotReplacingView = {
+    /**
+     * Folder
+     */
+    folder: string;
+    /**
+     * Kind
+     */
+    kind: 'not_replacing';
+};
+
 export type Outcome = 'pass' | 'fail' | 'blocked' | 'not_run';
+
+/**
+ * OutsideLibraryView
+ *
+ * The blocking album's folder is no folder inside ``library``.
+ */
+export type OutsideLibraryView = {
+    /**
+     * Album
+     */
+    album: string | null;
+    /**
+     * Kind
+     */
+    kind: 'outside_library';
+    /**
+     * Library
+     */
+    library: string;
+    relation: Relation;
+};
 
 /**
  * OverrideRequest
@@ -693,6 +1249,97 @@ export type QueueView = {
     version: number;
 };
 
+export type ReasonView = ({
+    kind: 'not_accepted';
+} & NotAcceptedView) | ({
+    kind: 'too_deep';
+} & TooDeepView) | ({
+    kind: 'no_audio';
+} & NoAudioView) | ({
+    kind: 'holds_releases';
+} & HoldsReleasesView) | ({
+    kind: 'inside_release';
+} & InsideReleaseView) | ({
+    kind: 'gone';
+} & GoneView) | ({
+    kind: 'changed_while_checked';
+} & ChangedWhileCheckedView) | ({
+    kind: 'damaged_cache';
+} & DamagedCacheView) | ({
+    kind: 'changed_since_plan';
+} & ChangedSincePlanView) | ({
+    kind: 'unreadable';
+} & UnreadableView) | ({
+    kind: 'source_not_searched';
+} & SourceNotSearchedView) | ({
+    kind: 'duplicate_in_run';
+} & DuplicateInRunView) | ({
+    kind: 'declined_incomplete';
+} & DeclinedIncompleteView) | ({
+    kind: 'not_replacing';
+} & NotReplacingView) | ({
+    kind: 'no_planned_candidate';
+} & NoPlannedCandidateView) | ({
+    kind: 'duplicate_in_library';
+} & DuplicateInLibraryView) | ({
+    kind: 'locked';
+} & LockedView) | ({
+    kind: 'closing';
+} & ClosingView) | ({
+    kind: 'interrupted';
+} & InterruptedView) | ({
+    kind: 'error';
+} & JobErrorView);
+
+/**
+ * Relation
+ *
+ * How a library album blocks an import of a release.
+ */
+export type Relation = 'existing' | 'duplicate' | 'same_name';
+
+/**
+ * ReleaseNotFoundView
+ */
+export type ReleaseNotFoundView = {
+    /**
+     * Kind
+     */
+    kind: 'release_not_found';
+    /**
+     * Release Id
+     */
+    release_id: string;
+    /**
+     * Source
+     */
+    source: string;
+};
+
+/**
+ * ReleaseUnreadView
+ *
+ * ``source`` did not return a release; ``message`` is the error beets logged.
+ */
+export type ReleaseUnreadView = {
+    /**
+     * Kind
+     */
+    kind: 'release_unread';
+    /**
+     * Message
+     */
+    message: string | null;
+    /**
+     * Release Id
+     */
+    release_id: string;
+    /**
+     * Source
+     */
+    source: string;
+};
+
 /**
  * ReleaseView
  */
@@ -737,10 +1384,7 @@ export type ReleaseView = {
      * Raw Name
      */
     raw_name: string | null;
-    /**
-     * Reason
-     */
-    reason: string;
+    reason: ReasonView | null;
     section: Section;
 };
 
@@ -759,15 +1403,38 @@ export type RenameView = {
 };
 
 /**
- * ReplacementView
+ * ReplacedAlbumView
  *
- * The album that the import replaces, and where its folder goes.
+ * The library album that an import replaces; ``year`` is None when unset.
  */
-export type ReplacementView = {
+export type ReplacedAlbumView = {
     /**
      * Album
      */
     album: string;
+    /**
+     * Artist
+     */
+    artist: string;
+    /**
+     * Formats
+     */
+    formats: Array<string>;
+    /**
+     * Year
+     */
+    year: number | null;
+};
+
+/**
+ * ReplacementView
+ *
+ * The album that the import replaces, and where its folder goes.
+ *
+ * ``album`` is None when the library no longer has the album.
+ */
+export type ReplacementView = {
+    album: ReplacedAlbumView | null;
     /**
      * Folder
      */
@@ -867,6 +1534,111 @@ export type SettingsView = {
 export type Severity = 'failure' | 'warning' | 'info' | 'overridden';
 
 /**
+ * SourceErrorView
+ *
+ * ``source`` failed; ``message`` is the error that beets logged for it.
+ */
+export type SourceErrorView = {
+    /**
+     * Kind
+     */
+    kind: 'source_error';
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Source
+     */
+    source: string;
+};
+
+/**
+ * SourceFailedView
+ */
+export type SourceFailedView = {
+    failure: SourceFailureView;
+    /**
+     * Kind
+     */
+    kind: 'source_failed';
+};
+
+export type SourceFailureView = ({
+    kind: 'source_error';
+} & SourceErrorView) | ({
+    kind: 'release_not_found';
+} & ReleaseNotFoundView) | ({
+    kind: 'group_unlisted';
+} & GroupUnlistedView) | ({
+    kind: 'no_release_groups';
+} & NoReleaseGroupsView) | ({
+    kind: 'release_unread';
+} & ReleaseUnreadView);
+
+/**
+ * SourceNotSearchedView
+ *
+ * The release is from ``source``, which the queue does not look up.
+ */
+export type SourceNotSearchedView = {
+    /**
+     * Kind
+     */
+    kind: 'source_not_searched';
+    /**
+     * Source
+     */
+    source: string;
+};
+
+/**
+ * SplitAlbumView
+ *
+ * The blocking album has its files in ``folders`` folders.
+ */
+export type SplitAlbumView = {
+    /**
+     * Album
+     */
+    album: string | null;
+    /**
+     * Folders
+     */
+    folders: number;
+    /**
+     * Kind
+     */
+    kind: 'split_album';
+    relation: Relation;
+};
+
+/**
+ * StopperView
+ *
+ * A component that stops an import, by its label and its outcome.
+ */
+export type StopperView = {
+    /**
+     * Blocked By
+     */
+    blocked_by: string | null;
+    failure: FailureView | null;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Outcome
+     */
+    outcome: 'fail' | 'not_run' | 'blocked';
+};
+
+/**
  * TagRowView
  */
 export type TagRowView = {
@@ -889,6 +1661,22 @@ export type TagRowView = {
 };
 
 /**
+ * TagsAfterStreamView
+ *
+ * The tags after the FLAC stream, which flac -t skips.
+ */
+export type TagsAfterStreamView = {
+    /**
+     * Kind
+     */
+    kind: 'tags_after_stream';
+    /**
+     * Trailers
+     */
+    trailers: Array<string>;
+};
+
+/**
  * Theme
  */
 export type Theme = 'studio' | 'liner_notes' | 'instrument_panel';
@@ -899,6 +1687,89 @@ export type TomlTable = {
 
 export type TomlValue = string | number | number | boolean | string | string | string | Array<TomlValue> | {
     [key: string]: TomlValue;
+};
+
+/**
+ * TooDeepView
+ *
+ * The folder has audio files more than one folder below it.
+ */
+export type TooDeepView = {
+    /**
+     * Kind
+     */
+    kind: 'too_deep';
+};
+
+/**
+ * TrackView
+ */
+export type TrackView = {
+    /**
+     * Disc
+     */
+    disc: number;
+    /**
+     * Number
+     */
+    number: number;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * TracksUnavailableView
+ *
+ * The source of the match did not return the release's tracks.
+ */
+export type TracksUnavailableView = {
+    failure: SourceFailureView;
+    /**
+     * Kind
+     */
+    kind: 'tracks_unavailable';
+    /**
+     * Source
+     */
+    source: string;
+};
+
+/**
+ * UndecodableView
+ */
+export type UndecodableView = {
+    /**
+     * Kind
+     */
+    kind: 'undecodable';
+};
+
+/**
+ * UnreadableFilesView
+ *
+ * beets cannot read a file's tags; ``error`` is the error it raised.
+ */
+export type UnreadableFilesView = {
+    /**
+     * Error
+     */
+    error: string;
+    /**
+     * Kind
+     */
+    kind: 'unreadable_files';
+};
+
+/**
+ * UnreadableView
+ */
+export type UnreadableView = {
+    /**
+     * Kind
+     */
+    kind: 'unreadable';
 };
 
 /**

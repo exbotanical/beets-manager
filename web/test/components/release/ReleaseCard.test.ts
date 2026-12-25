@@ -30,7 +30,25 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 
 const FAILED = readyRelease('a', {
     section: 'failed',
-    reason: 'match failed',
+    reason: {
+        kind: 'not_accepted',
+        stoppers: [
+            {
+                name: 'match',
+                label: 'Metadata match',
+                outcome: 'fail',
+                failure: { kind: 'below_threshold', similarity: 0.6, threshold: 0.75 },
+                blocked_by: null,
+            },
+            {
+                name: 'completeness',
+                label: 'Track completeness',
+                outcome: 'blocked',
+                failure: null,
+                blocked_by: 'match',
+            },
+        ],
+    },
     choice: null,
     preview: null,
     others: [candidate({ release_id: 'rel-other', similarity: 0.6 })],
@@ -111,6 +129,55 @@ describe('ReleaseCard', () => {
             true,
             [['/api/jobs/job-a/identify', { answer: 'rel-other' }]],
         ])
+    })
+
+    it('lists each check that stops a failed release, with its facts', () => {
+        const { wrapper } = posting(FAILED)
+        expect(
+            wrapper.findAll('[data-test=reason] .reason-line').map(line => line.text()),
+        ).toEqual([
+            'Metadata match: Best match 60.0%, below the 75% threshold',
+            'Track completeness: Blocked by Metadata match',
+        ])
+        wrapper.unmount()
+    })
+
+    it('shows why a job that a duplicate in the library blocks was skipped', () => {
+        serving()
+        const job = jobView(readyRelease(), {
+            state: 'skipped',
+            reason: {
+                kind: 'duplicate_in_library',
+                albums: [
+                    {
+                        album_id: 2433,
+                        artist: 'LTJ Bukem & Peshay',
+                        album: '19.5',
+                        year: 1994,
+                    },
+                ],
+            },
+        })
+        const wrapper = mount(ReleaseCard, {
+            props: { job, queue: queueView({ jobs: [job] }) },
+            global: { plugins: [createPinia(), PiniaColada] },
+        })
+        const banner = wrapper.get('[data-test=job-reason]')
+        expect([banner.text(), banner.attributes('data-tone')]).toEqual([
+            'beets skipped it as a duplicate: the library has LTJ Bukem & Peshay - 19.5 (1994), album 2433',
+            'danger',
+        ])
+        wrapper.unmount()
+    })
+
+    it('names the album that a ready release replaces, and its folder in code', () => {
+        const wrapper = card(readyRelease(), false)
+        const replaced = wrapper.get('[data-test=choice] .fact-wide:last-child dd')
+        expect([replaced.text(), replaced.get('code').text()]).toEqual([
+            'Steve Reich - Drumming (1971, FLAC) in /music/Steve Reich/Drumming',
+            '/music/Steve Reich/Drumming',
+        ])
+        wrapper.unmount()
     })
 
     it('keeps the release ID form of a ready release behind Match another release', async () => {

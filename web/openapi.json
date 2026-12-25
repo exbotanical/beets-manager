@@ -118,6 +118,31 @@
         "title": "BatchRequest",
         "type": "object"
       },
+      "BelowThresholdView": {
+        "description": "The best match's similarity is below the threshold; both run from 0 to 1.",
+        "properties": {
+          "kind": {
+            "const": "below_threshold",
+            "title": "Kind",
+            "type": "string"
+          },
+          "similarity": {
+            "title": "Similarity",
+            "type": "number"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "similarity",
+          "threshold"
+        ],
+        "title": "BelowThresholdView",
+        "type": "object"
+      },
       "CachedMatchView": {
         "description": "The best candidate of a cached match, and the library folder it would get.",
         "properties": {
@@ -192,6 +217,63 @@
         "title": "CandidateView",
         "type": "object"
       },
+      "ChangedSincePlanView": {
+        "properties": {
+          "kind": {
+            "const": "changed_since_plan",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ChangedSincePlanView",
+        "type": "object"
+      },
+      "ChangedWhileCheckedView": {
+        "properties": {
+          "kind": {
+            "const": "changed_while_checked",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ChangedWhileCheckedView",
+        "type": "object"
+      },
+      "CheckFailureView": {
+        "description": "A check's first failing file, and how many other files fail it.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/DetailView"
+          },
+          "kind": {
+            "const": "check",
+            "title": "Kind",
+            "type": "string"
+          },
+          "others": {
+            "title": "Others",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "path",
+          "detail",
+          "others"
+        ],
+        "title": "CheckFailureView",
+        "type": "object"
+      },
       "ChoiceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -245,15 +327,47 @@
         "title": "ChoiceView",
         "type": "object"
       },
-      "ComponentView": {
-        "description": "A component's outcome for one release, and the override that it takes.\n\n``detail`` is a failure's reason, or the component that blocks this one.",
+      "ClosingView": {
+        "description": "The server is stopping.",
         "properties": {
+          "kind": {
+            "const": "closing",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ClosingView",
+        "type": "object"
+      },
+      "ComponentView": {
+        "description": "A component's outcome for one release, and the override that it takes.\n\n``failure`` is why a failed component failed; ``blocked_by`` names the\ncomponent that blocks this one.",
+        "properties": {
+          "blocked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By"
+          },
           "control": {
             "$ref": "#/components/schemas/Control"
           },
-          "detail": {
-            "title": "Detail",
-            "type": "string"
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "findings": {
             "items": {
@@ -297,7 +411,8 @@
           "name",
           "label",
           "outcome",
-          "detail",
+          "failure",
+          "blocked_by",
           "findings",
           "control",
           "suggestion",
@@ -307,6 +422,26 @@
         "title": "ComponentView",
         "type": "object"
       },
+      "ContentMismatchView": {
+        "description": "The file's content is not of its kind; ``description`` is what file names.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "const": "content_mismatch",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "description"
+        ],
+        "title": "ContentMismatchView",
+        "type": "object"
+      },
       "Control": {
         "enum": [
           "justify",
@@ -314,6 +449,143 @@
           "none"
         ],
         "type": "string"
+      },
+      "DamagedCacheView": {
+        "description": "The release's cache file, ``file``, cannot be read.",
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "kind": {
+            "const": "damaged_cache",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "file"
+        ],
+        "title": "DamagedCacheView",
+        "type": "object"
+      },
+      "DamagedFramesView": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "damaged_frames",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "DamagedFramesView",
+        "type": "object"
+      },
+      "DeclinedIncompleteView": {
+        "properties": {
+          "kind": {
+            "const": "declined_incomplete",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "DeclinedIncompleteView",
+        "type": "object"
+      },
+      "DetailView": {
+        "discriminator": {
+          "mapping": {
+            "content_mismatch": "#/components/schemas/ContentMismatchView",
+            "damaged_frames": "#/components/schemas/DamagedFramesView",
+            "flac_test_failed": "#/components/schemas/FlacTestFailedView",
+            "lowpass_cutoff": "#/components/schemas/LowpassCutoffView",
+            "malware_found": "#/components/schemas/MalwareFoundView",
+            "not_media": "#/components/schemas/NotMediaView",
+            "tags_after_stream": "#/components/schemas/TagsAfterStreamView",
+            "undecodable": "#/components/schemas/UndecodableView"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NotMediaView"
+          },
+          {
+            "$ref": "#/components/schemas/ContentMismatchView"
+          },
+          {
+            "$ref": "#/components/schemas/UndecodableView"
+          },
+          {
+            "$ref": "#/components/schemas/DamagedFramesView"
+          },
+          {
+            "$ref": "#/components/schemas/TagsAfterStreamView"
+          },
+          {
+            "$ref": "#/components/schemas/FlacTestFailedView"
+          },
+          {
+            "$ref": "#/components/schemas/LowpassCutoffView"
+          },
+          {
+            "$ref": "#/components/schemas/MalwareFoundView"
+          }
+        ]
+      },
+      "DuplicateInLibraryView": {
+        "description": "beets skipped the import as a duplicate of the library's ``albums``.",
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryAlbumView"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "kind": {
+            "const": "duplicate_in_library",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "albums"
+        ],
+        "title": "DuplicateInLibraryView",
+        "type": "object"
+      },
+      "DuplicateInRunView": {
+        "description": "beets would skip the release as a duplicate of the release ``earlier``.",
+        "properties": {
+          "earlier": {
+            "title": "Earlier",
+            "type": "string"
+          },
+          "kind": {
+            "const": "duplicate_in_run",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "earlier"
+        ],
+        "title": "DuplicateInRunView",
+        "type": "object"
       },
       "EditValue": {
         "anyOf": [
@@ -349,6 +621,31 @@
         "title": "Empty",
         "type": "object"
       },
+      "EmptyGroupView": {
+        "description": "The release group that the release ID names has no releases.",
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "empty_group",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "group_id"
+        ],
+        "title": "EmptyGroupView",
+        "type": "object"
+      },
       "EnqueueRequest": {
         "additionalProperties": false,
         "description": "The folders to queue; ``release_id`` matches the one folder to that release.",
@@ -379,6 +676,63 @@
         ],
         "title": "EnqueueRequest",
         "type": "object"
+      },
+      "FailureView": {
+        "discriminator": {
+          "mapping": {
+            "below_threshold": "#/components/schemas/BelowThresholdView",
+            "check": "#/components/schemas/CheckFailureView",
+            "empty_group": "#/components/schemas/EmptyGroupView",
+            "in_library": "#/components/schemas/InLibraryView",
+            "incomplete": "#/components/schemas/IncompleteView",
+            "many_blocking": "#/components/schemas/ManyBlockingView",
+            "no_candidates": "#/components/schemas/NoCandidatesView",
+            "outside_library": "#/components/schemas/OutsideLibraryView",
+            "source_failed": "#/components/schemas/SourceFailedView",
+            "split_album": "#/components/schemas/SplitAlbumView",
+            "tracks_unavailable": "#/components/schemas/TracksUnavailableView",
+            "unreadable_files": "#/components/schemas/UnreadableFilesView"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CheckFailureView"
+          },
+          {
+            "$ref": "#/components/schemas/NoCandidatesView"
+          },
+          {
+            "$ref": "#/components/schemas/UnreadableFilesView"
+          },
+          {
+            "$ref": "#/components/schemas/SourceFailedView"
+          },
+          {
+            "$ref": "#/components/schemas/EmptyGroupView"
+          },
+          {
+            "$ref": "#/components/schemas/BelowThresholdView"
+          },
+          {
+            "$ref": "#/components/schemas/IncompleteView"
+          },
+          {
+            "$ref": "#/components/schemas/TracksUnavailableView"
+          },
+          {
+            "$ref": "#/components/schemas/InLibraryView"
+          },
+          {
+            "$ref": "#/components/schemas/ManyBlockingView"
+          },
+          {
+            "$ref": "#/components/schemas/SplitAlbumView"
+          },
+          {
+            "$ref": "#/components/schemas/OutsideLibraryView"
+          }
+        ]
       },
       "FileKind": {
         "enum": [
@@ -444,8 +798,7 @@
         "description": "A check's finding on one file, by the file's path in its release.",
         "properties": {
           "detail": {
-            "title": "Detail",
-            "type": "string"
+            "$ref": "#/components/schemas/DetailView"
           },
           "path": {
             "title": "Path",
@@ -461,6 +814,20 @@
           "detail"
         ],
         "title": "FindingView",
+        "type": "object"
+      },
+      "FlacTestFailedView": {
+        "properties": {
+          "kind": {
+            "const": "flac_test_failed",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "FlacTestFailedView",
         "type": "object"
       },
       "FolderDetail": {
@@ -529,8 +896,14 @@
             "title": "Raw Name"
           },
           "reason": {
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/FolderState"
@@ -629,8 +1002,14 @@
             "title": "Raw Name"
           },
           "reason": {
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/FolderState"
@@ -698,6 +1077,57 @@
         "title": "GenreRequest",
         "type": "object"
       },
+      "GoneView": {
+        "properties": {
+          "kind": {
+            "const": "gone",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "GoneView",
+        "type": "object"
+      },
+      "GroupUnlistedView": {
+        "description": "``source`` lists no releases of a group; ``error`` is the request's, if any.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "group_unlisted",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "group_id",
+          "error"
+        ],
+        "title": "GroupUnlistedView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -709,6 +1139,21 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HoldsReleasesView": {
+        "description": "The folder's audio files are in folders that are not named as discs.",
+        "properties": {
+          "kind": {
+            "const": "holds_releases",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "HoldsReleasesView",
         "type": "object"
       },
       "IdentifyRequest": {
@@ -770,6 +1215,108 @@
         "title": "ImagesView",
         "type": "object"
       },
+      "InLibraryView": {
+        "description": "The release's folder is in the library folder.",
+        "properties": {
+          "kind": {
+            "const": "in_library",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "InLibraryView",
+        "type": "object"
+      },
+      "IncompleteView": {
+        "description": "The tracks of the release without a file, of ``tracks``, and stray files.\n\n``unassigned`` counts the files that match no track of the release.",
+        "properties": {
+          "kind": {
+            "const": "incomplete",
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/TrackView"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "tracks": {
+            "title": "Tracks",
+            "type": "integer"
+          },
+          "unassigned": {
+            "title": "Unassigned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "missing",
+          "tracks",
+          "unassigned"
+        ],
+        "title": "IncompleteView",
+        "type": "object"
+      },
+      "InsideReleaseView": {
+        "properties": {
+          "kind": {
+            "const": "inside_release",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outer": {
+            "title": "Outer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "outer"
+        ],
+        "title": "InsideReleaseView",
+        "type": "object"
+      },
+      "InterruptedView": {
+        "description": "The server stopped before the import began.",
+        "properties": {
+          "kind": {
+            "const": "interrupted",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "InterruptedView",
+        "type": "object"
+      },
+      "JobErrorView": {
+        "description": "Planning or importing raised ``message``.",
+        "properties": {
+          "kind": {
+            "const": "error",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "JobErrorView",
+        "type": "object"
+      },
       "JobState": {
         "description": "Where a job of the import queue is: planned, reviewed, imported, or ended.",
         "enum": [
@@ -815,8 +1362,14 @@
             "title": "Place"
           },
           "reason": {
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "release": {
             "$ref": "#/components/schemas/ReleaseView"
@@ -860,6 +1413,42 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LibraryAlbumView": {
+        "description": "An album of the library; ``year`` is None when unset.",
+        "properties": {
+          "album": {
+            "title": "Album",
+            "type": "string"
+          },
+          "album_id": {
+            "title": "Album Id",
+            "type": "integer"
+          },
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "album_id",
+          "artist",
+          "album",
+          "year"
+        ],
+        "title": "LibraryAlbumView",
+        "type": "object"
+      },
       "LibraryFieldView": {
         "description": "A field that beets stores in its library and does not write to the files.",
         "properties": {
@@ -882,6 +1471,66 @@
         "title": "LibraryFieldView",
         "type": "object"
       },
+      "LockedView": {
+        "description": "Another beets-manager import has the library's lock.",
+        "properties": {
+          "kind": {
+            "const": "locked",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LockedView",
+        "type": "object"
+      },
+      "LowpassCutoffView": {
+        "description": "A lossy source's lowpass: the drop in dB at the band edge ``edge_hz``.",
+        "properties": {
+          "drop_db": {
+            "title": "Drop Db",
+            "type": "number"
+          },
+          "edge_hz": {
+            "title": "Edge Hz",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "lowpass_cutoff",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "drop_db",
+          "edge_hz"
+        ],
+        "title": "LowpassCutoffView",
+        "type": "object"
+      },
+      "MalwareFoundView": {
+        "description": "ClamAV found malware; ``signature`` is the name it reports.",
+        "properties": {
+          "kind": {
+            "const": "malware_found",
+            "title": "Kind",
+            "type": "string"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "signature"
+        ],
+        "title": "MalwareFoundView",
+        "type": "object"
+      },
       "ManualSheet": {
         "additionalProperties": false,
         "properties": {
@@ -896,6 +1545,168 @@
         "title": "ManualSheet",
         "type": "object"
       },
+      "ManyBlockingView": {
+        "description": "Several library albums block the import, of which only one can be replaced.",
+        "properties": {
+          "albums": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "kind": {
+            "const": "many_blocking",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "albums"
+        ],
+        "title": "ManyBlockingView",
+        "type": "object"
+      },
+      "NoAudioView": {
+        "properties": {
+          "kind": {
+            "const": "no_audio",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "NoAudioView",
+        "type": "object"
+      },
+      "NoCandidatesView": {
+        "properties": {
+          "kind": {
+            "const": "no_candidates",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "NoCandidatesView",
+        "type": "object"
+      },
+      "NoPlannedCandidateView": {
+        "description": "beets offered no candidate of the planned release; ``offered`` are theirs.",
+        "properties": {
+          "kind": {
+            "const": "no_planned_candidate",
+            "title": "Kind",
+            "type": "string"
+          },
+          "offered": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Offered",
+            "type": "array"
+          },
+          "release_id": {
+            "title": "Release Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "release_id",
+          "offered"
+        ],
+        "title": "NoPlannedCandidateView",
+        "type": "object"
+      },
+      "NoReleaseGroupsView": {
+        "properties": {
+          "kind": {
+            "const": "no_release_groups",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source"
+        ],
+        "title": "NoReleaseGroupsView",
+        "type": "object"
+      },
+      "NotAcceptedView": {
+        "description": "The plan is not accepted; ``stoppers`` are the components that stop it.",
+        "properties": {
+          "kind": {
+            "const": "not_accepted",
+            "title": "Kind",
+            "type": "string"
+          },
+          "stoppers": {
+            "items": {
+              "$ref": "#/components/schemas/StopperView"
+            },
+            "title": "Stoppers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "stoppers"
+        ],
+        "title": "NotAcceptedView",
+        "type": "object"
+      },
+      "NotMediaView": {
+        "properties": {
+          "kind": {
+            "const": "not_media",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "NotMediaView",
+        "type": "object"
+      },
+      "NotReplacingView": {
+        "description": "The choice declined to replace the library album in ``folder``.",
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "kind": {
+            "const": "not_replacing",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "folder"
+        ],
+        "title": "NotReplacingView",
+        "type": "object"
+      },
       "Outcome": {
         "enum": [
           "pass",
@@ -904,6 +1715,42 @@
           "not_run"
         ],
         "type": "string"
+      },
+      "OutsideLibraryView": {
+        "description": "The blocking album's folder is no folder inside ``library``.",
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album"
+          },
+          "kind": {
+            "const": "outside_library",
+            "title": "Kind",
+            "type": "string"
+          },
+          "library": {
+            "title": "Library",
+            "type": "string"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          }
+        },
+        "required": [
+          "kind",
+          "album",
+          "relation",
+          "library"
+        ],
+        "title": "OutsideLibraryView",
+        "type": "object"
       },
       "OverrideRequest": {
         "additionalProperties": false,
@@ -1107,6 +1954,166 @@
         "title": "QueueView",
         "type": "object"
       },
+      "ReasonView": {
+        "discriminator": {
+          "mapping": {
+            "changed_since_plan": "#/components/schemas/ChangedSincePlanView",
+            "changed_while_checked": "#/components/schemas/ChangedWhileCheckedView",
+            "closing": "#/components/schemas/ClosingView",
+            "damaged_cache": "#/components/schemas/DamagedCacheView",
+            "declined_incomplete": "#/components/schemas/DeclinedIncompleteView",
+            "duplicate_in_library": "#/components/schemas/DuplicateInLibraryView",
+            "duplicate_in_run": "#/components/schemas/DuplicateInRunView",
+            "error": "#/components/schemas/JobErrorView",
+            "gone": "#/components/schemas/GoneView",
+            "holds_releases": "#/components/schemas/HoldsReleasesView",
+            "inside_release": "#/components/schemas/InsideReleaseView",
+            "interrupted": "#/components/schemas/InterruptedView",
+            "locked": "#/components/schemas/LockedView",
+            "no_audio": "#/components/schemas/NoAudioView",
+            "no_planned_candidate": "#/components/schemas/NoPlannedCandidateView",
+            "not_accepted": "#/components/schemas/NotAcceptedView",
+            "not_replacing": "#/components/schemas/NotReplacingView",
+            "source_not_searched": "#/components/schemas/SourceNotSearchedView",
+            "too_deep": "#/components/schemas/TooDeepView",
+            "unreadable": "#/components/schemas/UnreadableView"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NotAcceptedView"
+          },
+          {
+            "$ref": "#/components/schemas/TooDeepView"
+          },
+          {
+            "$ref": "#/components/schemas/NoAudioView"
+          },
+          {
+            "$ref": "#/components/schemas/HoldsReleasesView"
+          },
+          {
+            "$ref": "#/components/schemas/InsideReleaseView"
+          },
+          {
+            "$ref": "#/components/schemas/GoneView"
+          },
+          {
+            "$ref": "#/components/schemas/ChangedWhileCheckedView"
+          },
+          {
+            "$ref": "#/components/schemas/DamagedCacheView"
+          },
+          {
+            "$ref": "#/components/schemas/ChangedSincePlanView"
+          },
+          {
+            "$ref": "#/components/schemas/UnreadableView"
+          },
+          {
+            "$ref": "#/components/schemas/SourceNotSearchedView"
+          },
+          {
+            "$ref": "#/components/schemas/DuplicateInRunView"
+          },
+          {
+            "$ref": "#/components/schemas/DeclinedIncompleteView"
+          },
+          {
+            "$ref": "#/components/schemas/NotReplacingView"
+          },
+          {
+            "$ref": "#/components/schemas/NoPlannedCandidateView"
+          },
+          {
+            "$ref": "#/components/schemas/DuplicateInLibraryView"
+          },
+          {
+            "$ref": "#/components/schemas/LockedView"
+          },
+          {
+            "$ref": "#/components/schemas/ClosingView"
+          },
+          {
+            "$ref": "#/components/schemas/InterruptedView"
+          },
+          {
+            "$ref": "#/components/schemas/JobErrorView"
+          }
+        ]
+      },
+      "Relation": {
+        "description": "How a library album blocks an import of a release.",
+        "enum": [
+          "existing",
+          "duplicate",
+          "same_name"
+        ],
+        "title": "Relation",
+        "type": "string"
+      },
+      "ReleaseNotFoundView": {
+        "properties": {
+          "kind": {
+            "const": "release_not_found",
+            "title": "Kind",
+            "type": "string"
+          },
+          "release_id": {
+            "title": "Release Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "release_id"
+        ],
+        "title": "ReleaseNotFoundView",
+        "type": "object"
+      },
+      "ReleaseUnreadView": {
+        "description": "``source`` did not return a release; ``message`` is the error beets logged.",
+        "properties": {
+          "kind": {
+            "const": "release_unread",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "release_id": {
+            "title": "Release Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "release_id",
+          "message"
+        ],
+        "title": "ReleaseUnreadView",
+        "type": "object"
+      },
       "ReleaseView": {
         "properties": {
           "category": {
@@ -1205,8 +2212,14 @@
             "title": "Raw Name"
           },
           "reason": {
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "section": {
             "$ref": "#/components/schemas/Section"
@@ -1250,12 +2263,57 @@
         "title": "RenameView",
         "type": "object"
       },
-      "ReplacementView": {
-        "description": "The album that the import replaces, and where its folder goes.",
+      "ReplacedAlbumView": {
+        "description": "The library album that an import replaces; ``year`` is None when unset.",
         "properties": {
           "album": {
             "title": "Album",
             "type": "string"
+          },
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "artist",
+          "album",
+          "year",
+          "formats"
+        ],
+        "title": "ReplacedAlbumView",
+        "type": "object"
+      },
+      "ReplacementView": {
+        "description": "The album that the import replaces, and where its folder goes.\n\n``album`` is None when the library no longer has the album.",
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplacedAlbumView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "folder": {
             "title": "Folder",
@@ -1439,6 +2497,186 @@
         "title": "Severity",
         "type": "string"
       },
+      "SourceErrorView": {
+        "description": "``source`` failed; ``message`` is the error that beets logged for it.",
+        "properties": {
+          "kind": {
+            "const": "source_error",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "message"
+        ],
+        "title": "SourceErrorView",
+        "type": "object"
+      },
+      "SourceFailedView": {
+        "properties": {
+          "failure": {
+            "$ref": "#/components/schemas/SourceFailureView"
+          },
+          "kind": {
+            "const": "source_failed",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "failure"
+        ],
+        "title": "SourceFailedView",
+        "type": "object"
+      },
+      "SourceFailureView": {
+        "discriminator": {
+          "mapping": {
+            "group_unlisted": "#/components/schemas/GroupUnlistedView",
+            "no_release_groups": "#/components/schemas/NoReleaseGroupsView",
+            "release_not_found": "#/components/schemas/ReleaseNotFoundView",
+            "release_unread": "#/components/schemas/ReleaseUnreadView",
+            "source_error": "#/components/schemas/SourceErrorView"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SourceErrorView"
+          },
+          {
+            "$ref": "#/components/schemas/ReleaseNotFoundView"
+          },
+          {
+            "$ref": "#/components/schemas/GroupUnlistedView"
+          },
+          {
+            "$ref": "#/components/schemas/NoReleaseGroupsView"
+          },
+          {
+            "$ref": "#/components/schemas/ReleaseUnreadView"
+          }
+        ]
+      },
+      "SourceNotSearchedView": {
+        "description": "The release is from ``source``, which the queue does not look up.",
+        "properties": {
+          "kind": {
+            "const": "source_not_searched",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source"
+        ],
+        "title": "SourceNotSearchedView",
+        "type": "object"
+      },
+      "SplitAlbumView": {
+        "description": "The blocking album has its files in ``folders`` folders.",
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album"
+          },
+          "folders": {
+            "title": "Folders",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "split_album",
+            "title": "Kind",
+            "type": "string"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          }
+        },
+        "required": [
+          "kind",
+          "album",
+          "relation",
+          "folders"
+        ],
+        "title": "SplitAlbumView",
+        "type": "object"
+      },
+      "StopperView": {
+        "description": "A component that stops an import, by its label and its outcome.",
+        "properties": {
+          "blocked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "fail",
+              "not_run",
+              "blocked"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "outcome",
+          "failure",
+          "blocked_by"
+        ],
+        "title": "StopperView",
+        "type": "object"
+      },
       "TagRowView": {
         "properties": {
           "after": {
@@ -1476,6 +2714,29 @@
           "change"
         ],
         "title": "TagRowView",
+        "type": "object"
+      },
+      "TagsAfterStreamView": {
+        "description": "The tags after the FLAC stream, which flac -t skips.",
+        "properties": {
+          "kind": {
+            "const": "tags_after_stream",
+            "title": "Kind",
+            "type": "string"
+          },
+          "trailers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Trailers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "trailers"
+        ],
+        "title": "TagsAfterStreamView",
         "type": "object"
       },
       "Theme": {
@@ -1532,6 +2793,116 @@
             "type": "object"
           }
         ]
+      },
+      "TooDeepView": {
+        "description": "The folder has audio files more than one folder below it.",
+        "properties": {
+          "kind": {
+            "const": "too_deep",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "TooDeepView",
+        "type": "object"
+      },
+      "TrackView": {
+        "properties": {
+          "disc": {
+            "title": "Disc",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "disc",
+          "number",
+          "title"
+        ],
+        "title": "TrackView",
+        "type": "object"
+      },
+      "TracksUnavailableView": {
+        "description": "The source of the match did not return the release's tracks.",
+        "properties": {
+          "failure": {
+            "$ref": "#/components/schemas/SourceFailureView"
+          },
+          "kind": {
+            "const": "tracks_unavailable",
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "failure"
+        ],
+        "title": "TracksUnavailableView",
+        "type": "object"
+      },
+      "UndecodableView": {
+        "properties": {
+          "kind": {
+            "const": "undecodable",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "UndecodableView",
+        "type": "object"
+      },
+      "UnreadableFilesView": {
+        "description": "beets cannot read a file's tags; ``error`` is the error it raised.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "kind": {
+            "const": "unreadable_files",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "error"
+        ],
+        "title": "UnreadableFilesView",
+        "type": "object"
+      },
+      "UnreadableView": {
+        "properties": {
+          "kind": {
+            "const": "unreadable",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "UnreadableView",
+        "type": "object"
       },
       "ValidationError": {
         "properties": {

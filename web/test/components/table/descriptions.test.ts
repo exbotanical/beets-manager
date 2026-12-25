@@ -2,13 +2,26 @@ import { describe, expect, it } from 'vitest'
 
 import { shortReason, stateDescription } from '../../../src/components/table/descriptions'
 import { jobRow, tableRows } from '../../../src/components/table/rows'
-import { component, folderRow, jobView, readyRelease } from '../../support/views'
+import {
+    component,
+    damaged,
+    folderRow,
+    jobView,
+    readyRelease,
+    stopped,
+} from '../../support/views'
 
 import type { JobState } from '../../../src/api/events'
-import type { FolderRow, ReleaseView } from '../../../src/api/generated/types.gen'
+import type {
+    FolderRow,
+    ReasonView,
+    ReleaseView,
+} from '../../../src/api/generated/types.gen'
 import type { TableRow } from '../../../src/components/table/rows'
 
-function folder(state: FolderRow['state'], reason = ''): TableRow {
+const DECODE_FAILED = stopped('decode', 'Audio decoding', damaged('01.flac', 51))
+
+function folder(state: FolderRow['state'], reason: null | ReasonView = null): TableRow {
     const [row] = tableRows([folderRow('a', { state, reason })], [], new Map())
     if (!row) {
         throw new Error('a row was expected')
@@ -16,7 +29,11 @@ function folder(state: FolderRow['state'], reason = ''): TableRow {
     return row
 }
 
-function staged(state: JobState, release: ReleaseView, reason = ''): TableRow {
+function staged(
+    state: JobState,
+    release: ReleaseView,
+    reason: null | ReasonView = null,
+): TableRow {
     return jobRow(jobView(release, { state, reason }), null)
 }
 
@@ -27,7 +44,7 @@ function reviewed(release: ReleaseView): TableRow {
 const DECODE = component('decode', 'justify', {
     label: 'Audio decoding',
     outcome: 'fail',
-    detail: '01.flac: 51 damaged frames. 02.flac: 3 damaged frames.',
+    failure: damaged('01.flac', 51, 1),
 })
 const FAILED = readyRelease('a', { section: 'failed', components: [DECODE] })
 const REPLACING = readyRelease('a', {
@@ -43,13 +60,13 @@ describe('stateDescription', () => {
         ],
         [
             'failed',
-            folder('failed', 'decode failed'),
-            'A check of its cached plan failed, so its review shows the failure: decode failed.',
+            folder('failed', DECODE_FAILED),
+            'A check of its cached plan failed, so its review shows the failure: Audio decoding: 51 damaged frames in 01.flac.',
         ],
         [
             'rejected',
-            folder('rejected', 'it has no audio files'),
-            'It is not a release: it has no audio files.',
+            folder('rejected', { kind: 'no_audio' }),
+            'It is not a release: It has no audio files.',
         ],
         ['skipped without a reason', folder('skipped'), 'It cannot be planned.'],
         [
@@ -69,8 +86,8 @@ describe('stateDescription', () => {
         ],
         [
             'waiting for the lock',
-            staged('import_queued', readyRelease(), 'the library is locked'),
-            'The job waits for its turn to import: the library is locked.',
+            staged('import_queued', readyRelease(), { kind: 'locked' }),
+            "The job waits for its turn to import: Another beets-manager import has the library's lock.",
         ],
         [
             'ready',
@@ -80,23 +97,23 @@ describe('stateDescription', () => {
         [
             'ready and replacing',
             reviewed(REPLACING),
-            'It passes every check; importing it into the library puts it in Steve Reich/Drumming. It replaces Steve Reich - Drumming (1971, FLAC) in /music/Steve Reich/Drumming.',
+            'It passes every check; importing it into the library puts it in Steve Reich/Drumming. It replaces Steve Reich - Drumming (1971, FLAC).',
         ],
         [
             'failed',
             reviewed(FAILED),
-            'Audio decoding failed: 01.flac: 51 damaged frames.',
+            'Audio decoding failed: 51 damaged frames in 01.flac, and 1 other file.',
         ],
         [
             'failed and overridden',
             reviewed(
                 readyRelease('a', {
                     section: 'failed',
-                    reason: 'match failed',
+                    reason: stopped('match', 'Metadata match', { kind: 'no_candidates' }),
                     components: [{ ...DECODE, overridden: true }],
                 }),
             ),
-            'Its plan is not accepted: match failed.',
+            'Its plan is not accepted: Metadata match: No candidates.',
         ],
         [
             'unidentified',
@@ -105,8 +122,8 @@ describe('stateDescription', () => {
         ],
         [
             'an error',
-            staged('error', readyRelease(), 'disk full'),
-            'The release could not be planned or imported: disk full.',
+            staged('error', readyRelease(), { kind: 'error', message: 'disk full' }),
+            'The release could not be planned or imported: Error: disk full.',
         ],
     ])('explains a row that is %s', (_name, row, text) => {
         expect(stateDescription(row)).toBe(text)

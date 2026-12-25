@@ -2,6 +2,7 @@
 import CoverImage from '../common/CoverImage.vue'
 import EncodingBadge from '../common/EncodingBadge.vue'
 import TruncatedText from '../common/TruncatedText.vue'
+import ReasonList from '../release/ReasonList.vue'
 
 import RowState from './RowState.vue'
 
@@ -52,10 +53,11 @@ const emit = defineEmits<{ select: [event: MouseEvent]; name: [] }>()
                         />
                         <EncodingBadge v-if="row.notUtf8" :raw-name="row.rawName" />
                     </span>
-                    <TruncatedText
+                    <ReasonList
                         v-if="row.reason"
                         class="release-reason"
-                        :text="row.reason"
+                        :reason="row.reason"
+                        compact
                     />
                 </span>
             </div>

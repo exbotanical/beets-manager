@@ -5,25 +5,35 @@ from typing import TYPE_CHECKING
 import pytest
 from music_manager_runtime.lock import Flock
 
+from beets_manager.actions.import_.admission import ChangedSincePlan
+from beets_manager.actions.import_.questions import NotReplacing
 from beets_manager.core.checks.checks import Severity
+from beets_manager.core.library.backend import DuplicateInLibrary, LibraryAlbum
+from beets_manager.core.plan.component import Gone
 from beets_manager.interfaces.web.models import (
     PLANNING_STATES,
     REVIEW_STATES,
     ChoiceView,
+    DamagedFramesView,
+    DetailView,
+    DuplicateInLibraryView,
     ImagesView,
     JobState,
+    LibraryAlbumView,
     ProposalView,
     RenameView,
+    ReplacedAlbumView,
     ReplacementView,
 )
+from beets_manager.interfaces.web.outcomes import COMPONENT_LABELS
 from beets_manager.interfaces.web.queue.commands import (
     Batch,
     CheckOverride,
     ChoiceChange,
 )
 from beets_manager.interfaces.web.queue.entries import Choice
-from beets_manager.interfaces.web.queue.manager import LOCKED, JobConflictError
-from beets_manager.interfaces.web.queue.views import COMPONENT_LABELS
+from beets_manager.interfaces.web.queue.manager import JobConflictError
+from beets_manager.interfaces.web.queue.reasons import Locked
 from tests.beets_env import AlbumSpec
 from tests.interfaces.cli.albums import release
 from tests.interfaces.web.gates import Gates, gated_contexts
@@ -196,7 +206,7 @@ def test_only_the_genres_added_for_an_imported_album_become_known(
         ["Drumming", "Music for 18 Musicians"],
         True,
         ("Kosmische",),
-        (JobState.SKIPPED, f"not replacing {earlier}"),
+        (JobState.SKIPPED, NotReplacing(earlier)),
     )
 
 
@@ -208,12 +218,12 @@ def test_the_import_lane_waits_while_another_process_holds_the_lock(
     (job,) = web.start(services, [folder])
     with Flock(web.harness.dirs.lock_file, shared=False):
         services.queue.submit([job.id])
-        wait_for(lambda: job.reason == LOCKED)
+        wait_for(lambda: job.reason == Locked())
         waiting = (job.state, services.queue.snapshot().jobs[0].place)
     wait_for(lambda: job.state is JobState.IMPORTED)
     assert (waiting, job.reason, _albums(web)) == (
         (JobState.IMPORT_QUEUED, 1),
-        "",
+        None,
         ["Drumming"],
     )
 
@@ -226,10 +236,34 @@ def test_a_folder_imported_elsewhere_while_the_lock_is_held_is_skipped(
     (job,) = web.start(services, [folder])
     with Flock(web.harness.dirs.lock_file, shared=False):
         services.queue.submit([job.id])
-        wait_for(lambda: job.reason == LOCKED)
+        wait_for(lambda: job.reason == Locked())
         shutil.rmtree(folder)
     wait_for(lambda: job.state is JobState.SKIPPED)
-    assert (job.reason, _albums(web)) == ("it no longer exists", [])
+    assert (job.reason, _albums(web)) == (Gone(), [])
+
+
+def test_an_album_that_enters_the_library_after_the_plan_skips_the_import(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    album = web.env.music / "Steve Reich/Drumming"
+    album_id = web.env.add_album(AlbumSpec("Steve Reich", "Drumming", album, year=1974))
+    _imported(services, job)
+    view = services.queue.snapshot().jobs[0]
+    assert (job.state, job.reason, view.reason) == (
+        JobState.SKIPPED,
+        DuplicateInLibrary((LibraryAlbum(album_id, "Steve Reich", "Drumming", 1974),)),
+        DuplicateInLibraryView(
+            kind="duplicate_in_library",
+            albums=[
+                LibraryAlbumView(
+                    album_id=album_id, artist="Steve Reich", album="Drumming", year=1974
+                )
+            ],
+        ),
+    )
 
 
 def test_a_release_changed_after_its_review_is_skipped(web: WebHarness) -> None:
@@ -242,7 +276,7 @@ def test_a_release_changed_after_its_review_is_skipped(web: WebHarness) -> None:
     assert (_albums(web), job.state, job.reason) == (
         [],
         JobState.SKIPPED,
-        "its files changed since its plan",
+        ChangedSincePlan(),
     )
 
 
@@ -352,7 +386,7 @@ def test_the_import_lane_imports_in_the_order_of_submission(web: WebHarness) -> 
     with Flock(web.harness.dirs.lock_file, shared=False):
         services.queue.submit([second.id])
         services.queue.submit([first.id])
-        wait_for(lambda: second.reason == LOCKED)
+        wait_for(lambda: second.reason == Locked())
         places = [job.place for job in services.queue.snapshot().jobs]
     wait_for(lambda: first.state is JobState.IMPORTED)
     library = web.env.open().albums()
@@ -369,7 +403,7 @@ def test_a_cancelled_job_waiting_for_import_leaves_the_lane(web: WebHarness) -> 
     first, second = web.start(services, [one, two])
     with Flock(web.harness.dirs.lock_file, shared=False):
         services.queue.submit([first.id, second.id])
-        wait_for(lambda: first.reason == LOCKED)
+        wait_for(lambda: first.reason == Locked())
         services.queue.cancel([first.id])
     wait_for(lambda: second.state is JobState.IMPORTED)
     assert (first.state, _albums(web)) == (
@@ -460,7 +494,7 @@ def _segments(segments: list[PathSegmentView]) -> list[tuple[str, bool]]:
     return [(segment.text, segment.pending) for segment in segments]
 
 
-def _warnings(view: ReleaseView) -> list[tuple[str, str, str]]:
+def _warnings(view: ReleaseView) -> list[tuple[str, str, DetailView]]:
     return [
         (component.name, finding.path, finding.detail)
         for component in view.components
@@ -522,7 +556,12 @@ def test_a_ready_release_shows_its_match_destination_changes_and_replacement(
             kept_for=None,
         ),
         ReplacementView(
-            album=f"Steve Reich - Different Trains (2000, FLAC) in {seeded.replaced}",
+            album=ReplacedAlbumView(
+                artist="Steve Reich",
+                album="Different Trains",
+                year=2000,
+                formats=["FLAC"],
+            ),
             folder=str(seeded.replaced),
             moved_to=preview.replacement.moved_to if preview.replacement else None,
             kept_in_place=False,
@@ -531,7 +570,10 @@ def test_a_ready_release_shows_its_match_destination_changes_and_replacement(
         ([([], ["Minimalism"], "added")], [([], ["Minimalism"], "added")]),
         ProposalView(value="Western Art Music", source="the album it replaces"),
         [ProposalView(value="Minimalism", source="the album it replaces")],
-        ([], [("decode", "01.flac", "3 damaged frames")]),
+        (
+            [],
+            [("decode", "01.flac", DamagedFramesView(kind="damaged_frames", count=3))],
+        ),
     )
 
 

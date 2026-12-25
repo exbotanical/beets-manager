@@ -1018,8 +1018,15 @@ row fills in as its job is planned, and a click on its name opens its detail,
 which follows the job. The detail lists the release's checks, one row per component
 of its plan with its outcome, its label above its name, and a one-line detail:
 failures first, then overrides, warnings, and the components that were blocked or
-not run. The passed components fold into one row that expands, and a row with
-findings expands to list each file's finding. Ready lists the release's match, the
+not run. A detail states its facts: a file name in code style, a count, a cutoff in kHz,
+a failed match's similarity in a badge beside the threshold, and an incomplete
+release's tracks that have no file, by disc and number, under the count present. The
+passed components fold into one row that expands, and a row with findings expands to
+list each file's path, severity, and message in columns. A row's reason, and the
+banner of a detail, give one line for each check that stops the release, with its
+label and facts; a blocked check names the check that blocks it. A job that ended
+skipped or in an error gives its reason in its row and in its detail, such as the
+library album of which beets skipped the import as a duplicate. Ready lists the release's match, the
 library folder it gets, the other candidates, and a category and a genre picker
 that start with the proposals and name their sources. The genre picker offers the
 known genres, the library's genres, and the genres added in the queue, each once

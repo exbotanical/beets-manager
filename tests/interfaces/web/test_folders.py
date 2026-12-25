@@ -3,13 +3,22 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from beets_manager.core.plan.store import ResultStore
 from beets_manager.interfaces.web.models import (
+    CheckFailureView,
+    DamagedCacheView,
+    DamagedFramesView,
     FolderDetail,
     FolderList,
     FolderRow,
     FolderState,
+    NoAudioView,
+    NotAcceptedView,
+    ReasonView,
+    StopperView,
 )
 from tests.interfaces.cli.albums import release
+from tests.interfaces.web.fixtures import FAILED_FRAMES
 from tests.interfaces.web.harness import WebHarness, key
 
 if TYPE_CHECKING:
@@ -25,7 +34,9 @@ def _rows(client: TestClient) -> list[FolderRow]:
     return FolderList.model_validate_json(client.get("/api/folders").content).rows
 
 
-def _utf8_row(row_id: str, name: str, state: FolderState, reason: str) -> FolderRow:
+def _utf8_row(
+    row_id: str, name: str, state: FolderState, reason: ReasonView | None
+) -> FolderRow:
     return FolderRow(
         id=row_id, name=name, not_utf8=False, raw_name=None, state=state, reason=reason
     )
@@ -49,9 +60,9 @@ def test_the_rows_show_each_folder_s_plan_from_the_cache(
     web.recordings = []
     rows = _rows(web.client(services))
     assert rows == [
-        _utf8_row(key(planned), "drumming", "accepted", ""),
-        _utf8_row(key(pending), "eighteen", "pending", ""),
-        _utf8_row(key(empty), "empty", "rejected", "it has no audio files"),
+        _utf8_row(key(planned), "drumming", "accepted", None),
+        _utf8_row(key(pending), "eighteen", "pending", None),
+        _utf8_row(key(empty), "empty", "rejected", NoAudioView(kind="no_audio")),
     ]
 
 
@@ -144,7 +155,13 @@ def test_a_rejected_or_skipped_folder_s_detail_gives_its_reason(
     folders = seeded.folders
     with seeded.web.client(seeded.web.services()) as client:
         details = [_detail(client, f) for f in (folders.empty, folders.skipped)]
-    assert [(d.reason != "", d.components) for d in details] == [(True, []), (True, [])]
+    cache_file = ResultStore(seeded.web.harness.dirs.lookup_results).path(
+        folders.skipped
+    )
+    assert [(d.reason, d.components) for d in details] == [
+        (NoAudioView(kind="no_audio"), []),
+        (DamagedCacheView(kind="damaged_cache", file=str(cache_file)), []),
+    ]
 
 
 def test_a_failed_folder_s_detail_shows_its_cached_failure_and_findings(
@@ -159,14 +176,42 @@ def test_a_failed_folder_s_detail_shows_its_cached_failure_and_findings(
         failed = _detail(client, folders.overridable)
         accepted = _detail(client, folders.ready)
     decode = next(c for c in failed.components if c.name == "decode")
+    damaged = CheckFailureView(
+        kind="check",
+        path="01.flac",
+        detail=DamagedFramesView(kind="damaged_frames", count=FAILED_FRAMES),
+        others=0,
+    )
     assert (
         failed.state,
+        failed.reason,
         failed.cached,
         decode.outcome,
+        decode.failure,
         len(decode.findings) > 0,
         accepted.state,
         accepted.match is not None and accepted.match.destination is not None,
-    ) == ("failed", True, "fail", True, "accepted", True)
+    ) == (
+        "failed",
+        NotAcceptedView(
+            kind="not_accepted",
+            stoppers=[
+                StopperView(
+                    name="decode",
+                    label="Audio decoding",
+                    outcome="fail",
+                    failure=damaged,
+                    blocked_by=None,
+                ),
+            ],
+        ),
+        True,
+        "fail",
+        damaged,
+        True,
+        "accepted",
+        True,
+    )
 
 
 @pytest.mark.parametrize(

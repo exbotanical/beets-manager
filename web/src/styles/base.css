@@ -526,6 +526,41 @@ kbd {
     font-size: 12px;
 }
 
+/* A reason: a line for each check that stops a release, or one line */
+.reason-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.reason-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+.reason-icon {
+    flex: none;
+    margin-top: 2px;
+}
+.reason-label {
+    font-weight: 600;
+}
+.reason-list[data-compact] {
+    gap: 0;
+}
+.reason-list[data-compact] .reason-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.reason-list[data-compact] .reason-label {
+    font-weight: 500;
+}
+
 /* Truncated text and its tooltip */
 .truncated {
     display: block;
@@ -1138,7 +1173,9 @@ progress.meter:indeterminate::-moz-progress-bar {
     font-size: 11px;
 }
 .check-detail {
+    min-width: 0;
     color: var(--text-2);
+    overflow-wrap: anywhere;
 }
 .check-toggle {
     display: inline-flex;
@@ -1160,31 +1197,43 @@ progress.meter:indeterminate::-moz-progress-bar {
     /* Where the name column of a check row starts: past its icon and its status. */
     --check-inset: calc(10px + 16px + 8px + 5.25rem + 8px);
 }
+/* Each finding's file, severity, and message line up in columns across findings. */
 .findings {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
+    gap: 4px 10px;
+    align-items: baseline;
     padding: 0 10px 10px var(--check-inset);
     font-size: 12px;
 }
 .finding {
     display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
-    gap: 2px 8px;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
 }
 .finding-severity {
-    grid-row: span 2;
-    color: var(--text-3);
+    justify-self: start;
 }
 .finding[data-severity='failure'] .finding-severity {
+    background: var(--danger-weak);
     color: var(--danger);
 }
 .finding[data-severity='warning'] .finding-severity {
+    background: var(--warn-weak);
     color: var(--warn);
 }
 .finding-path {
     color: var(--text-2);
     overflow-wrap: anywhere;
+}
+.finding-detail {
+    color: var(--text);
+}
+.missing-tracks {
+    margin: 0;
+    padding: 0 10px 10px calc(var(--check-inset) + 1rem);
+    color: var(--text-2);
+    font-size: 12px;
 }
 .check > .override,
 .check-note {
@@ -1569,6 +1618,10 @@ pre.log {
 .count-tag[data-tone='danger'] {
     background: var(--danger-weak);
     color: var(--danger);
+}
+.count-tag[data-tone='ok'] {
+    background: var(--ok-weak);
+    color: var(--ok);
 }
 .section-errors,
 .setting-errors {

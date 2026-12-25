@@ -4,6 +4,7 @@ from typing import Annotated, ClassVar, Literal
 from music_manager_runtime.config import TomlTable
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from beets_manager.core.albums.proposals import Relation
 from beets_manager.core.checks.checks import Severity
 from beets_manager.core.config.model import Appearance, Theme
 from beets_manager.core.config.store import EditValue
@@ -56,6 +57,416 @@ class Request(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
+class NotMediaView(BaseModel):
+    kind: Literal["not_media"]
+
+
+class ContentMismatchView(BaseModel):
+    """The file's content is not of its kind; ``description`` is what file names."""
+
+    kind: Literal["content_mismatch"]
+    description: str
+
+
+class UndecodableView(BaseModel):
+    kind: Literal["undecodable"]
+
+
+class DamagedFramesView(BaseModel):
+    kind: Literal["damaged_frames"]
+    count: int
+
+
+class TagsAfterStreamView(BaseModel):
+    """The tags after the FLAC stream, which flac -t skips."""
+
+    kind: Literal["tags_after_stream"]
+    trailers: list[str]
+
+
+class FlacTestFailedView(BaseModel):
+    kind: Literal["flac_test_failed"]
+
+
+class LowpassCutoffView(BaseModel):
+    """A lossy source's lowpass: the drop in dB at the band edge ``edge_hz``."""
+
+    kind: Literal["lowpass_cutoff"]
+    drop_db: float
+    edge_hz: int
+
+
+class MalwareFoundView(BaseModel):
+    """ClamAV found malware; ``signature`` is the name it reports."""
+
+    kind: Literal["malware_found"]
+    signature: str
+
+
+type DetailView = Annotated[
+    NotMediaView
+    | ContentMismatchView
+    | UndecodableView
+    | DamagedFramesView
+    | TagsAfterStreamView
+    | FlacTestFailedView
+    | LowpassCutoffView
+    | MalwareFoundView,
+    Field(discriminator="kind"),
+]
+
+
+class FindingView(BaseModel):
+    """A check's finding on one file, by the file's path in its release."""
+
+    severity: Severity
+    path: str
+    detail: DetailView
+
+
+class SourceErrorView(BaseModel):
+    """``source`` failed; ``message`` is the error that beets logged for it."""
+
+    kind: Literal["source_error"]
+    source: str
+    message: str
+
+
+class ReleaseNotFoundView(BaseModel):
+    kind: Literal["release_not_found"]
+    source: str
+    release_id: str
+
+
+class GroupUnlistedView(BaseModel):
+    """``source`` lists no releases of a group; ``error`` is the request's, if any."""
+
+    kind: Literal["group_unlisted"]
+    source: str
+    group_id: str
+    error: str | None
+
+
+class NoReleaseGroupsView(BaseModel):
+    kind: Literal["no_release_groups"]
+    source: str
+
+
+class ReleaseUnreadView(BaseModel):
+    """``source`` did not return a release; ``message`` is the error beets logged."""
+
+    kind: Literal["release_unread"]
+    source: str
+    release_id: str
+    message: str | None
+
+
+type SourceFailureView = Annotated[
+    SourceErrorView
+    | ReleaseNotFoundView
+    | GroupUnlistedView
+    | NoReleaseGroupsView
+    | ReleaseUnreadView,
+    Field(discriminator="kind"),
+]
+
+
+class CheckFailureView(BaseModel):
+    """A check's first failing file, and how many other files fail it."""
+
+    kind: Literal["check"]
+    path: str
+    detail: DetailView
+    others: int
+
+
+class NoCandidatesView(BaseModel):
+    kind: Literal["no_candidates"]
+
+
+class UnreadableFilesView(BaseModel):
+    """beets cannot read a file's tags; ``error`` is the error it raised."""
+
+    kind: Literal["unreadable_files"]
+    error: str
+
+
+class SourceFailedView(BaseModel):
+    kind: Literal["source_failed"]
+    failure: SourceFailureView
+
+
+class EmptyGroupView(BaseModel):
+    """The release group that the release ID names has no releases."""
+
+    kind: Literal["empty_group"]
+    source: str
+    group_id: str
+
+
+class BelowThresholdView(BaseModel):
+    """The best match's similarity is below the threshold; both run from 0 to 1."""
+
+    kind: Literal["below_threshold"]
+    similarity: float
+    threshold: float
+
+
+class TrackView(BaseModel):
+    disc: int
+    number: int
+    title: str
+
+
+class IncompleteView(BaseModel):
+    """The tracks of the release without a file, of ``tracks``, and stray files.
+
+    ``unassigned`` counts the files that match no track of the release.
+    """
+
+    kind: Literal["incomplete"]
+    missing: list[TrackView]
+    tracks: int
+    unassigned: int
+
+
+class TracksUnavailableView(BaseModel):
+    """The source of the match did not return the release's tracks."""
+
+    kind: Literal["tracks_unavailable"]
+    source: str
+    failure: SourceFailureView
+
+
+class InLibraryView(BaseModel):
+    """The release's folder is in the library folder."""
+
+    kind: Literal["in_library"]
+
+
+class ManyBlockingView(BaseModel):
+    """Several library albums block the import, of which only one can be replaced."""
+
+    kind: Literal["many_blocking"]
+    albums: list[str | None]
+
+
+class SplitAlbumView(BaseModel):
+    """The blocking album has its files in ``folders`` folders."""
+
+    kind: Literal["split_album"]
+    album: str | None
+    relation: Relation
+    folders: int
+
+
+class OutsideLibraryView(BaseModel):
+    """The blocking album's folder is no folder inside ``library``."""
+
+    kind: Literal["outside_library"]
+    album: str | None
+    relation: Relation
+    library: str
+
+
+# Why a component failed, by its facts.
+type FailureView = Annotated[
+    CheckFailureView
+    | NoCandidatesView
+    | UnreadableFilesView
+    | SourceFailedView
+    | EmptyGroupView
+    | BelowThresholdView
+    | IncompleteView
+    | TracksUnavailableView
+    | InLibraryView
+    | ManyBlockingView
+    | SplitAlbumView
+    | OutsideLibraryView,
+    Field(discriminator="kind"),
+]
+
+
+class ComponentView(BaseModel):
+    """A component's outcome for one release, and the override that it takes.
+
+    ``failure`` is why a failed component failed; ``blocked_by`` names the
+    component that blocks this one.
+    """
+
+    name: str
+    label: str
+    outcome: Outcome
+    failure: FailureView | None
+    blocked_by: str | None
+    findings: list[FindingView]
+    control: Control
+    suggestion: str | None
+    overridden: bool
+    justification: str
+
+
+class StopperView(BaseModel):
+    """A component that stops an import, by its label and its outcome."""
+
+    name: str
+    label: str
+    outcome: Literal["fail", "not_run", "blocked"]
+    failure: FailureView | None
+    blocked_by: str | None
+
+
+class NotAcceptedView(BaseModel):
+    """The plan is not accepted; ``stoppers`` are the components that stop it."""
+
+    kind: Literal["not_accepted"]
+    stoppers: list[StopperView]
+
+
+class TooDeepView(BaseModel):
+    """The folder has audio files more than one folder below it."""
+
+    kind: Literal["too_deep"]
+
+
+class NoAudioView(BaseModel):
+    kind: Literal["no_audio"]
+
+
+class HoldsReleasesView(BaseModel):
+    """The folder's audio files are in folders that are not named as discs."""
+
+    kind: Literal["holds_releases"]
+
+
+class InsideReleaseView(BaseModel):
+    kind: Literal["inside_release"]
+    outer: str
+
+
+class GoneView(BaseModel):
+    kind: Literal["gone"]
+
+
+class ChangedWhileCheckedView(BaseModel):
+    kind: Literal["changed_while_checked"]
+
+
+class DamagedCacheView(BaseModel):
+    """The release's cache file, ``file``, cannot be read."""
+
+    kind: Literal["damaged_cache"]
+    file: str
+
+
+class ChangedSincePlanView(BaseModel):
+    kind: Literal["changed_since_plan"]
+
+
+class UnreadableView(BaseModel):
+    kind: Literal["unreadable"]
+
+
+class SourceNotSearchedView(BaseModel):
+    """The release is from ``source``, which the queue does not look up."""
+
+    kind: Literal["source_not_searched"]
+    source: str
+
+
+class DuplicateInRunView(BaseModel):
+    """beets would skip the release as a duplicate of the release ``earlier``."""
+
+    kind: Literal["duplicate_in_run"]
+    earlier: str
+
+
+class DeclinedIncompleteView(BaseModel):
+    kind: Literal["declined_incomplete"]
+
+
+class NotReplacingView(BaseModel):
+    """The choice declined to replace the library album in ``folder``."""
+
+    kind: Literal["not_replacing"]
+    folder: str
+
+
+class LibraryAlbumView(BaseModel):
+    """An album of the library; ``year`` is None when unset."""
+
+    album_id: int
+    artist: str
+    album: str
+    year: int | None
+
+
+class NoPlannedCandidateView(BaseModel):
+    """beets offered no candidate of the planned release; ``offered`` are theirs."""
+
+    kind: Literal["no_planned_candidate"]
+    release_id: str
+    offered: list[str]
+
+
+class DuplicateInLibraryView(BaseModel):
+    """beets skipped the import as a duplicate of the library's ``albums``."""
+
+    kind: Literal["duplicate_in_library"]
+    albums: list[LibraryAlbumView]
+
+
+class LockedView(BaseModel):
+    """Another beets-manager import has the library's lock."""
+
+    kind: Literal["locked"]
+
+
+class ClosingView(BaseModel):
+    """The server is stopping."""
+
+    kind: Literal["closing"]
+
+
+class InterruptedView(BaseModel):
+    """The server stopped before the import began."""
+
+    kind: Literal["interrupted"]
+
+
+class JobErrorView(BaseModel):
+    """Planning or importing raised ``message``."""
+
+    kind: Literal["error"]
+    message: str
+
+
+# Why a release is not ready, or why a job waits or ended as it did.
+type ReasonView = Annotated[
+    NotAcceptedView
+    | TooDeepView
+    | NoAudioView
+    | HoldsReleasesView
+    | InsideReleaseView
+    | GoneView
+    | ChangedWhileCheckedView
+    | DamagedCacheView
+    | ChangedSincePlanView
+    | UnreadableView
+    | SourceNotSearchedView
+    | DuplicateInRunView
+    | DeclinedIncompleteView
+    | NotReplacingView
+    | NoPlannedCandidateView
+    | DuplicateInLibraryView
+    | LockedView
+    | ClosingView
+    | InterruptedView
+    | JobErrorView,
+    Field(discriminator="kind"),
+]
+
+
 class FolderRow(BaseModel):
     """A release folder, or a folder that is not one, and its plan's state."""
 
@@ -64,37 +475,12 @@ class FolderRow(BaseModel):
     not_utf8: bool
     raw_name: str | None
     state: FolderState
-    reason: str
+    reason: ReasonView | None
 
 
 class FolderList(BaseModel):
     folder: str
     rows: list[FolderRow]
-
-
-class FindingView(BaseModel):
-    """A check's finding on one file, by the file's path in its release."""
-
-    severity: Severity
-    path: str
-    detail: str
-
-
-class ComponentView(BaseModel):
-    """A component's outcome for one release, and the override that it takes.
-
-    ``detail`` is a failure's reason, or the component that blocks this one.
-    """
-
-    name: str
-    label: str
-    outcome: Outcome
-    detail: str
-    findings: list[FindingView]
-    control: Control
-    suggestion: str | None
-    overridden: bool
-    justification: str
 
 
 type FileKind = Literal["audio", "image", "note", "other"]
@@ -141,7 +527,7 @@ class FolderDetail(BaseModel):
     raw_name: str | None
     path: str
     state: FolderState
-    reason: str
+    reason: ReasonView | None
     files: list[FolderFileView]
     discs: list[str]
     total_bytes: int
@@ -208,10 +594,22 @@ class ImagesView(BaseModel):
     kept_for: str | None
 
 
-class ReplacementView(BaseModel):
-    """The album that the import replaces, and where its folder goes."""
+class ReplacedAlbumView(BaseModel):
+    """The library album that an import replaces; ``year`` is None when unset."""
 
+    artist: str
     album: str
+    year: int | None
+    formats: list[str]
+
+
+class ReplacementView(BaseModel):
+    """The album that the import replaces, and where its folder goes.
+
+    ``album`` is None when the library no longer has the album.
+    """
+
+    album: ReplacedAlbumView | None
     folder: str
     moved_to: str | None
     kept_in_place: bool
@@ -249,7 +647,7 @@ class ReleaseView(BaseModel):
     raw_name: str | None
     path: str
     section: Section
-    reason: str
+    reason: ReasonView | None
     components: list[ComponentView]
     match: CandidateView | None
     others: list[CandidateView]
@@ -281,7 +679,7 @@ class JobView(BaseModel):
     place: int | None
     done: int
     total: int
-    reason: str
+    reason: ReasonView | None
     release: ReleaseView
 
 

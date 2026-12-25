@@ -12,6 +12,8 @@ import { charSegments } from '../../lib/diff/segments'
 import AppIcon from '../common/AppIcon.vue'
 import PathSegments from '../common/PathSegments.vue'
 
+import { replacedName } from './outcomes'
+
 import type {
     FilePreviewView,
     PreviewView,
@@ -272,9 +274,13 @@ function characters(row: TagRowView): null | Segment[] {
                 data-test="diff-replacement"
             >
                 <h3 class="change-title">Replaced album</h3>
-                <p>{{ preview.replacement.album }}</p>
+                <p data-test="replaced-album">
+                    Replaces {{ replacedName(preview.replacement) }} in
+                    <code class="mono">{{ preview.replacement.folder }}</code>
+                </p>
                 <p v-if="preview.replacement.moved_to" class="change-note">
-                    Its folder moves to {{ preview.replacement.moved_to }}.
+                    Its folder moves to
+                    <code class="mono">{{ preview.replacement.moved_to }}</code>.
                 </p>
                 <p v-else class="change-note">Its folder stays in place.</p>
                 <p v-if="!replace" class="change-note">

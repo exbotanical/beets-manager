@@ -1,14 +1,29 @@
 import type {
     CandidateView,
     ComponentView,
+    FailureView,
     FolderDetail,
     FolderRow,
     JobView,
     PathSegmentView,
     PreviewView,
     QueueView,
+    ReasonView,
     ReleaseView,
 } from '../../src/api/generated/types.gen'
+
+/** The failure of a check of which `path` has `count` damaged frames. */
+export function damaged(path: string, count: number, others = 0): FailureView {
+    return { kind: 'check', path, detail: { kind: 'damaged_frames', count }, others }
+}
+
+/** The reason of a plan that the failure of the component `name` stops. */
+export function stopped(name: string, label: string, failure: FailureView): ReasonView {
+    return {
+        kind: 'not_accepted',
+        stoppers: [{ name, label, outcome: 'fail', failure, blocked_by: null }],
+    }
+}
 
 export function resolved(text: string): PathSegmentView {
     return { text, pending: false, waiting_on: [] }
@@ -62,7 +77,12 @@ export function preview(fields: Partial<PreviewView> = {}): PreviewView {
             kept_for: null,
         },
         replacement: {
-            album: 'Steve Reich - Drumming (1971, FLAC) in /music/Steve Reich/Drumming',
+            album: {
+                artist: 'Steve Reich',
+                album: 'Drumming',
+                year: 1971,
+                formats: ['FLAC'],
+            },
             folder: '/music/Steve Reich/Drumming',
             moved_to: '/replaced/Steve Reich/Drumming',
             kept_in_place: false,
@@ -92,7 +112,7 @@ export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): Relea
         raw_name: null,
         path: '/downloads/Steve Reich - Drumming',
         section: 'ready',
-        reason: '',
+        reason: null,
         components: [],
         match: candidate(),
         others: [],
@@ -113,7 +133,7 @@ export function jobView(release: ReleaseView, fields: Partial<JobView> = {}): Jo
         place: null,
         done: 0,
         total: 0,
-        reason: '',
+        reason: null,
         release,
         ...fields,
     }
@@ -146,7 +166,7 @@ export function folderDetail(
         raw_name: null,
         path: `/downloads/Release ${id}`,
         state: 'pending',
-        reason: '',
+        reason: null,
         files: [{ path: '01.flac', size: 2500, kind: 'audio' }],
         discs: [],
         total_bytes: 2500,
@@ -165,7 +185,7 @@ export function folderRow(id: string, fields: Partial<FolderRow> = {}): FolderRo
         not_utf8: false,
         raw_name: null,
         state: 'pending',
-        reason: '',
+        reason: null,
         ...fields,
     }
 }
@@ -180,7 +200,8 @@ export function component(
         name,
         label: `Label of ${name}`,
         outcome: 'pass',
-        detail: '',
+        failure: null,
+        blocked_by: null,
         findings: [],
         control,
         suggestion: null,

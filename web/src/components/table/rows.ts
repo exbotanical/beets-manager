@@ -1,5 +1,5 @@
 import type { JobProgress, JobState } from '../../api/events'
-import type { FolderRow, JobView } from '../../api/generated/types.gen'
+import type { FolderRow, JobView, ReasonView } from '../../api/generated/types.gen'
 
 /** A row of the home table: a download folder, its latest job, or both. */
 export interface TableRow {
@@ -8,7 +8,7 @@ export interface TableRow {
     notUtf8: boolean
     rawName: null | string
     folderState: FolderRow['state'] | null
-    reason: string
+    reason: null | ReasonView
     job: JobView | null
     progress: JobProgress | null
 }
@@ -179,9 +179,9 @@ export function rowStatus(row: TableRow): RowStatus {
 }
 
 // A job says why it waits or ended; in review, its release says why it is not ready.
-function jobReason(job: JobView): string {
-    if (job.reason !== '') {
+function jobReason(job: JobView): null | ReasonView {
+    if (job.reason !== null) {
         return job.reason
     }
-    return REVIEW_STATES.has(job.state) ? job.release.reason : ''
+    return REVIEW_STATES.has(job.state) ? job.release.reason : null
 }

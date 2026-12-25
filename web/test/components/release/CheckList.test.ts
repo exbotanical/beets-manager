@@ -8,11 +8,35 @@ const COMPONENTS = [
     component('malware', 'none'),
     component('decode', 'justify', {
         outcome: 'fail',
-        detail: '01.flac: 51 damaged frames',
-        findings: [{ severity: 'failure', path: '01.flac', detail: '51 damaged frames' }],
+        failure: {
+            kind: 'check',
+            path: '01.flac',
+            detail: { kind: 'damaged_frames', count: 51 },
+            others: 0,
+        },
+        findings: [
+            {
+                severity: 'failure',
+                path: '01.flac',
+                detail: { kind: 'damaged_frames', count: 51 },
+            },
+        ],
         suggestion: 'decode: 51 damaged frames on 1 of 2 files',
     }),
     component('type', 'none'),
+    component('completeness', 'incomplete', {
+        outcome: 'fail',
+        failure: {
+            kind: 'incomplete',
+            missing: [{ disc: 1, number: 3, title: 'Reprise' }],
+            tracks: 4,
+            unassigned: 0,
+        },
+    }),
+    component('match', 'none', {
+        outcome: 'fail',
+        failure: { kind: 'below_threshold', similarity: 0.5, threshold: 0.75 },
+    }),
 ]
 
 function list(editable: boolean) {
@@ -29,8 +53,8 @@ describe('CheckList', () => {
         const folded = checks(wrapper)
         await wrapper.get('[data-test=passed-checks]').trigger('click')
         expect([folded, checks(wrapper)]).toEqual([
-            ['decode'],
-            ['decode', 'malware', 'type'],
+            ['decode', 'completeness', 'match'],
+            ['decode', 'completeness', 'match', 'malware', 'type'],
         ])
     })
 
@@ -46,18 +70,49 @@ describe('CheckList', () => {
                 ]),
         ).toEqual([
             ['Label of decode', 'decode'],
+            ['Label of completeness', 'completeness'],
+            ['Label of match', 'match'],
             ['Label of malware', 'malware'],
             ['Label of type', 'type'],
         ])
     })
 
-    it('shows a check row findings once it is expanded', async () => {
+    it('shows each finding of an expanded row as its file, severity, and message', async () => {
         const wrapper = list(false)
         const hidden = wrapper.find('.finding').exists()
         await wrapper.get('[data-test=findings-decode]').trigger('click')
-        expect([hidden, wrapper.get('.finding').text()]).toEqual([
-            false,
-            expect.stringContaining('51 damaged frames'),
+        const finding = wrapper.get('.finding')
+        expect([
+            hidden,
+            finding.get('.finding-path').text(),
+            finding.get('.finding-severity').text(),
+            finding.get('.finding-detail').text(),
+        ]).toEqual([false, '01.flac', 'fail', '51 damaged frames'])
+    })
+
+    it('formats a failing check with its file in code style', () => {
+        const detail = list(false).get('[data-check=decode] [data-test=check-detail]')
+        expect([detail.text(), detail.get('code').text()]).toEqual([
+            '51 damaged frames in 01.flac',
+            '01.flac',
+        ])
+    })
+
+    it('lists the missing tracks of an incomplete release, and how many are present', () => {
+        const row = list(false).get('[data-check=completeness]')
+        expect([
+            row.get('[data-test=check-detail]').text(),
+            row.findAll('[data-test=missing-tracks] li').map(item => item.text()),
+        ]).toEqual(['3 of 4 present', ['disc 1, track 3: Reprise']])
+    })
+
+    it('reads a failed match by its similarity, in a badge, and its threshold', () => {
+        const detail = list(false).get('[data-check=match] [data-test=check-detail]')
+        const badge = detail.get('[data-test=badge]')
+        expect([detail.text(), badge.text(), badge.attributes('data-tone')]).toEqual([
+            'Best match 50.0%, below the 75% threshold',
+            '50.0%',
+            'danger',
         ])
     })
 

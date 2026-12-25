@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { client } from '../../../src/api/generated/client.gen'
 import FolderCard from '../../../src/components/release/FolderCard.vue'
 import { tableRows } from '../../../src/components/table/rows'
-import { component, folderDetail, folderRow } from '../../support/views'
+import { component, damaged, folderDetail, folderRow, stopped } from '../../support/views'
 
 import type { FolderDetail, FolderRow } from '../../../src/api/generated/types.gen'
 
@@ -14,7 +14,7 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 const DECODE = component('decode', 'justify', {
     label: 'Audio decoding',
     outcome: 'fail',
-    detail: '01.flac: 51 damaged frames',
+    failure: damaged('01.flac', 51),
 })
 
 function card(row: FolderRow, detail: FolderDetail) {
@@ -35,7 +35,10 @@ function card(row: FolderRow, detail: FolderDetail) {
 
 describe('FolderCard', () => {
     it('shows a failed folder with its cached failing check and its files', async () => {
-        const row = folderRow('a', { state: 'failed', reason: 'decode failed' })
+        const row = folderRow('a', {
+            state: 'failed',
+            reason: stopped('decode', 'Audio decoding', damaged('01.flac', 51)),
+        })
         const wrapper = card(
             row,
             folderDetail('a', { state: 'failed', cached: true, components: [DECODE] }),
@@ -48,7 +51,7 @@ describe('FolderCard', () => {
             wrapper.get('[data-test=import-folder]').attributes('disabled'),
         ]).toEqual([
             'fail',
-            'decode failed',
+            'Audio decoding: 51 damaged frames in 01.flac',
             expect.stringContaining('01.flac'),
             undefined,
         ])

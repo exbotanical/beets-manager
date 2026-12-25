@@ -1,21 +1,19 @@
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 from beets_manager.actions.import_.overrides import suggested_justification
 from beets_manager.actions.import_.questions import (
     Decision,
+    ReplacedAlbum,
     replaced_album,
-    replaced_text,
 )
 from beets_manager.actions.import_.replacement import kept_in_place
 from beets_manager.common.text import label
 from beets_manager.core.checks.checks import overridable
-from beets_manager.core.checks.details import detail_text
 from beets_manager.core.library.retag import TagChange
 from beets_manager.core.plan.component import Result
 from beets_manager.core.plan.components.checks import CheckResult
 from beets_manager.core.plan.components.lookups import MatchResult
-from beets_manager.core.plan.plan import Blocked, NotRun, not_accepted, passed
+from beets_manager.core.plan.plan import Blocked, NotRun, passed
 from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.interfaces.web.candidates import candidate_view
 from beets_manager.interfaces.web.labels import name_label, release_key, text_label
@@ -28,17 +26,27 @@ from beets_manager.interfaces.web.models import (
     FindingView,
     ImagesView,
     LibraryFieldView,
+    NotAcceptedView,
     Outcome,
     PathSegmentView,
     PreviewView,
     ProposalView,
+    ReasonView,
     ReleaseView,
     RenameView,
+    ReplacedAlbumView,
     ReplacementView,
+    StopperView,
     TagRowView,
 )
+from beets_manager.interfaces.web.outcomes import (
+    component_label,
+    detail_view,
+    failure_view,
+    loss_view,
+    reason_view,
+)
 from beets_manager.interfaces.web.queue.entries import section
-from beets_manager.workflows.console.outcomes import failure_text, skip_text
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -56,24 +64,10 @@ if TYPE_CHECKING:
     from beets_manager.core.plan.component import Spec
     from beets_manager.core.plan.plan import Plan, State, Verdict
     from beets_manager.core.releases.release import Release
+    from beets_manager.interfaces.web.models import FailureView
     from beets_manager.interfaces.web.queue.entries import Choice, Entry
 
 GENRES_FIELD = "genres"
-# The label of each component in the checks list, worded from the Plans table of
-# README.md.
-COMPONENT_LABELS: Mapping[str, str] = MappingProxyType(
-    {
-        "malware": "Malware scan",
-        "content": "File content",
-        "decode": "Audio decoding",
-        "flac": "FLAC stream test",
-        "transcode": "Lossy transcode",
-        "type": "Other file types",
-        "match": "Metadata match",
-        "completeness": "Track completeness",
-        "library": "Library conflict",
-    }
-)
 type Change = Literal["added", "removed", "changed"]
 
 
@@ -123,7 +117,7 @@ def pending_view(release: Release, template: Sequence[PathSegment]) -> ReleaseVi
         raw_name=name.raw,
         path=label(path),
         section="planning",
-        reason="",
+        reason=None,
         components=[],
         match=None,
         others=[],
@@ -182,13 +176,32 @@ def field_values(value: FieldValue) -> list[str]:
     return [] if value == "" else [str(value)]
 
 
-def _reason(entry: Entry) -> str:
+def verdict_reason(verdict: Verdict) -> ReasonView:
+    """Return each component that stops the verdict's import, with its facts."""
+    states = verdict.plan.states
+    return NotAcceptedView(
+        kind="not_accepted",
+        stoppers=[
+            StopperView(
+                name=name,
+                label=component_label(name),
+                outcome=stopped,
+                failure=_failure(states[name]),
+                blocked_by=_blocker(states[name]),
+            )
+            for name in verdict.blocking
+            if (stopped := _stopped(states[name])) is not None
+        ],
+    )
+
+
+def _reason(entry: Entry) -> ReasonView | None:
     planned = entry.planned
     if isinstance(planned, Unplanned):
-        return text_label(skip_text(planned.reason))
+        return loss_view(planned.reason)
     if entry.refused is not None:
-        return text_label(skip_text(entry.refused))
-    return "" if planned.accepted else text_label(skip_text(not_accepted(planned)))
+        return reason_view(entry.refused)
+    return None if planned.accepted else verdict_reason(planned)
 
 
 def component_views(
@@ -198,9 +211,10 @@ def component_views(
     return [
         ComponentView(
             name=spec.name,
-            label=COMPONENT_LABELS.get(spec.name, spec.name),
+            label=component_label(spec.name),
             outcome=_outcome(plan.states[spec.name]),
-            detail=_detail(plan.states[spec.name]),
+            failure=_failure(plan.states[spec.name]),
+            blocked_by=_blocker(plan.states[spec.name]),
             findings=_findings(plan.states[spec.name]),
             control=control(spec, plan.states[spec.name]),
             suggestion=suggested_justification(plan, spec.name),
@@ -223,14 +237,19 @@ def _outcome(state: State) -> Outcome:
             return "fail"
 
 
-def _detail(state: State) -> str:
-    match state:
-        case Blocked(by=by):
-            return by
-        case Result() if not state.passed:
-            return text_label(failure_text(state))
-        case _:
-            return ""
+def _stopped(state: State) -> Literal["fail", "not_run", "blocked"] | None:
+    outcome = _outcome(state)
+    return None if outcome == "pass" else outcome
+
+
+def _failure(state: State) -> FailureView | None:
+    if isinstance(state, Result) and not state.passed:
+        return failure_view(state)
+    return None
+
+
+def _blocker(state: State) -> str | None:
+    return state.by if isinstance(state, Blocked) else None
 
 
 def _findings(state: State) -> list[FindingView]:
@@ -240,7 +259,7 @@ def _findings(state: State) -> list[FindingView]:
         FindingView(
             severity=finding.severity,
             path=label(finding.path),
-            detail=text_label(detail_text(finding.detail)),
+            detail=detail_view(finding.detail),
         )
         for finding in state.findings
     ]
@@ -374,11 +393,21 @@ def _replacement(
         return None
     kept = kept_in_place(library, replacement)
     target = changes.replaced_target
+    replaced = replaced_album(library, replacement)
     return ReplacementView(
-        album=text_label(replaced_text(replaced_album(library, replacement))),
+        album=_replaced(replaced) if isinstance(replaced, ReplacedAlbum) else None,
         folder=label(replacement.folder),
         moved_to=None if kept or target is None else label(target),
         kept_in_place=kept,
+    )
+
+
+def _replaced(replaced: ReplacedAlbum) -> ReplacedAlbumView:
+    return ReplacedAlbumView(
+        artist=text_label(replaced.artist),
+        album=text_label(replaced.album),
+        year=replaced.year or None,
+        formats=list(replaced.formats),
     )
 
 

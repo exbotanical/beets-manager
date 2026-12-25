@@ -3,10 +3,11 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui
 import { computed } from 'vue'
 
 import AppIcon from '../common/AppIcon.vue'
+import FormattedText from '../common/FormattedText.vue'
 import HintTooltip from '../common/HintTooltip.vue'
-import TruncatedText from '../common/TruncatedText.vue'
 
 import { SEVERITY_LABELS, STATUS_LABELS, statusDescription } from './checks'
+import { detailParts, trackText } from './outcomes'
 import OverrideControls from './OverrideControls.vue'
 
 import type { IconName } from '../common/AppIcon.vue'
@@ -27,7 +28,14 @@ const ICONS: Readonly<Record<CheckStatus, IconName>> = {
 const findings = computed(() => props.row.component.findings)
 const findingsLabel = computed(() => {
     const count = findings.value.length
-    return `${String(count)} ${count === 1 ? 'finding' : 'findings'} of ${props.row.component.name}`
+    return `${String(count)} ${count === 1 ? 'finding' : 'findings'} of ${props.row.component.label}`
+})
+// The tracks that an incomplete release lacks, which list below the check's line.
+const missing = computed(() => {
+    const { failure } = props.row.component
+    return failure?.kind === 'incomplete'
+        ? failure.missing.map(track => trackText(track))
+        : []
 })
 const overrides = computed(() => props.editable && props.row.component.control !== 'none')
 const justification = computed(() =>
@@ -53,7 +61,9 @@ const justification = computed(() =>
                 ><span class="check-label">{{ row.component.label }}</span
                 ><code class="check-id">{{ row.component.name }}</code></span
             >
-            <TruncatedText class="check-detail" :text="row.detail" />
+            <span class="check-detail" data-test="check-detail"
+                ><FormattedText :parts="row.detail"
+            /></span>
             <CollapsibleTrigger
                 v-if="findings.length > 0"
                 class="check-toggle"
@@ -63,6 +73,9 @@ const justification = computed(() =>
                 ><span class="group-chevron"><AppIcon name="chevron" /></span
             ></CollapsibleTrigger>
         </div>
+        <ul v-if="missing.length > 0" class="missing-tracks" data-test="missing-tracks">
+            <li v-for="track in missing" :key="track">{{ track }}</li>
+        </ul>
         <CollapsibleContent v-if="findings.length > 0">
             <ul class="findings">
                 <li
@@ -71,11 +84,13 @@ const justification = computed(() =>
                     class="finding"
                     :data-severity="finding.severity"
                 >
-                    <span class="finding-severity">{{
+                    <code class="finding-path">{{ finding.path }}</code>
+                    <span class="finding-severity count-tag">{{
                         SEVERITY_LABELS[finding.severity]
                     }}</span>
-                    <code class="finding-path">{{ finding.path }}</code>
-                    <span class="finding-detail">{{ finding.detail }}</span>
+                    <span class="finding-detail"
+                        ><FormattedText :parts="detailParts(finding.detail)"
+                    /></span>
                 </li>
             </ul>
         </CollapsibleContent>

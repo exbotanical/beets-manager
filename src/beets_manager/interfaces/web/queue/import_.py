@@ -1,13 +1,13 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from beets_manager.actions.import_.phase import SkippedImportError
 from beets_manager.actions.import_.questions import Decision, NotReplacing, Skipped
 from beets_manager.actions.import_.scope import RunScope
 from beets_manager.core.albums.vocabulary import genre_key
 from beets_manager.core.plan.plan import Skipped as Unplanned
-from beets_manager.interfaces.web.labels import text_label
 from beets_manager.interfaces.web.models import JobState
-from beets_manager.workflows.console.outcomes import skip_text
+from beets_manager.interfaces.web.queue.reasons import Interrupted, JobError
 from beets_manager.workflows.session import (
     ImportSession,
     Outcome,
@@ -25,10 +25,9 @@ if TYPE_CHECKING:
     from beets_manager.actions.import_.apply import AlbumListener
     from beets_manager.core.albums.album import AlbumImport
     from beets_manager.interfaces.web.queue.entries import Choice, Entry
+    from beets_manager.interfaces.web.queue.reasons import JobReason
     from beets_manager.interfaces.web.queue.session import QueueSession
     from beets_manager.workflows.context import AppContext
-
-INTERRUPTED = "the server stopped before the import began"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +35,7 @@ class AlbumResult:
     """How a job's import ended, why, and the genres that its album carries."""
 
     state: JobState
-    reason: str
+    reason: JobReason | None
     genres: tuple[str, ...]
 
 
@@ -92,14 +91,17 @@ def _result(outcome: Outcome, decisions: Sequence[Decision | Skipped]) -> AlbumR
     report = outcome.report
     if report is not None and report.sources:
         genres = next(d.genres for d in decisions if isinstance(d, Decision))
-        return AlbumResult(JobState.IMPORTED, "", genres)
-    reasons = [
+        return AlbumResult(JobState.IMPORTED, None, genres)
+    reasons: list[JobReason] = [
         *(refusal.reason for refusal in outcome.refused),
         *(declined.reason for declined in outcome.declined),
         *(() if report is None else (v.reason for v in report.vanished)),
     ]
     if reasons:
-        return AlbumResult(JobState.SKIPPED, text_label(skip_text(reasons[0])), ())
+        return AlbumResult(JobState.SKIPPED, reasons[0], ())
     if report is not None and report.failed:
-        return AlbumResult(JobState.ERROR, text_label(str(report.failed[0].error)), ())
-    return AlbumResult(JobState.CANCELLED, INTERRUPTED, ())
+        error = report.failed[0].error
+        if isinstance(error, SkippedImportError):
+            return AlbumResult(JobState.SKIPPED, error.skip, ())
+        return AlbumResult(JobState.ERROR, JobError(str(error)), ())
+    return AlbumResult(JobState.CANCELLED, Interrupted(), ())

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { plainText } from '../../../src/components/common/parts'
 import {
     checkGroups,
     statusCounts,
@@ -12,25 +13,42 @@ import type { FindingView } from '../../../src/api/generated/types.gen'
 const WARNING: FindingView = {
     severity: 'warning',
     path: '01.flac',
-    detail: '3 damaged frames',
+    detail: { kind: 'damaged_frames', count: 3 },
 }
 
 const PLAN = [
     component('malware', 'none'),
     component('content', 'none', { findings: [WARNING] }),
-    component('decode', 'justify', { outcome: 'fail', detail: '01.flac: 51 frames' }),
+    component('decode', 'justify', {
+        outcome: 'fail',
+        failure: {
+            kind: 'check',
+            path: '01.flac',
+            detail: { kind: 'damaged_frames', count: 51 },
+            others: 0,
+        },
+    }),
     component('flac', 'justify', {
         outcome: 'fail',
-        detail: '02.flac: bad CRC',
+        failure: {
+            kind: 'check',
+            path: '02.flac',
+            detail: { kind: 'flac_test_failed' },
+            others: 2,
+        },
         overridden: true,
     }),
-    component('match', 'none', { outcome: 'blocked', detail: 'decode' }),
+    component('match', 'none', { outcome: 'blocked', blocked_by: 'decode' }),
     component('library', 'none', { outcome: 'not_run' }),
     component('type', 'none'),
 ]
 
 function rows(groups: ReturnType<typeof checkGroups>, group: 'attention' | 'passed') {
-    return groups[group].map(row => [row.component.name, row.status, row.detail])
+    return groups[group].map(row => [
+        row.component.name,
+        row.status,
+        plainText(row.detail),
+    ])
 }
 
 describe('checkGroups', () => {
@@ -38,10 +56,14 @@ describe('checkGroups', () => {
         const groups = checkGroups(PLAN)
         expect([rows(groups, 'attention'), rows(groups, 'passed')]).toEqual([
             [
-                ['decode', 'fail', '01.flac: 51 frames'],
-                ['flac', 'overridden', '02.flac: bad CRC'],
-                ['content', 'warn', '01.flac: 3 damaged frames'],
-                ['match', 'blocked', 'decode did not pass'],
+                ['decode', 'fail', '51 damaged frames in 01.flac'],
+                [
+                    'flac',
+                    'overridden',
+                    'flac -t reports an error in 02.flac, and 2 other files',
+                ],
+                ['content', 'warn', '3 damaged frames in 01.flac'],
+                ['match', 'blocked', 'Label of decode did not pass'],
                 ['library', 'not_run', 'no result fits the release as it is now'],
             ],
             [
@@ -52,7 +74,7 @@ describe('checkGroups', () => {
     })
 
     it.each([
-        ['one warning', [WARNING], '01.flac: 3 damaged frames'],
+        ['one warning', [WARNING], '3 damaged frames in 01.flac'],
         ['two warnings', [WARNING, { ...WARNING, path: '02.flac' }], '2 warnings'],
     ])('details a pass with %s', (_name, findings, detail) => {
         const groups = checkGroups([component('decode', 'none', { findings })])
@@ -87,10 +109,10 @@ describe('statusDescription', () => {
         expect(
             [...groups.attention, ...groups.passed].map(row => statusDescription(row)),
         ).toEqual([
-            'The check failed: 01.flac: 51 frames. An override accepts it.',
-            'The check failed: 02.flac: bad CRC. The override accepts it.',
-            'The check passed with warnings: 01.flac: 3 damaged frames.',
-            'The check did not run, because decode did not pass.',
+            'The check failed: 51 damaged frames in 01.flac. An override accepts it.',
+            'The check failed: flac -t reports an error in 02.flac, and 2 other files. The override accepts it.',
+            'The check passed with warnings: 3 damaged frames in 01.flac.',
+            'The check did not run, because Label of decode did not pass.',
             'The check has no result that fits the release as it is now.',
             'The check passed.',
             'The check passed.',
@@ -99,10 +121,18 @@ describe('statusDescription', () => {
 
     it('says that no override accepts a failure that takes none', () => {
         const [row] = checkGroups([
-            component('malware', 'none', { outcome: 'fail', detail: 'Eicar' }),
+            component('malware', 'none', {
+                outcome: 'fail',
+                failure: {
+                    kind: 'check',
+                    path: 'setup.exe',
+                    detail: { kind: 'malware_found', signature: 'Eicar' },
+                    others: 0,
+                },
+            }),
         ]).attention
         expect(row ? statusDescription(row) : null).toBe(
-            'The check failed: Eicar. No override accepts it.',
+            'The check failed: Malware found: Eicar in setup.exe. No override accepts it.',
         )
     })
 })

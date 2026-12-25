@@ -17,6 +17,8 @@ export interface E2eServer {
     readonly configFile: string
     url: (path: string) => string
     setGate: (phase: GatePhase, closed: boolean) => Promise<void>
+    // Adds an album without files to the library, as another import would; returns its ID.
+    addAlbum: (albumartist: string, album: string, year: number) => Promise<number>
     // Stops the server, which deletes its environment; returns its standard error.
     stop: () => Promise<string>
 }
@@ -75,6 +77,17 @@ export async function startServer(
                     `the gate of ${phase} answered ${String(response.status())}`,
                 )
             }
+        },
+        addAlbum: async (albumartist, album, year) => {
+            const response = await request.post(`${origin}/e2e/albums`, {
+                data: { albumartist, album, year },
+                headers: { origin },
+            })
+            const albumId: unknown = await response.json()
+            if (!response.ok() || typeof albumId !== 'number') {
+                throw new Error(`adding ${album} answered ${String(response.status())}`)
+            }
+            return albumId
         },
         stop,
     }

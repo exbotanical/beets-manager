@@ -16,7 +16,7 @@ from beets_manager.adapters.beets.paths import default_path_segments
 from beets_manager.common.dirs import APP_NAME
 from beets_manager.core.albums.vocabulary import genre_key
 from beets_manager.core.lookup.sources import MANUAL, Sources
-from beets_manager.interfaces.web.labels import name_label, text_label
+from beets_manager.interfaces.web.labels import name_label
 from beets_manager.interfaces.web.models import (
     ENDED_STATES,
     REVIEW_STATES,
@@ -25,6 +25,7 @@ from beets_manager.interfaces.web.models import (
     JobView,
     QueueView,
 )
+from beets_manager.interfaces.web.outcomes import reason_view
 from beets_manager.interfaces.web.queue import review
 from beets_manager.interfaces.web.queue.entries import Entry, section
 from beets_manager.interfaces.web.queue.import_ import import_album, kept_genres
@@ -33,6 +34,7 @@ from beets_manager.interfaces.web.queue.log import QueueLog
 from beets_manager.interfaces.web.queue.lookups import LookupLane
 from beets_manager.interfaces.web.queue.plan import judged, plan_release, prepare
 from beets_manager.interfaces.web.queue.progress import JobProgress
+from beets_manager.interfaces.web.queue.reasons import Closing, JobError, Locked
 from beets_manager.interfaces.web.queue.session import QueueSession
 from beets_manager.interfaces.web.queue.views import (
     album_folder,
@@ -53,11 +55,11 @@ if TYPE_CHECKING:
     from beets_manager.interfaces.web.queue.entries import Choice
     from beets_manager.interfaces.web.queue.import_ import AlbumResult
     from beets_manager.interfaces.web.queue.io import QueueDependencies
+    from beets_manager.interfaces.web.queue.reasons import JobReason
     from beets_manager.workflows.context import AppContext
 
 log = logging.getLogger(__name__)
 
-LOCKED = "the library is locked by another beets-manager import"
 LOCK_POLL_SECONDS = 0.5
 CLOSED = "the server is stopping"
 
@@ -87,7 +89,7 @@ class Job:
     )
     entry: Entry | None = None
     folder: Path | None = None
-    reason: str = ""
+    reason: JobReason | None = None
     # The release that the job's match is forced to, as import --identify forces it.
     release_id: str | None = None
 
@@ -270,7 +272,7 @@ class ImportQueue:
                 raise JobConflictError(message)
             for job in jobs:
                 _ = job.progress.mark(JobState.IMPORT_QUEUED)
-                job.reason = ""
+                job.reason = None
             self._imports.extend(jobs)
             self._undo = None
             self._version += 1
@@ -329,10 +331,10 @@ class ImportQueue:
                 entry = self._planned(job)
         except Exception as error:
             log.exception("planning the job %s failed", job.id)
-            self._end(job, JobState.ERROR, text_label(str(error)))
+            self._end(job, JobState.ERROR, JobError(str(error)))
             return
         if entry is None:
-            self._end(job, JobState.CANCELLED, "")
+            self._end(job, JobState.CANCELLED, None)
         else:
             with self._dependencies.runtime.bound():
                 self._publish(job, entry)
@@ -393,7 +395,7 @@ class ImportQueue:
             job.entry, job.view, job.folder = entry, view, album_folder(entry)
             self._version += 1
 
-    def _end(self, job: Job, state: JobState, reason: str) -> None:
+    def _end(self, job: Job, state: JobState, reason: JobReason | None) -> None:
         with self._lock:
             if job.progress.mark(state):
                 job.reason = reason
@@ -410,7 +412,7 @@ class ImportQueue:
         """Cancel ``jobs``; the caller holds the lock."""
         for job in jobs:
             if job.progress.mark(JobState.CANCELLED):
-                job.reason = ""
+                job.reason = None
                 job.shutdown.receive(signal.SIGINT)
                 _ = self.log.write(f"{APP_NAME}: cancelled {job.name}\n")
         self._imports = [job for job in self._imports if _cancellable(job)]
@@ -443,7 +445,7 @@ class ImportQueue:
                 result = self._import(job)
             except Exception as error:
                 log.exception("importing the job %s failed", job.id)
-                self._end(job, JobState.ERROR, text_label(str(error)))
+                self._end(job, JobState.ERROR, JobError(str(error)))
             else:
                 if result is not None:
                     self._finish(job, result)
@@ -483,7 +485,7 @@ class ImportQueue:
         """Return whether the job still waits for its import."""
         with self._lock:
             if self._closing and job.progress.mark(JobState.CANCELLED):
-                job.reason = CLOSED
+                job.reason = Closing()
                 self._version += 1
             return job.state is JobState.IMPORT_QUEUED
 
@@ -492,15 +494,15 @@ class ImportQueue:
             if job.state is not JobState.IMPORT_QUEUED:
                 return False
             _ = job.progress.mark(JobState.IMPORTING)
-            job.reason = ""
+            job.reason = None
             self._version += 1
             return True
 
     def _locked(self, job: Job) -> None:
         """Say why the job waits, and wait a while, or until the queue changes."""
         with self._lock:
-            if job.reason != LOCKED:
-                job.reason = LOCKED
+            if job.reason != Locked():
+                job.reason = Locked()
                 self._version += 1
             _ = self._changed.wait(LOCK_POLL_SECONDS)
 
@@ -605,7 +607,7 @@ def _job_view(job: Job, place: int | None, shared: dict[Path, list[str]]) -> Job
         place=place,
         done=stage.done,
         total=stage.total,
-        reason=job.reason,
+        reason=None if job.reason is None else reason_view(job.reason),
         release=view,
     )
 

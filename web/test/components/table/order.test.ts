@@ -14,7 +14,7 @@ function row(name: string, fields: Partial<TableRow> = {}): TableRow {
         notUtf8: false,
         rawName: null,
         folderState: 'pending',
-        reason: '',
+        reason: null,
         job: null,
         progress: null,
         ...fields,

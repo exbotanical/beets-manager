@@ -11,6 +11,13 @@ from beets_manager.core.plan.components.checks import CheckResult, FileFinding
 from beets_manager.core.plan.plan import Plan, judge, skip_none
 from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.core.releases.release import Release
+from beets_manager.interfaces.web.models import (
+    CheckFailureView,
+    DamagedCacheView,
+    DamagedFramesView,
+    NotAcceptedView,
+    StopperView,
+)
 from beets_manager.interfaces.web.queue.entries import Entry
 from beets_manager.interfaces.web.queue.views import field_values, release_view
 from tests.fakes import FakeLibrary
@@ -29,7 +36,7 @@ def test_an_unplanned_release_reads_its_name_and_reason_as_cp1252(
     assert (view.name, view.not_utf8, view.reason) == (
         "café",
         True,
-        "its cache file /c/é cannot be read; delete it to plan the release again",
+        DamagedCacheView(kind="damaged_cache", file="/c/é"),
     )
 
 
@@ -46,9 +53,27 @@ def test_a_check_s_reason_reads_as_cp1252(tmp_path: Path) -> None:
     view = release_view(
         Entry(judge(plan, skipping=skip_none)), FakeLibrary.of(tmp_path, []), {}
     )
-    assert [(c.outcome, c.detail) for c in view.components] == [
-        ("fail", "é.flac: 51 damaged frames")
-    ]
+    damaged = CheckFailureView(
+        kind="check",
+        path="é.flac",
+        detail=DamagedFramesView(kind="damaged_frames", count=51),
+        others=0,
+    )
+    assert ([(c.outcome, c.failure) for c in view.components], view.reason) == (
+        [("fail", damaged)],
+        NotAcceptedView(
+            kind="not_accepted",
+            stoppers=[
+                StopperView(
+                    name="decode",
+                    label="Audio decoding",
+                    outcome="fail",
+                    failure=damaged,
+                    blocked_by=None,
+                )
+            ],
+        ),
+    )
 
 
 @pytest.mark.parametrize(

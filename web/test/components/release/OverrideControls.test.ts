@@ -2,14 +2,14 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import OverrideControls from '../../../src/components/release/OverrideControls.vue'
-import { component } from '../../support/views'
+import { component, damaged } from '../../support/views'
 
 import type { ComponentView, Control } from '../../../src/api/generated/types.gen'
 
 function failing(control: Control): ComponentView {
     return component(control === 'incomplete' ? 'completeness' : 'decode', control, {
         outcome: 'fail',
-        detail: '1 damaged frame',
+        failure: damaged('01.flac', 1),
         suggestion:
             control === 'justify' ? 'decode: 1 damaged frame on 1 of 2 files' : null,
     })

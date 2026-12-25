@@ -2,7 +2,7 @@
 
 A gate pauses each job at the first file of a phase; the job goes on when the
 test opens the phase's gate, or once it is cancelled. The albums endpoint lists
-the library's albums, which the pages do not show.
+the library's albums, which the pages do not show, and adds an album to it.
 """
 
 import dataclasses
@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, override
 from fastapi import APIRouter
 from music_manager_runtime.progress import ProgressState
 from pydantic import BaseModel
+
+from tests.beets_env import AlbumSpec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -126,6 +128,14 @@ class LibraryAlbum(BaseModel):
     genres: list[str]
 
 
+class AddedAlbum(BaseModel):
+    """An album that enters the library apart from the queue, as another import's."""
+
+    albumartist: str
+    album: str
+    year: int
+
+
 def library_router(env: BeetsEnv) -> APIRouter:
     router = APIRouter()
 
@@ -136,5 +146,12 @@ def library_router(env: BeetsEnv) -> APIRouter:
             LibraryAlbum(album=album.album, genres=list(album.genres))
             for album in env.open().albums()
         ]
+
+    @router.post("/e2e/albums")
+    def post_album(added: AddedAlbum) -> int:
+        """Add an album without files to the library, and return its ID."""
+        folder = env.music / added.albumartist / added.album
+        spec = AlbumSpec(added.albumartist, added.album, folder, year=added.year)
+        return env.add_album(spec)
 
     return router

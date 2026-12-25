@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import FolderTable from '../../../src/components/table/FolderTable.vue'
-import { jobView, readyRelease } from '../../support/views'
+import { damaged, jobView, readyRelease, stopped } from '../../support/views'
 
 import type { JobState } from '../../../src/api/events'
 import type { TableRow } from '../../../src/components/table/rows'
@@ -15,7 +15,7 @@ function row(id: string, name: string, fields: Partial<TableRow> = {}): TableRow
         notUtf8: false,
         rawName: null,
         folderState: 'pending',
-        reason: '',
+        reason: null,
         job: null,
         progress: null,
         ...fields,
@@ -25,12 +25,15 @@ function row(id: string, name: string, fields: Partial<TableRow> = {}): TableRow
 const ROWS: TableRow[] = [
     row('a', 'Drumming', { folderState: 'accepted' }),
     row('b', 'Different Trains'),
-    row('c', 'Drone notes', { folderState: 'rejected', reason: 'it has no audio files' }),
+    row('c', 'Drone notes', { folderState: 'rejected', reason: { kind: 'no_audio' } }),
     row('d', '<img src=x onerror=alert(1)>', {
         folderState: 'failed',
-        reason: 'decode failed',
+        reason: stopped('decode', 'Audio decoding', damaged('01.flac', 51)),
     }),
-    row('e', 'Hosianna Mantra', { folderState: 'skipped', reason: 'cache damaged' }),
+    row('e', 'Hosianna Mantra', {
+        folderState: 'skipped',
+        reason: { kind: 'damaged_cache', file: '/cache/e.json' },
+    }),
     row('f', 'Café', { notUtf8: true, rawName: String.raw`Caf\xe9` }),
 ]
 
@@ -353,5 +356,29 @@ describe('FolderTable', () => {
         ])
         dialog.remove()
         wrapper.unmount()
+    })
+})
+
+describe('FolderTable reasons', () => {
+    it('shows one formatted line per check that stops a row, its file in code', () => {
+        const reason = table().get('[data-test=row-d] .release-reason')
+        expect([
+            reason.findAll('.reason-line').map(line => line.text()),
+            reason.get('code').text(),
+        ]).toEqual([['Audio decoding: 51 damaged frames in 01.flac'], '01.flac'])
+    })
+
+    it('shows why a job ended in its row', () => {
+        const job = jobView(readyRelease('g'), {
+            state: 'skipped',
+            reason: {
+                kind: 'duplicate_in_library',
+                albums: [{ album_id: 7, artist: 'A', album: 'B', year: null }],
+            },
+        })
+        const wrapper = table([row('g', 'Skipped', { job, reason: job.reason })])
+        expect(wrapper.get('[data-test=row-g] .release-reason').text()).toBe(
+            'beets skipped it as a duplicate: the library has A - B, album 7',
+        )
     })
 })

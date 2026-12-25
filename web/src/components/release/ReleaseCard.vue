@@ -27,6 +27,8 @@ import DetailNav from './DetailNav.vue'
 import FolderFiles from './FolderFiles.vue'
 import IdentifyForm from './IdentifyForm.vue'
 import ManualReleaseForm from './ManualReleaseForm.vue'
+import { replacedName } from './outcomes'
+import ReasonList from './ReasonList.vue'
 import ReleaseDiff from './ReleaseDiff.vue'
 
 import type { JobProgress } from '../../api/events'
@@ -39,6 +41,15 @@ const props = withDefaults(
     { progress: null },
 )
 const emit = defineEmits<{ previous: []; next: []; close: [] }>()
+
+// How the banner of a job's reason reads: a wait warns, an end that imported
+// nothing is a failure.
+const JOB_TONES: Readonly<Partial<Record<JobView['state'], 'danger' | 'warn'>>> = {
+    import_queued: 'warn',
+    cancelled: 'warn',
+    skipped: 'danger',
+    error: 'danger',
+}
 
 const refused = ref<null | string>(null)
 const describing = ref(false)
@@ -136,6 +147,14 @@ function addGenre(genre: string): Promise<void> {
             />
         </header>
         <div class="detail-main">
+            <div
+                v-if="job.reason"
+                class="detail-reason"
+                data-test="job-reason"
+                :data-tone="JOB_TONES[job.state]"
+            >
+                <ReasonList :reason="job.reason" />
+            </div>
             <template v-if="planning">
                 <dl class="facts">
                     <div class="fact">
@@ -224,7 +243,7 @@ function addGenre(genre: string): Promise<void> {
                                     :checked="release.choice.replace"
                                     @change="choose({ replace: !release.choice.replace })"
                                 />
-                                Replace {{ release.preview.replacement.album }}
+                                Replace {{ replacedName(release.preview.replacement) }}
                             </label>
                         </div>
                     </template>
@@ -245,7 +264,12 @@ function addGenre(genre: string): Promise<void> {
                                         : 'Does not replace'
                                 }}
                             </dt>
-                            <dd>{{ release.preview.replacement.album }}</dd>
+                            <dd>
+                                {{ replacedName(release.preview.replacement) }} in
+                                <code class="mono">{{
+                                    release.preview.replacement.folder
+                                }}</code>
+                            </dd>
                         </div>
                     </dl>
                 </template>
@@ -268,14 +292,14 @@ function addGenre(genre: string): Promise<void> {
                 </CollapsibleRoot>
             </template>
             <template v-else>
-                <p
-                    v-if="release.reason"
+                <div
+                    v-if="release.reason && !job.reason"
                     class="detail-reason"
                     data-test="reason"
                     :data-tone="release.section === 'unidentified' ? 'warn' : 'danger'"
                 >
-                    <AppIcon name="alert" />{{ release.reason }}
-                </p>
+                    <ReasonList :reason="release.reason" />
+                </div>
                 <dl class="facts">
                     <CandidateFacts
                         :match="release.match"

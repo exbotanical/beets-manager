@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { postImport } from '../api/generated/sdk.gen'
 import ActionButton from '../components/common/ActionButton.vue'
 import NameLabel from '../components/common/NameLabel.vue'
+import { replacedName } from '../components/release/outcomes'
 import { useQueueStore } from '../stores/queue'
 
 import type { ComponentView, JobView } from '../api/generated/types.gen'
@@ -103,7 +104,12 @@ async function submit(): Promise<void> {
                                         : 'Does not replace'
                                 }}
                             </dt>
-                            <dd>{{ job.release.preview.replacement.album }}</dd>
+                            <dd>
+                                {{ replacedName(job.release.preview.replacement) }} in
+                                <code class="mono">{{
+                                    job.release.preview.replacement.folder
+                                }}</code>
+                            </dd>
                         </div>
                         <div v-if="overrides(job).length > 0" class="fact fact-wide">
                             <dt>Overrides</dt>

@@ -11,16 +11,11 @@ from beets_manager.common.files import file_extension
 from beets_manager.common.text import label
 from beets_manager.core.plan.component import Result
 from beets_manager.core.plan.components.lookups import MatchResult
-from beets_manager.core.plan.plan import Plan, Skipped, judge, not_accepted, skip_none
+from beets_manager.core.plan.plan import Plan, Skipped, judge, skip_none
 from beets_manager.core.releases.release import DISC_FOLDER
 from beets_manager.interfaces.web.candidates import candidate_view
 from beets_manager.interfaces.web.contexts import request_context
-from beets_manager.interfaces.web.labels import (
-    RELEASE_ID,
-    name_label,
-    release_key,
-    text_label,
-)
+from beets_manager.interfaces.web.labels import RELEASE_ID, name_label, release_key
 from beets_manager.interfaces.web.models import (
     CachedMatchView,
     FileKind,
@@ -29,10 +24,11 @@ from beets_manager.interfaces.web.models import (
     FolderList,
     FolderRow,
     FolderState,
+    ReasonView,
 )
-from beets_manager.interfaces.web.queue.views import component_views
+from beets_manager.interfaces.web.outcomes import loss_view, reason_view
+from beets_manager.interfaces.web.queue.views import component_views, verdict_reason
 from beets_manager.workflows.console import render
-from beets_manager.workflows.console.outcomes import skip_text
 from beets_manager.workflows.plan import cached_plans, release_scanner, select_releases
 
 if TYPE_CHECKING:
@@ -129,7 +125,7 @@ def _listed(context: AppContext, folder: Path) -> list[_Listed]:
             if not isinstance(p, Skipped)
         ),
         *(
-            _Listed(r.path, _row(r.path, "rejected", skip_text(r.reason)), None)
+            _Listed(r.path, _row(r.path, "rejected", reason_view(r.reason)), None)
             for r in selection.rejected
         ),
     ]
@@ -207,15 +203,15 @@ def _cached_match(plan: Plan) -> CachedMatchView | None:
 def _plan_row(plan: Plan) -> FolderRow:
     state = _STATES[render.plan_state(plan)]
     verdict = judge(plan, skipping=skip_none)
-    reason = skip_text(not_accepted(verdict)) if state == "failed" else ""
+    reason = verdict_reason(verdict) if state == "failed" else None
     return _row(plan.release.path, state, reason)
 
 
 def _skipped_row(skipped: Skipped) -> FolderRow:
-    return _row(skipped.path, "skipped", skip_text(skipped.reason))
+    return _row(skipped.path, "skipped", loss_view(skipped.reason))
 
 
-def _row(path: Path, state: FolderState, reason: str) -> FolderRow:
+def _row(path: Path, state: FolderState, reason: ReasonView | None) -> FolderRow:
     name = name_label(path)
     return FolderRow(
         id=release_key(path),
@@ -223,5 +219,5 @@ def _row(path: Path, state: FolderState, reason: str) -> FolderRow:
         not_utf8=name.not_utf8,
         raw_name=name.raw,
         state=state,
-        reason=text_label(reason),
+        reason=reason,
     )

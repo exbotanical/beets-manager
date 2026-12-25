@@ -1,9 +1,11 @@
+import { plainText } from '../common/parts'
 import { pathText } from '../common/path'
+import { failureParts, reasonLines, replacedName } from '../release/outcomes'
 
 import { jobState, REVIEW_STATES } from './rows'
 
 import type { JobState } from '../../api/events'
-import type { FolderRow, ReleaseView } from '../../api/generated/types.gen'
+import type { FolderRow, ReasonView, ReleaseView } from '../../api/generated/types.gen'
 import type { TableRow } from './rows'
 
 // The most characters of a reason that a description quotes.
@@ -55,12 +57,12 @@ export function stateDescription(row: TableRow): string {
     if (state === null || row.job === null) {
         return row.folderState === null
             ? ''
-            : withReason(FOLDER_STATES[row.folderState], row.reason)
+            : withReason(FOLDER_STATES[row.folderState], reasonText(row.reason))
     }
     if (REVIEW_STATES.has(state)) {
         return SECTIONS[row.job.release.section](row.job.release)
     }
-    return withReason(STATES[state], row.reason)
+    return withReason(STATES[state], reasonText(row.reason))
 }
 
 /** Returns a reason cut to its first sentence and at most REASON_LENGTH characters. */
@@ -78,7 +80,7 @@ function readyDescription(release: ReleaseView): string {
     const replacement = release.preview?.replacement
     const replaces =
         replacement && release.choice?.replace === true
-            ? ` It replaces ${replacement.album}.`
+            ? ` It replaces ${replacedName(replacement)}.`
             : ''
     return `It passes every check; importing it into the library puts it in ${into}.${replaces}`
 }
@@ -88,8 +90,24 @@ function failedDescription(release: ReleaseView): string {
         component => component.outcome === 'fail' && !component.overridden,
     )
     return failed
-        ? withReason(`${failed.label} failed`, failed.detail)
-        : withReason('Its plan is not accepted', release.reason)
+        ? withReason(
+              `${failed.label} failed`,
+              failed.failure ? plainText(failureParts(failed.failure)) : '',
+          )
+        : withReason('Its plan is not accepted', reasonText(release.reason))
+}
+
+/** Returns a reason as one line of text: each line's label and facts, joined. */
+export function reasonText(reason: null | ReasonView): string {
+    return reason === null
+        ? ''
+        : reasonLines(reason)
+              .map(
+                  line =>
+                      (line.label === null ? '' : `${line.label}: `) +
+                      plainText(line.parts),
+              )
+              .join('; ')
 }
 
 function withReason(text: string, reason: string): string {

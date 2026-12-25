@@ -14,6 +14,7 @@ import CheckList from './CheckList.vue'
 import DetailNav from './DetailNav.vue'
 import FolderFiles from './FolderFiles.vue'
 import QueueByIdForm from './QueueByIdForm.vue'
+import ReasonList from './ReasonList.vue'
 
 import type { TableRow } from '../table/rows'
 
@@ -60,9 +61,9 @@ const offered = computed(() => importable(props.row))
             <p v-if="folder.error.value" class="error">
                 {{ folder.error.value.message }}
             </p>
-            <p v-if="row.reason" class="detail-reason" data-test="folder-reason">
-                {{ row.reason }}
-            </p>
+            <div v-if="row.reason" class="detail-reason" data-test="folder-reason">
+                <ReasonList :reason="row.reason" />
+            </div>
             <div class="detail-actions">
                 <ActionButton
                     test="import-folder"

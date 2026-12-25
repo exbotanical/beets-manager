@@ -146,10 +146,61 @@ test('a review state and a check status explain themselves in a tooltip', async 
         await status.blur()
         await status.focus()
         await expect(page.getByRole('tooltip')).toContainText(
-            'The check failed: 01.flac: 51 damaged frames. An override accepts it.',
+            'The check failed: 51 damaged frames in 01.flac. An override accepts it.',
             { timeout: 1000 },
         )
     }).toPass()
+})
+
+test('a failed row reads one formatted line per failing check, its file in code', async ({
+    page,
+}) => {
+    const reason = row(page, OVERRIDABLE).locator('.release-reason')
+    await expect(reason.locator('.reason-line')).toHaveText([
+        'Audio decoding: 51 damaged frames in 01.flac',
+    ])
+    await expect(reason.locator('code')).toHaveText('01.flac')
+})
+
+test('a failed match reads as its similarity, in a badge, below the threshold', async ({
+    page,
+}) => {
+    const pane = await openDetail(page, UNIDENTIFIED)
+    const failure = 'Best match 38.3%, below the 75% threshold'
+    const detail = override(pane, 'match').getByTestId('check-detail')
+    await expect(detail).toHaveText(failure)
+    await expect(detail.getByTestId('badge')).toHaveAttribute('data-tone', 'danger')
+    await expect(pane.getByTestId('reason').locator('.reason-line')).toHaveText([
+        `Metadata match: ${failure}`,
+        'Track completeness: Blocked by Metadata match',
+        'Library conflict: Blocked by Metadata match',
+    ])
+})
+
+test('a failed completeness lists the missing tracks and how many are present', async ({
+    page,
+}) => {
+    const completeness = override(await openDetail(page, INCOMPLETE), 'completeness')
+    await expect(completeness.getByTestId('check-detail')).toHaveText('2 of 3 present')
+    await expect(completeness.getByTestId('missing-tracks').locator('li')).toHaveText([
+        'disc 1, track 3: Reprise',
+    ])
+})
+
+test('an album that enters the library after the plan skips the import, which says why', async ({
+    page,
+    server,
+}) => {
+    const albumId = String(await server.addAlbum('Steve Reich', 'Drumming', 1974))
+    await reviewSelected(page, [READY])
+    await page.getByTestId('import-ready').click()
+    await expect(badge(page, READY)).toHaveText('skipped', { timeout: 60_000 })
+    const reason = `beets skipped it as a duplicate: the library has Steve Reich - Drumming (1974), album ${albumId}`
+    await expect(row(page, READY).locator('.release-reason')).toHaveText(reason)
+    // The job has ended, so its row opens the folder's detail, which shows its reason.
+    await row(page, READY).locator('button.link').click()
+    const pane = page.getByRole('complementary', { name: 'Folder detail' })
+    await expect(pane.getByTestId('folder-reason')).toHaveText(reason)
 })
 
 test('Import incomplete readies a release with a missing track', async ({ page }) => {
