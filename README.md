@@ -974,8 +974,10 @@ SHA-256 of its path.
 
 The home view is one table of the folders of `web.folder`, with the state of each
 cached plan as `status` prints it; listing them runs nothing, and `paths.ignore`
-leaves folders out. A text filter narrows the table; the checkboxes, a shift-click
-that selects a range, and Select all matching select rows, whatever their jobs do.
+leaves folders out. A text filter narrows the table; the checkboxes and a
+shift-click that selects a range select rows, whatever their jobs do, and the
+header's checkbox selects every row that matches the filter, or clears them once all
+are selected; it is mixed while some of them are selected.
 Import selected and Import all add a job to the import queue for each chosen folder
 that has no job in it yet; a folder whose job has not ended is refused, and one
 whose job ended can be queued again. A click on a name of a folder without a live
@@ -1000,7 +1002,7 @@ name, whose content is a JPEG, PNG, or WebP image. The server names it by the
 release ID alone, reads no file outside the release folder, sends the type that the
 content shows, and refuses other origins' pages. Keys: `/` filters; `j` and `k`
 move; `x` selects; Shift+X selects the range; Enter opens the detail beside the
-table; Esc closes it; Shift+A, `i`, and Shift+I are Select all matching, Import
+table; Esc closes it; Shift+A, `i`, and Shift+I are the header's checkbox, Import
 selected, and Import all. The fonts are Geist, Geist Mono, Geist Pixel, and
 Newsreader under the SIL Open Font License; the licences are in
 `web/public/licenses/`.

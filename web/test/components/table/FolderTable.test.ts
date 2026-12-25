@@ -151,9 +151,34 @@ describe('FolderTable', () => {
     it('selects only the matching rows that can be imported', async () => {
         const wrapper = table()
         await wrapper.get('input[type=search]').setValue('dr')
-        await wrapper.get('[data-test=select-matching]').trigger('click')
+        await wrapper.get('[data-test=select-matching]').setValue(true)
         await wrapper.get('[data-test=import-selected]').trigger('click')
         expect(wrapper.emitted('import')).toEqual([[['a']]])
+    })
+
+    it('marks the header checkbox checked, mixed, or unchecked, and toggles the matching rows', async () => {
+        const wrapper = table()
+        const header = wrapper.get<HTMLInputElement>('[data-test=select-matching]')
+        const state = () => [header.element.checked, header.element.indeterminate]
+        const none = state()
+        await wrapper.get('[data-test=select-a]').trigger('click')
+        const some = state()
+        await header.setValue(true)
+        const all = [state(), wrapper.findAll('tbody input:checked').length]
+        await header.setValue(false)
+        expect([
+            none,
+            some,
+            all,
+            state(),
+            wrapper.findAll('tbody input:checked').length,
+        ]).toEqual([[false, false], [false, true], [[true, false], 4], [false, false], 0])
+    })
+
+    it('disables the header checkbox while no row matches the filter', async () => {
+        const wrapper = table()
+        await wrapper.get('input[type=search]').setValue('no such name')
+        expect(wrapper.get('[data-test=select-matching]').attributes('disabled')).toBe('')
     })
 
     it('imports every row that can be imported, the filter notwithstanding', async () => {
@@ -246,7 +271,7 @@ describe('FolderTable', () => {
             withJob('b', 'ready'),
             row('c', 'Free'),
         ])
-        await wrapper.get('[data-test=select-matching]').trigger('click')
+        await wrapper.get('[data-test=select-matching]').setValue(true)
         await wrapper.get('[data-test=import-selected]').trigger('click')
         await wrapper.get('[data-test=import-all]').trigger('click')
         expect(wrapper.emitted('import')).toEqual([[['c']], [['c']]])
@@ -258,7 +283,7 @@ describe('FolderTable', () => {
     ])('%s sends the selected jobs it applies to', async (test, states, ids) => {
         const rows = states.map((state, index) => withJob('abc'.charAt(index), state))
         const wrapper = table(rows)
-        await wrapper.get('[data-test=select-matching]').trigger('click')
+        await wrapper.get('[data-test=select-matching]').setValue(true)
         await wrapper.get(`[data-test=${test}]`).trigger('click')
         const event = test === 'review-selected' ? 'review' : 'cancel'
         const sent = wrapper.emitted<[TableRow[]]>(event)?.[0]?.[0] ?? []

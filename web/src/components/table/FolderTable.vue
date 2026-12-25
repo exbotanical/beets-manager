@@ -111,6 +111,18 @@ const canReviewSelected = computed(() => chosen.value.some(row => reviewable(row
 const canCancelSelected = computed(() => chosen.value.some(row => cancellable(row)))
 const canCancelAll = computed(() => props.rows.some(row => cancellable(row)))
 const canClear = computed(() => props.rows.some(row => ended(row)))
+// The rows that the header checkbox selects: those that match the filter.
+const matchingIds = computed(() =>
+    listed.value.filter(row => selectable(row)).map(row => row.id),
+)
+const matchingSelected = computed(
+    () => matchingIds.value.filter(id => selected.value.includes(id)).length,
+)
+const allMatchingSelected = computed(
+    () =>
+        matchingIds.value.length > 0 &&
+        matchingSelected.value === matchingIds.value.length,
+)
 
 /** Turns to the page that lists the row `id`, if the table lists it. */
 function showPageOf(id: string): void {
@@ -163,7 +175,17 @@ function named(row: TableRow): void {
 }
 
 function selectMatching(): void {
-    selected.value = listed.value.filter(row => selectable(row)).map(row => row.id)
+    selected.value = matchingIds.value
+}
+
+// Selects every matching row, or clears them once all of them are selected.
+function toggleMatching(): void {
+    if (allMatchingSelected.value) {
+        const matching = new Set(matchingIds.value)
+        selected.value = selected.value.filter(id => !matching.has(id))
+    } else {
+        selectMatching()
+    }
 }
 
 function importSelected(): void {
@@ -259,7 +281,7 @@ function act(shortcut: Shortcut, target: EventTarget | null): boolean {
             return true
         }
         case 'select-matching': {
-            selectMatching()
+            toggleMatching()
             return true
         }
         case 'import-selected': {
@@ -307,15 +329,6 @@ onUnmounted(() => {
             <KeyHint :keys="['/']" />
         </label>
         <div class="toolbar-actions">
-            <button
-                type="button"
-                class="btn"
-                data-test="select-matching"
-                aria-keyshortcuts="Shift+A"
-                @click="selectMatching"
-            >
-                Select all matching<KeyHint :keys="['⇧A']" />
-            </button>
             <ActionButton
                 test="import-selected"
                 primary
@@ -372,7 +385,23 @@ onUnmounted(() => {
     <table class="ftable" :aria-busy="loading || undefined">
         <thead>
             <tr>
-                <th scope="col" class="c-check"><span class="sr-only">Select</span></th>
+                <th scope="col" class="c-check">
+                    <input
+                        type="checkbox"
+                        data-test="select-matching"
+                        aria-label="Select all matching rows"
+                        aria-keyshortcuts="Shift+A"
+                        :title="
+                            matchingIds.length === 0
+                                ? 'No row that matches the filter can be selected.'
+                                : 'Select all matching rows (Shift+A)'
+                        "
+                        :checked="allMatchingSelected"
+                        :indeterminate="matchingSelected > 0 && !allMatchingSelected"
+                        :disabled="matchingIds.length === 0"
+                        @change="toggleMatching"
+                    />
+                </th>
                 <th scope="col" class="c-release" :aria-sort="ariaSort('name')">
                     <button
                         type="button"

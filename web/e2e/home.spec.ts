@@ -42,12 +42,25 @@ test('the filter narrows the rows by name, in any case', async ({ page }) => {
     await expect(page.locator('table.ftable tbody .name')).toHaveText(REICH)
 })
 
-test('Select all matching selects only the filtered rows', async ({ page }) => {
+test('the header checkbox selects only the filtered rows, then shows them as mixed', async ({
+    page,
+}) => {
+    const header = page.getByRole('checkbox', { name: 'Select all matching rows' })
     await page.getByLabel('Filter').fill('reich')
-    await page.getByTestId('select-matching').click()
+    await header.click()
+    await expect(header).toBeChecked()
     await page.getByLabel('Filter').fill('')
     for (const name of IMPORTABLE) {
         await expect(checkbox(page, name)).toBeChecked({ checked: REICH.includes(name) })
+    }
+    await expect(header).toHaveJSProperty('indeterminate', true)
+    await header.click()
+    for (const name of IMPORTABLE) {
+        await expect(checkbox(page, name)).toBeChecked()
+    }
+    await header.click()
+    for (const name of IMPORTABLE) {
+        await expect(checkbox(page, name)).not.toBeChecked()
     }
 })
 
