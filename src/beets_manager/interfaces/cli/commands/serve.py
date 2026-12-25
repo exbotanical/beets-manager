@@ -27,6 +27,10 @@ app = App(name="serve")
 
 STATIC = Path(beets_manager.interfaces.web.__file__).parent / "static"
 HOST = "127.0.0.1"
+# How long a stop waits for open connections to close. A page's event stream can
+# reconnect on a kept-alive connection while uvicorn shuts its connections down, and
+# that connection then stays open until the browser closes it.
+GRACEFUL_SHUTDOWN_SECONDS = 3
 NOT_BUILT = (
     "the web app is not built; in the source tree, run"
     " npm --prefix web ci && npm --prefix web run build"
@@ -53,7 +57,10 @@ class UvicornControl:
 
 
 def server_config(web: FastAPI, port: int) -> uvicorn.Config:
-    """Return the server's configuration: 127.0.0.1 only, with no proxy headers."""
+    """Return the server's configuration: 127.0.0.1 only, with no proxy headers.
+
+    A stop waits at most GRACEFUL_SHUTDOWN_SECONDS for open connections.
+    """
     return uvicorn.Config(
         web,
         host=HOST,
@@ -61,6 +68,7 @@ def server_config(web: FastAPI, port: int) -> uvicorn.Config:
         proxy_headers=False,
         server_header=False,
         log_config=None,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
 
 

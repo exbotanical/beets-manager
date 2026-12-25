@@ -71,13 +71,16 @@ PROBES: dict[str, Probe] = {
 }
 
 
-def test_the_server_binds_loopback_only_and_ignores_proxy_headers() -> None:
+def test_the_server_binds_loopback_only_ignores_proxy_headers_and_bounds_a_stop() -> (
+    None
+):
     config = server_config(FastAPI(), 9000)
-    assert (config.host, config.port, config.proxy_headers) == (
-        "127.0.0.1",
-        9000,
-        False,
-    )
+    assert (
+        config.host,
+        config.port,
+        config.proxy_headers,
+        config.timeout_graceful_shutdown,
+    ) == ("127.0.0.1", 9000, False, 3)
 
 
 def test_a_restart_stops_the_bound_server() -> None:
