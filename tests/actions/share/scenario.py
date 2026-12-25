@@ -14,6 +14,7 @@ from beets_manager.actions.share.service import ShareService, ShareSettings
 from beets_manager.actions.share.store import RuleStore
 from beets_manager.actions.share.trees import link_tree
 from beets_manager.core.checks.checks import Finding, Severity
+from beets_manager.core.checks.details import ContentMismatch
 from beets_manager.core.checks.overrides import override_key
 from beets_manager.core.config.model import LinkKind, ShareTarget
 from tests.fakes import FakeLibrary, album_record
@@ -46,6 +47,9 @@ QUERIES: Mapping[str, frozenset[int]] = {
 }
 
 
+DATA = ContentMismatch(description="data")
+
+
 @dataclass
 class FakeChecker:
     """Fails the files that ``failing`` lists, unless ``overridden`` accepts them.
@@ -64,7 +68,7 @@ class FakeChecker:
         self.checked.extend(paths)
         files = [file for album in paths for file in album.rglob("*") if file.is_file()]
         findings = tuple(
-            _judged(Finding(path, "content", "data", key=_key(path)), overridden)
+            _judged(Finding(path, "content", DATA, key=_key(path)), overridden)
             for path in self.failing
             if any(path.is_relative_to(album) for album in paths)
         )

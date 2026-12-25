@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, assert_never
 
 from beets_manager.actions.import_.sheet import (
     SheetErrors,
@@ -68,11 +68,51 @@ class Decision:
 
 
 @dataclass(frozen=True, slots=True)
+class Incomplete:
+    """The answer declined to import the album without its missing tracks."""
+
+
+@dataclass(frozen=True, slots=True)
+class NotReplacing:
+    """The answer declined to replace the library album in ``folder``."""
+
+    folder: Path
+
+
+# Why an answer kept an album out of the import.
+type Declined = Incomplete | NotReplacing
+
+
+@dataclass(frozen=True, slots=True)
 class Skipped:
     """An album that an answer kept out of the import, and why."""
 
     album: AlbumImport
-    reason: str
+    reason: Declined
+
+
+@dataclass(frozen=True, slots=True)
+class ReplacedAlbum:
+    """The library album that an import replaces: its names, year, and formats.
+
+    ``year`` is 0 when unset; ``formats`` are the file formats of its items.
+    """
+
+    folder: Path
+    artist: str
+    album: str
+    year: int
+    formats: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UnknownAlbum:
+    """The album that an import replaces, which the library no longer has."""
+
+    folder: Path
+
+
+type Replaced = ReplacedAlbum | UnknownAlbum
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +146,7 @@ class Questions:
             for album in albums
         ]
 
-    def _screen(self, album: AlbumImport) -> str | None:
+    def _screen(self, album: AlbumImport) -> Declined | None:
         """Return why the album is skipped, or None to import it."""
         asks = bool(album.missing) or album.replacement is not None
         heading = f"\n{album.folder}\n  -> {album.destination}"
@@ -114,12 +154,12 @@ class Questions:
         if album.missing and not self._yes(
             f"  {album.missing_note}; import it incomplete?"
         ):
-            return "it is incomplete"
+            return Incomplete()
         if album.replacement is not None:
-            replaced = describe_replaced(self.library, album.replacement)
+            replaced = replaced_text(replaced_album(self.library, album.replacement))
             self.say(f"  WARNING: this replaces {replaced}")
             if not self._yes("  replace it?"):
-                return f"not replacing {album.replacement.folder}"
+                return NotReplacing(album.replacement.folder)
         return None
 
     def _edit(self, albums: Sequence[AlbumImport]) -> dict[Path, EditedAlbum]:
@@ -145,21 +185,32 @@ class Questions:
         return self.prompter.ask(f"{question} [y/N]: ").lower() in YES
 
 
-def describe_replaced(library: LibraryBackend, replacement: Replacement) -> str:
+def replaced_album(library: LibraryBackend, replacement: Replacement) -> Replaced:
     """Return the replaced album's artist, title, year, file formats, and folder."""
     folder = replacement.folder
     album = library.album(replacement.album_id)
     if album is None:
-        return f"the library album in {folder}"
+        return UnknownAlbum(folder)
     items = library.album_items(album.id)
-    formats = sorted({item.format for item in items} - {""})
-    details = [str(album.year)] if album.year else []
-    if formats:
-        details.append("/".join(formats))
-    named = f"{album.albumartist} - {album.album}"
-    if details:
-        named += f" ({', '.join(details)})"
-    return f"{named} in {folder}"
+    formats = tuple(sorted({item.format for item in items} - {""}))
+    return ReplacedAlbum(folder, album.albumartist, album.album, album.year, formats)
+
+
+def replaced_text(replaced: Replaced) -> str:
+    """Return the replaced album as the question before a replacement names it."""
+    match replaced:
+        case UnknownAlbum(folder=folder):
+            return f"the library album in {folder}"
+        case ReplacedAlbum():
+            details = [str(replaced.year)] if replaced.year else []
+            if replaced.formats:
+                details.append("/".join(replaced.formats))
+            named = f"{replaced.artist} - {replaced.album}"
+            if details:
+                named += f" ({', '.join(details)})"
+            return f"{named} in {replaced.folder}"
+        case _:
+            assert_never(replaced)
 
 
 def _decision(album: AlbumImport, edited: EditedAlbum) -> Decision:

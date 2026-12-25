@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from beets_manager.core.plan.component import Job, Lost, Upstream
+from beets_manager.core.plan.component import DamagedCache, Gone, Job, Lost, Upstream
 from beets_manager.core.plan.plan import Blocked, NotRun, Plan, Skipped, passed
 from beets_manager.core.plan.store import Damaged, Entry
 
@@ -17,12 +17,16 @@ if TYPE_CHECKING:
 
     from music_manager_runtime.signals import ShutdownController
 
-    from beets_manager.core.plan.component import Component, Result, Spec, Store
+    from beets_manager.core.plan.component import (
+        Component,
+        Loss,
+        Result,
+        Spec,
+        Store,
+    )
     from beets_manager.core.plan.plan import State
     from beets_manager.core.plan.store import ResultStore
     from beets_manager.core.releases.release import Release
-
-GONE = "it no longer exists"
 
 
 @dataclass(slots=True)
@@ -36,7 +40,7 @@ class _Record:
     # The cached result of each known component, as read.
     cached: dict[str, Result]
     states: dict[str, State] = field(default_factory=dict[str, "State"])
-    lost: str | None = None
+    lost: Loss | None = None
 
 
 class ComponentRunner:
@@ -128,7 +132,7 @@ class ComponentRunner:
             if isinstance(outcome, Lost):
                 record.lost = outcome.reason
             elif not record.release.path.is_dir():
-                record.lost = GONE
+                record.lost = Gone()
             else:
                 record.states[spec.name] = outcome.result
                 if outcome.durable:
@@ -149,7 +153,9 @@ class ComponentRunner:
             return NotRun()
         if (blocker := _blocker(spec, record)) is not None:
             return Blocked(blocker)
-        cached = None if spec.name in rerun else _cached(spec, record)
+        cached = (
+            None if spec.name in rerun or spec.always_runs else _cached(spec, record)
+        )
         if cached is not None:
             return cached
         return NotRun() if self._shutdown.draining else None
@@ -257,10 +263,7 @@ def _inputs(spec: Spec, record: _Record) -> str:
 
 
 def _damaged(release: Release, file: Path) -> Skipped:
-    reason = (
-        f"its cache file {file} cannot be read; delete it to plan the release again"
-    )
-    return Skipped(release.path, reason)
+    return Skipped(release.path, DamagedCache(file))
 
 
 def _drain(ready: deque[_Record]) -> Iterator[_Record]:

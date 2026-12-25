@@ -7,11 +7,13 @@ from music_manager_runtime.config import FrozenModel
 
 from beets_manager.common.errors import ToolError
 from beets_manager.common.stored_paths import StoredPath
-from beets_manager.common.text import plural
 from beets_manager.core.checks.checks import Severity
+from beets_manager.core.checks.details import Detail
 from beets_manager.core.checks.transcodes import within_transcode_share
 from beets_manager.core.plan.component import (
+    ChangedWhileChecked,
     Component,
+    Gone,
     Lost,
     Ran,
     Result,
@@ -31,11 +33,9 @@ if TYPE_CHECKING:
     from beets_manager.core.plan.component import Job
     from beets_manager.core.releases.release import Release, ReleaseScanner
 
-GONE = "it no longer exists"
-CHANGED = "its files changed while they were checked"
 VERSION_DIGEST_LENGTH = 16
 # The revision of CheckResult's fields, which every check component's version names.
-RESULT_FORMAT = 2
+RESULT_FORMAT = 3
 
 
 class FileFinding(FrozenModel):
@@ -45,13 +45,29 @@ class FileFinding(FrozenModel):
     """
 
     path: StoredPath
-    detail: str
+    detail: Detail
     severity: Severity
     key: str
 
 
+@dataclass(frozen=True, slots=True)
+class CheckFailure:
+    """A check's first failing finding, and how many other files fail it."""
+
+    first: FileFinding
+    others: int
+
+
 class CheckResult(Result):
     findings: tuple[FileFinding, ...] = ()
+
+    def failure(self) -> CheckFailure | None:
+        """Return the first failure among the findings, or None when none fails."""
+        failures = [f for f in self.findings if f.severity is Severity.FAILURE]
+        if not failures:
+            return None
+        first = failures[0]
+        return CheckFailure(first, len({f.path for f in failures} - {first.path}))
 
 
 type Inspected = tuple[Finding, ...] | Lost
@@ -121,9 +137,9 @@ class Inspection:
         for release in releases:
             now = self.scanner.rescan(release)
             if now is None:
-                lost[release.path] = Lost(release, GONE)
+                lost[release.path] = Lost(release, Gone())
             elif now.fingerprint() != release.fingerprint():
-                lost[release.path] = Lost(release, CHANGED)
+                lost[release.path] = Lost(release, ChangedWhileChecked())
         return lost
 
 
@@ -167,7 +183,7 @@ class CheckComponent(Component):
 
 
 def check_result(release: Release, findings: Sequence[Finding]) -> CheckResult:
-    """Fail on the first failure among ``findings``, naming how many files fail."""
+    """Fail when any of ``findings`` is a failure."""
     kept = tuple(
         FileFinding(
             path=f.path.relative_to(release.path),
@@ -177,11 +193,6 @@ def check_result(release: Release, findings: Sequence[Finding]) -> CheckResult:
         )
         for f in findings
     )
-    failures = [f for f in kept if f.severity is Severity.FAILURE]
-    if not failures:
-        return CheckResult(status=Status.PASSED, findings=kept)
-    first = failures[0]
-    reason = f"{first.path}: {first.detail}"
-    if others := len({f.path for f in failures} - {first.path}):
-        reason += f", and {plural(others, 'other file')}"
-    return CheckResult(status=Status.FAILED, reason=reason, findings=kept)
+    failed = any(f.severity is Severity.FAILURE for f in kept)
+    status = Status.FAILED if failed else Status.PASSED
+    return CheckResult(status=status, findings=kept)

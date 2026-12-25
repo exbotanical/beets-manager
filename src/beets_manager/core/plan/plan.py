@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from beets_manager.core.plan.component import Spec
+    from beets_manager.core.plan.component import Loss, Spec
     from beets_manager.core.releases.release import Release
 
 
@@ -55,7 +55,7 @@ class Skipped:
     """A release that has no plan in this run, and why."""
 
     path: Path
-    reason: str
+    reason: Loss
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +73,33 @@ class Verdict:
     @property
     def accepted(self) -> bool:
         return not self.blocking
+
+
+@dataclass(frozen=True, slots=True)
+class Stopper:
+    """A component that stops an import: one that ``failed``, or that did not run."""
+
+    component: str
+    failed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class NotAccepted:
+    """The components that stop a plan's import, in plan order."""
+
+    stoppers: tuple[Stopper, ...]
+
+
+def not_accepted(verdict: Verdict) -> NotAccepted:
+    """Return each component that stops the import, except those that it blocks."""
+    states = verdict.plan.states
+    return NotAccepted(
+        tuple(
+            Stopper(name, failed=not isinstance(states[name], NotRun))
+            for name in verdict.blocking
+            if not isinstance(states[name], Blocked)
+        )
+    )
 
 
 # Tells whether the failure of the component of this name is accepted.

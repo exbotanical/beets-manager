@@ -7,6 +7,11 @@ from music_manager_runtime.scan import ScannedFile
 
 from beets_manager.actions.import_.overrides import suggested_justification
 from beets_manager.core.checks.checks import Severity
+from beets_manager.core.checks.details import (
+    DamagedFrames,
+    Detail,
+    LowpassCutoff,
+)
 from beets_manager.core.checks.overrides import (
     Justified,
     is_recorded,
@@ -20,6 +25,7 @@ from beets_manager.core.plan.plan import Plan
 from beets_manager.core.releases.release import Release
 
 KEY = f"flac-md5 {'00' * 16}"
+FAILURE = Severity.FAILURE
 OTHER = f"flac-md5 {'01' * 16}"
 PATH = Path("01 Title: Subtitle.flac")
 RECORD = override_line(
@@ -79,7 +85,7 @@ def _plan(state: Result) -> Plan:
     return Plan(Release(Path("/r"), files), (spec,), {"transcode": state}, stale=False)
 
 
-def _finding(detail: str, severity: Severity) -> FileFinding:
+def _finding(detail: Detail, severity: Severity) -> FileFinding:
     return FileFinding(path=PATH, detail=detail, severity=severity, key=KEY)
 
 
@@ -90,9 +96,9 @@ def _finding(detail: str, severity: Severity) -> FileFinding:
             CheckResult(
                 status=Status.FAILED,
                 findings=(
-                    _finding("37 dB drop at 18 kHz", Severity.FAILURE),
-                    _finding("a warning", Severity.WARNING),
-                    _finding("35 dB drop at 17 kHz", Severity.FAILURE),
+                    _finding(LowpassCutoff(drop_db=37, edge_hz=18000), FAILURE),
+                    _finding(DamagedFrames(count=1), Severity.WARNING),
+                    _finding(LowpassCutoff(drop_db=35, edge_hz=17000), FAILURE),
                 ),
             ),
             "transcode: 37 dB drop at 18 kHz on 2 of 4 files",
@@ -100,11 +106,11 @@ def _finding(detail: str, severity: Severity) -> FileFinding:
         (
             CheckResult(
                 status=Status.PASSED,
-                findings=(_finding("a warning", Severity.WARNING),),
+                findings=(_finding(DamagedFrames(count=1), Severity.WARNING),),
             ),
             None,
         ),
-        (Result(status=Status.FAILED, reason="no"), None),
+        (Result(status=Status.FAILED), None),
     ],
     ids=["failures", "no-failure", "not-a-check"],
 )

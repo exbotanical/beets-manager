@@ -107,7 +107,7 @@ def sync_device(context: AppContext, name: str, *, dry_run: bool) -> None:
 
 def report_sync(context: AppContext, name: str, report: SyncReport) -> ExitCode:
     for album in report.skipped:
-        context.warn(render.skipped_release(album, render.SHARE_CHECK_FAILED))
+        context.warn(render.skipped_share(album))
     if report.skipped:
         context.warn(render.share_check_hint(name, report.findings))
     context.notify(render.share_summary(report))

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from music_manager_runtime.errors import UsageError
 
 from beets_manager.core.checks.checks import Severity, overridable
+from beets_manager.core.checks.details import detail_text
 from beets_manager.core.checks.overrides import Justified, override_line, suggestion
 
 if TYPE_CHECKING:
@@ -87,7 +88,7 @@ class Overriding:
     def _lines(
         self, album: Path, check: str, findings: Sequence[Finding], files: int
     ) -> list[str]:
-        details = [finding.detail for finding in findings]
+        details = [detail_text(finding.detail) for finding in findings]
         reason = self.justify(album, check, suggestion(check, details, files))
         lines: list[str] = []
         for finding in findings:
@@ -96,7 +97,7 @@ class Overriding:
                 day=self.day,
                 check=check,
                 path=path,
-                detail=finding.detail,
+                detail=detail_text(finding.detail),
                 justification=reason,
                 key=finding.key,
             )

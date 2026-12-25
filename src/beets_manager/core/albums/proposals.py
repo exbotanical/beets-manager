@@ -1,7 +1,12 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from enum import StrEnum
+from typing import TYPE_CHECKING, Annotated, Literal
 
+from music_manager_runtime.config import FrozenModel
+from pydantic import Field
+
+from beets_manager.common.stored_paths import StoredPath
 from beets_manager.common.text import plural
 from beets_manager.core.albums.album import Proposed
 from beets_manager.core.albums.vocabulary import genre_key, name_key
@@ -128,60 +133,106 @@ def proposed_category(
     return artist if category is None else category
 
 
-@dataclass(frozen=True, slots=True)
-class Unreplaceable:
-    """Why the import may not replace the library albums that block it."""
+class Relation(StrEnum):
+    """How a library album blocks an import of a release."""
 
-    reason: str
+    # The album is the release, already in the library.
+    EXISTING = "existing"
+    # beets would skip the release as a duplicate of the album.
+    DUPLICATE = "duplicate"
+    # The album has the album artist and album of the release's best match.
+    SAME_NAME = "same_name"
+
+
+class ManyBlocking(FrozenModel):
+    """Several library albums, at ``albums``, block the import; one can be replaced."""
+
+    kind: Literal["many_blocking"] = "many_blocking"
+    albums: tuple[StoredPath | None, ...]
+
+
+class SplitAlbum(FrozenModel):
+    """The blocking album at ``album`` has its files in ``folders`` folders."""
+
+    kind: Literal["split_album"] = "split_album"
+    album: StoredPath | None
+    relation: Relation
+    folders: int
+
+
+class OutsideLibrary(FrozenModel):
+    """The blocking album's folder, ``album``, is no folder inside ``library``."""
+
+    kind: Literal["outside_library"] = "outside_library"
+    album: StoredPath | None
+    relation: Relation
+    library: StoredPath
+
+
+# Why the import may not replace the library albums that block it.
+type Unreplaceable = Annotated[
+    ManyBlocking | SplitAlbum | OutsideLibrary, Field(discriminator="kind")
+]
+
+
+class BelowThreshold(FrozenModel):
+    """The best match's similarity is below the threshold; both run from 0 to 1."""
+
+    kind: Literal["below_threshold"] = "below_threshold"
+    similarity: float
+    threshold: float
+
+
+@dataclass(frozen=True, slots=True)
+class Blockers:
+    """The library albums of a release, and those beets would skip it as a copy of."""
+
+    existing: Sequence[AlbumRecord]
+    duplicates: Sequence[AlbumRecord]
 
 
 def replacement_target(
-    report: MatchReport,
+    best: Candidate,
+    blockers: Blockers,
     albums: Iterable[AlbumRecord],
     items_of: Callable[[int], Sequence[ItemRecord]],
     library: Path,
 ) -> AlbumRecord | Unreplaceable | None:
     """Return the one album that blocks the import, or why it cannot be replaced.
 
-    None means that no album blocks the import. Besides the albums of ``report``,
-    each album of ``albums`` blocks it whose album artist and album equal the best
-    match's under ``name_key``. The album that the import replaces has every file
-    in one folder inside the library.
+    None means that no album blocks the import. Besides ``blockers``, each album of
+    ``albums`` blocks it whose album artist and album equal those of ``best`` under
+    ``name_key``. The album that the import replaces has every file in one folder
+    inside the library.
     """
-    named = _same_name(report.best, albums)
+    named = _same_name(best, albums)
     blocking = {
-        album.id: album for album in (*report.existing, *report.duplicates, *named)
+        album.id: album for album in (*blockers.existing, *blockers.duplicates, *named)
     }
     if not blocking:
         return None
     if len(blocking) > 1:
-        paths = ", ".join(str(album.path) for album in blocking.values())
-        count = len(blocking)
-        return Unreplaceable(
-            f"{count} library albums block it, and only one can be replaced: {paths}"
-        )
+        return ManyBlocking(albums=tuple(album.path for album in blocking.values()))
     (album,) = blocking.values()
     folders = {item.path.parent for item in items_of(album.id)}
-    blocked = f"{_blocked_by(report, album)}, which cannot be replaced, because"
+    relation = _relation(blockers, album)
     if len(folders) != 1:
-        in_folders = plural(len(folders), "folder")
-        return Unreplaceable(f"{blocked} its files are in {in_folders}")
+        return SplitAlbum(album=album.path, relation=relation, folders=len(folders))
     (folder,) = folders
     if not folder.is_relative_to(library) or folder == library:
-        return Unreplaceable(f"{blocked} its folder is not a folder inside {library}")
+        return OutsideLibrary(album=album.path, relation=relation, library=library)
     return album
 
 
-def match_failure(report: MatchReport, *, forced: bool) -> str | None:
+def match_failure(report: MatchReport, *, forced: bool) -> BelowThreshold | None:
     """Return why the best match does not fit the folder, or None.
 
     ``forced`` waives the similarity threshold, as a release that --id names does.
     """
     best = report.best
     if not forced and best.similarity < report.minimum_similarity:
-        return (
-            f"best match {best.similarity * PERCENT:.1f}% is below"
-            f" {report.minimum_similarity * PERCENT:.0f}%"
+        return BelowThreshold(
+            similarity=best.similarity, threshold=report.minimum_similarity
         )
     return None
 
@@ -235,12 +286,12 @@ def _same_name(best: Candidate, albums: Iterable[AlbumRecord]) -> list[AlbumReco
     ]
 
 
-def _blocked_by(report: MatchReport, album: AlbumRecord) -> str:
-    if album in report.existing:
-        return f"the release is already in the library at {album.path}"
-    if album in report.duplicates:
-        return f"beets would skip it as a duplicate of {album.path}"
-    return f"it has the album artist and album of {album.path}"
+def _relation(blockers: Blockers, album: AlbumRecord) -> Relation:
+    if album in blockers.existing:
+        return Relation.EXISTING
+    if album in blockers.duplicates:
+        return Relation.DUPLICATE
+    return Relation.SAME_NAME
 
 
 @dataclass(frozen=True, slots=True)

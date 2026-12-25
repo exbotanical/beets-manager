@@ -1,15 +1,19 @@
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated, Literal, assert_never
 
 from music_manager_runtime.config import FrozenModel
+from pydantic import Field
 
 from beets_manager.common.files import file_extension
 from beets_manager.common.stored_paths import StoredPath
 from beets_manager.core.discs.crcs import disc_crcs
 from beets_manager.core.discs.databases import DiscDatabaseError, ctdb_toc
 from beets_manager.core.discs.evidence import (
+    Answer,
     Evidence,
+    Unanswered,
     accuraterip_evidence,
+    answer_text,
     ctdb_evidence,
 )
 from beets_manager.core.discs.layouts import disc_layout
@@ -23,16 +27,45 @@ if TYPE_CHECKING:
     from beets_manager.core.releases.release import Release
 
 
+class Unverifiable(FrozenModel):
+    """The disc's CRCs could not be computed; ``problem`` says why."""
+
+    kind: Literal["unverifiable"] = "unverifiable"
+    problem: str
+
+
+class Answers(FrozenModel):
+    """What CTDB and AccurateRip say of the disc's tracks."""
+
+    kind: Literal["answers"] = "answers"
+    ctdb: Answer
+    accuraterip: Answer
+
+
+type DiscEvidence = Annotated[Unverifiable | Answers, Field(discriminator="kind")]
+
+
 class DiscCheck(FrozenModel):
     """The disc databases' verdict on one disc of a release.
 
-    ``folder`` is the disc's folder in its release, and ``detail`` names the
-    databases' evidence, or why they could not verify the disc.
+    ``folder`` is the disc's folder in its release, and ``evidence`` the databases'
+    evidence, or why they could not verify the disc.
     """
 
     folder: StoredPath
     verified: bool
-    detail: str
+    evidence: DiscEvidence
+
+
+def evidence_text(evidence: DiscEvidence) -> str:
+    """Return the text that override records and the CLI give ``evidence``."""
+    match evidence:
+        case Unverifiable(problem=problem):
+            return problem
+        case Answers(ctdb=ctdb, accuraterip=accuraterip):
+            return f"{answer_text(ctdb)}; {answer_text(accuraterip)}"
+        case _:
+            assert_never(evidence)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,14 +96,15 @@ class DiscVerifier:
         audio = [p for p in here if file_extension(p) in self.audio_extensions]
         crcs = disc_crcs(disc_layout(here, audio), self.decoder())
         if isinstance(crcs, str):
-            return Verified(DiscCheck(folder=folder, verified=False, detail=crcs))
+            evidence = Unverifiable(problem=crcs)
+            return Verified(DiscCheck(folder=folder, verified=False, evidence=evidence))
         ctdb, ctdb_answered = self._ctdb(crcs)
         accuraterip, accuraterip_answered = self._accuraterip(crcs)
         verified = ctdb.confirmed or accuraterip.confirmed
         check = DiscCheck(
             folder=folder,
             verified=verified,
-            detail=f"{ctdb.detail}; {accuraterip.detail}",
+            evidence=Answers(ctdb=ctdb.answer, accuraterip=accuraterip.answer),
         )
         answered = ctdb_answered and accuraterip_answered
         return Verified(check, durable=verified or answered)
@@ -79,12 +113,16 @@ class DiscVerifier:
         try:
             entries = self.databases.ctdb(crcs.toc)
         except DiscDatabaseError as error:
-            return Evidence(confirmed=False, detail=str(error)), False
+            return Evidence(confirmed=False, answer=_unanswered(error)), False
         return ctdb_evidence(ctdb_toc(crcs.toc), crcs.tracks, entries), True
 
     def _accuraterip(self, crcs: DiscCrcs) -> tuple[Evidence, bool]:
         try:
             entries = self.databases.accuraterip(crcs.toc)
         except DiscDatabaseError as error:
-            return Evidence(confirmed=False, detail=str(error)), False
+            return Evidence(confirmed=False, answer=_unanswered(error)), False
         return accuraterip_evidence(crcs.tracks, entries), True
+
+
+def _unanswered(error: DiscDatabaseError) -> Answer:
+    return Unanswered(message=str(error))

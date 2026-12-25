@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -6,15 +7,16 @@ from music_manager_runtime.scan import PathPatterns
 
 from beets_manager.core.releases.release import ReleaseScanner
 from beets_manager.core.releases.selection import (
-    HOLDS_RELEASES,
-    NO_AUDIO,
-    TOO_DEEP,
+    HoldsReleases,
+    InsideRelease,
+    NoAudio,
+    Rejection,
     ReleaseSelector,
+    TooDeep,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 AUDIO = frozenset({"flac", "mp3"})
 
@@ -50,7 +52,7 @@ def _select(
     paths: Sequence[Path] = (),
     excludes: Sequence[str] = (),
     ignore: Sequence[str] = (),
-) -> tuple[list[str], dict[str, str]]:
+) -> tuple[list[str], dict[str, Rejection]]:
     scanner = ReleaseScanner(PathPatterns(ignore), AUDIO)
     selection = ReleaseSelector(scanner).select(paths, excludes)
     return (
@@ -60,7 +62,11 @@ def _select(
 
 
 ALL = ["Bootleg Live", "discs", "flat", "received"]
-REJECTED = {"deep": HOLDS_RELEASES, "mixed": TOO_DEEP, "scans-only": NO_AUDIO}
+REJECTED: dict[str, Rejection] = {
+    "deep": HoldsReleases(),
+    "mixed": TooDeep(),
+    "scans-only": NoAudio(),
+}
 
 
 def test_a_folder_of_releases_selects_each_folder_directly_in_it(
@@ -76,18 +82,18 @@ def test_no_path_selects_the_releases_of_the_current_directory(
     assert _select(downloads) == (ALL, REJECTED)
 
 
-type Selected = tuple[list[str], dict[str, str]]
+type Selected = tuple[list[str], dict[str, Rejection]]
 PATHS: list[tuple[list[str], Selected]] = [
     (["flat"], (["flat"], {})),
     (["discs"], (["discs"], {})),
     (["discs/CD1"], (["discs/CD1"], {})),
-    (["mixed"], ([], {"mixed": TOO_DEEP})),
+    (["mixed"], ([], {"mixed": TooDeep()})),
     (["deep"], (["deep/box"], {})),
     (
         ["discs", "discs/CD1"],
-        (["discs"], {"discs/CD1": "it is inside the release {discs}"}),
+        (["discs"], {"discs/CD1": InsideRelease(Path("discs"))}),
     ),
-    (["f*", "*ed"], (["flat", "received"], {"mixed": TOO_DEEP})),
+    (["f*", "*ed"], (["flat", "received"], {"mixed": TooDeep()})),
 ]
 
 
@@ -107,11 +113,13 @@ PATHS: list[tuple[list[str], Selected]] = [
 def test_a_path_that_is_a_release_is_that_release(
     downloads: Path,
     names: list[str],
-    expected: tuple[list[str], dict[str, str]],
+    expected: Selected,
 ) -> None:
     releases, rejected = expected
     formatted = {
-        key: reason.format(discs=downloads / "discs")
+        key: InsideRelease(downloads / reason.outer)
+        if isinstance(reason, InsideRelease)
+        else reason
         for key, reason in rejected.items()
     }
     paths = [downloads / name for name in names]

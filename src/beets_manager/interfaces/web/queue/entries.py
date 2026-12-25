@@ -6,6 +6,7 @@ from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.workflows.identify import unmatched
 
 if TYPE_CHECKING:
+    from beets_manager.actions.import_.admission import Unchanged, Unreadable
     from beets_manager.actions.import_.apply import AlbumChanges
     from beets_manager.core.albums.album import AlbumImport
     from beets_manager.core.library.backend import ChosenFile
@@ -38,7 +39,7 @@ class Entry:
     album: AlbumImport | None = None
     changes: AlbumChanges | None = None
     choice: Choice | None = None
-    refused: str = ""
+    refused: Unchanged | Unreadable | None = None
     stripped: dict[Path, tuple[str, ...]] = field(
         default_factory=dict[Path, tuple[str, ...]]
     )

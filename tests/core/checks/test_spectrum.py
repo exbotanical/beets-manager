@@ -3,9 +3,11 @@ import math
 import numpy as np
 import pytest
 
+from beets_manager.core.checks.details import LowpassCutoff, detail_text
 from beets_manager.core.checks.spectrum import (
     SILENT_DBFS,
     BandAccumulator,
+    Cutoff,
     CutoffThresholds,
     band_levels_dbfs,
     find_cutoff,
@@ -26,9 +28,13 @@ SPECTRA = [
 ]
 
 
+def _text(cutoff: Cutoff) -> str:
+    return detail_text(LowpassCutoff(drop_db=cutoff.drop_db, edge_hz=cutoff.edge_hz))
+
+
 def test_cutoff() -> None:
     found = [find_cutoff(levels, EDGES, rate, THRESHOLDS) for rate, levels in SPECTRA]
-    rendered = "".join(f"[{cutoff.describe() if cutoff else ''}]" for cutoff in found)
+    rendered = "".join(f"[{_text(cutoff) if cutoff else ''}]" for cutoff in found)
     assert rendered == "[][52 dB drop at 17 kHz][][][54 dB drop at 18 kHz][]"
 
 
@@ -57,7 +63,7 @@ def test_a_cutoff_is_a_drop_that_no_band_above_recovers_from(
     levels: tuple[float, ...], expected: str | None
 ) -> None:
     cutoff = find_cutoff(levels, EDGES, 44100, THRESHOLDS)
-    assert (cutoff.describe() if cutoff else None) == expected
+    assert (_text(cutoff) if cutoff else None) == expected
 
 
 def _sine(

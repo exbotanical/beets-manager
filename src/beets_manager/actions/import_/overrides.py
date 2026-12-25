@@ -6,6 +6,7 @@ from music_manager_runtime.transaction import Phase, PhaseKind
 from beets_manager.actions.import_.measurements import item_sources
 from beets_manager.actions.import_.phase import AlbumRun, AlbumState
 from beets_manager.core.checks.checks import Severity, TranscodeCheck
+from beets_manager.core.checks.details import detail_text
 from beets_manager.core.checks.overrides import (
     OVERRIDES_FIELD,
     Justified,
@@ -15,6 +16,7 @@ from beets_manager.core.checks.overrides import (
     suggestion,
     with_lines,
 )
+from beets_manager.core.discs.verification import evidence_text
 from beets_manager.core.library.backend import AlbumAdded
 from beets_manager.core.plan.components.checks import CheckResult
 from beets_manager.core.plan.components.discs import TranscodeResult
@@ -46,7 +48,7 @@ def justified(verdict: Verdict, day: date, justify: Justify) -> tuple[Justified,
                 day=day,
                 check=name,
                 path=failure.path,
-                detail=failure.detail,
+                detail=detail_text(failure.detail),
                 justification=reason,
                 key=failure.key,
             )
@@ -63,7 +65,7 @@ def suggested_justification(plan: Plan, name: str) -> str | None:
     failures = _failures(plan, name)
     if not failures:
         return None
-    details = [failure.detail for failure in failures]
+    details = [detail_text(failure.detail) for failure in failures]
     return suggestion(name, details, len(plan.release.files))
 
 
@@ -75,13 +77,13 @@ def disc_verified(plan: Plan, day: date) -> tuple[Justified, ...]:
     result = plan.result(TranscodeResult)
     if result is None or not result.verified:
         return ()
-    evidence = {disc.folder: disc.detail for disc in result.discs}
+    evidence = {disc.folder: evidence_text(disc.evidence) for disc in result.discs}
     return tuple(
         Justified(
             day=day,
             check=TranscodeCheck.name,
             path=finding.path,
-            detail=finding.detail,
+            detail=detail_text(finding.detail),
             justification=evidence[finding.path.parent],
             key=finding.key,
         )

@@ -13,8 +13,8 @@ from music_manager_runtime.scan import PathPatterns
 from music_manager_runtime.signals import ShutdownController
 
 from beets_manager.actions.import_.strip import (
-    FAILED_TEST,
     Kept,
+    StripFailure,
     Stripped,
     flac_stripper,
 )
@@ -22,6 +22,7 @@ from beets_manager.common.dirs import BeetsManagerDirs
 from beets_manager.common.tools import Tool
 from beets_manager.core.checks.flacfile import UNSET_MD5, streaminfo_md5
 from beets_manager.core.checks.suite import CheckSuite
+from beets_manager.workflows.console.render import finding_line
 from beets_manager.workflows.context import AppContext
 from beets_manager.workflows.engines import check_engine
 from tests.audio import apev2, id3v1, id3v2
@@ -71,7 +72,7 @@ def _check(
         suite = CheckSuite.from_settings(settings.check).select(checks)
         engine = check_engine(context, suite)
         report = engine.check(engine.scan([root], PathPatterns(())))
-    return [finding.render().replace(f"{root}/", "") for finding in report.findings]
+    return [finding_line(f).replace(f"{root}/", "") for f in report.findings]
 
 
 @pytest.fixture
@@ -247,7 +248,7 @@ def test_a_copy_that_fails_the_flac_test_keeps_the_original(
         path, lambda _: None
     )
     assert (outcome, path.read_bytes() == data, sorted(album.iterdir())) == (
-        Kept(("ID3v1",), FAILED_TEST),
+        Kept(("ID3v1",), StripFailure.FLAC_TEST),
         True,
         [path],
     )

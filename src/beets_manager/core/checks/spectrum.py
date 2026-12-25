@@ -22,9 +22,6 @@ class Cutoff:
     drop_db: float
     edge_hz: int
 
-    def describe(self) -> str:
-        return f"{math.trunc(self.drop_db)} dB drop at {self.edge_hz // 1000} kHz"
-
 
 @dataclass(frozen=True, slots=True)
 class CutoffThresholds:

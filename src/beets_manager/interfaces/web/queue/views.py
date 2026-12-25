@@ -2,15 +2,20 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 from beets_manager.actions.import_.overrides import suggested_justification
-from beets_manager.actions.import_.questions import Decision, describe_replaced
+from beets_manager.actions.import_.questions import (
+    Decision,
+    replaced_album,
+    replaced_text,
+)
 from beets_manager.actions.import_.replacement import kept_in_place
 from beets_manager.common.text import label
 from beets_manager.core.checks.checks import overridable
+from beets_manager.core.checks.details import detail_text
 from beets_manager.core.library.retag import TagChange
 from beets_manager.core.plan.component import Result
 from beets_manager.core.plan.components.checks import CheckResult
 from beets_manager.core.plan.components.lookups import MatchResult
-from beets_manager.core.plan.plan import Blocked, NotRun, passed
+from beets_manager.core.plan.plan import Blocked, NotRun, not_accepted, passed
 from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.interfaces.web.candidates import candidate_view
 from beets_manager.interfaces.web.labels import name_label, release_key, text_label
@@ -33,7 +38,7 @@ from beets_manager.interfaces.web.models import (
     TagRowView,
 )
 from beets_manager.interfaces.web.queue.entries import section
-from beets_manager.workflows.session import refusal_reason
+from beets_manager.workflows.console.outcomes import failure_text, skip_text
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -180,10 +185,10 @@ def field_values(value: FieldValue) -> list[str]:
 def _reason(entry: Entry) -> str:
     planned = entry.planned
     if isinstance(planned, Unplanned):
-        return text_label(planned.reason)
-    if entry.refused:
-        return text_label(entry.refused)
-    return "" if planned.accepted else text_label(refusal_reason(planned))
+        return text_label(skip_text(planned.reason))
+    if entry.refused is not None:
+        return text_label(skip_text(entry.refused))
+    return "" if planned.accepted else text_label(skip_text(not_accepted(planned)))
 
 
 def component_views(
@@ -223,7 +228,7 @@ def _detail(state: State) -> str:
         case Blocked(by=by):
             return by
         case Result() if not state.passed:
-            return text_label(state.reason)
+            return text_label(failure_text(state))
         case _:
             return ""
 
@@ -235,7 +240,7 @@ def _findings(state: State) -> list[FindingView]:
         FindingView(
             severity=finding.severity,
             path=label(finding.path),
-            detail=text_label(finding.detail),
+            detail=text_label(detail_text(finding.detail)),
         )
         for finding in state.findings
     ]
@@ -370,7 +375,7 @@ def _replacement(
     kept = kept_in_place(library, replacement)
     target = changes.replaced_target
     return ReplacementView(
-        album=text_label(describe_replaced(library, replacement)),
+        album=text_label(replaced_text(replaced_album(library, replacement))),
         folder=label(replacement.folder),
         moved_to=None if kept or target is None else label(target),
         kept_in_place=kept,

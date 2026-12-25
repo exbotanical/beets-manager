@@ -4,17 +4,17 @@ from typing import TYPE_CHECKING
 import pytest
 from beets.library import Item, Library
 
-from beets_manager.core.library.backend import SourceFailure
 from beets_manager.core.lookup.groups import GroupLookup, Version
 from beets_manager.core.lookup.sources import Sources
 from tests.audio import vorbis_comments, write_flac
 from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack
-from tests.sources import DISCOGS_SOURCES, TEST_SOURCES, FakeGroups
+from tests.sources import DISCOGS_SOURCES, TEST_SOURCES, FakeGroups, source_error
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from beets_manager.adapters.beets.rematch import BeetsRematcher
+    from beets_manager.core.library.backend import SourceFailure
     from beets_manager.core.library.rematch import AlbumRematch
     from tests.beets_env import BeetsEnv
 
@@ -111,7 +111,7 @@ def _outcome(result: AlbumRematch) -> tuple[bool | None, str | None, bool]:
             (False, None, True),
         ),
         ({"g1": (VINYL, CD)}, [], False, (False, None, True)),
-        ({"g1": SourceFailure("timed out")}, [], False, (None, None, True)),
+        ({"g1": source_error("timed out")}, [], False, (None, None, True)),
     ],
     ids=[
         "vinyl-rematched-to-cd",
@@ -249,7 +249,7 @@ def _poorly_named(album_id: str) -> FakeRelease:
             [_release("rel-cd", (*TITLES, "Glockenspiels"))],
             (None, None, True),
         ),
-        ("group:g1", {"g1": SourceFailure("timed out")}, [], (None, None, True)),
+        ("group:g1", {"g1": source_error("timed out")}, [], (None, None, True)),
         ("group:g1", {"g1": ()}, [], (None, None, True)),
     ],
     ids=[

@@ -168,7 +168,10 @@ depends on. The fingerprint covers the path, size, and modification time of each
 file under the release. A result is fresh while its key is unchanged; a command
 runs only the components without a fresh result. Any change to a release's files makes
 its plan stale, and every component runs again; a change of a match runs
-`completeness` and `library` again. A check component's version includes the
+`completeness` and `library` again. `library` also runs again in each command that
+runs components, since the library changes apart from the release; it reads the
+library and looks nothing up, and `status` shows its last result. A check
+component's version includes the
 `[check]` settings, and its verdict comes from the measurements that the
 measurement cache keeps per file content, so a change of a setting judges each
 file again without measuring it again. A failure that a metadata source error

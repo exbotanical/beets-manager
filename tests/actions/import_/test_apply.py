@@ -15,6 +15,7 @@ from music_manager_runtime.signals import ShutdownController
 from music_manager_runtime.testing import Recording
 from pydantic import TypeAdapter
 
+from beets_manager.actions.import_.admission import ChangedSincePlan
 from beets_manager.actions.import_.apply import (
     AlbumStage,
     ApplyService,
@@ -687,8 +688,8 @@ def test_a_failed_album_is_rolled_back_and_the_next_album_follows(
             "beets-manager: imported 1 album; skipped 1; failed 1 in T s",
             f"  {partial}: it is incomplete",
             (
-                f"  {drumming}: failed: beets did not import {drumming} as planned:"
-                " not imported"
+                f"  {drumming}: failed: beets skipped it: no candidate has the"
+                " release ID rel-drumming; beets offered none"
             ),
         ],
         ["Music for 18 Musicians"],
@@ -943,7 +944,7 @@ def test_progress_counts_each_file_copied_and_tagged(tmp_path: Path) -> None:
     progress.begin("album 1/1: copying and tagging", 2, 30)
     importer = ProgressImporter(CopyingImporter(tmp_path), progress)
     request = ImportRequest(tmp_path, "rel", {}, None)
-    importer.import_album(request, lambda event: events.append(event.kind))
+    _ = importer.import_album(request, lambda event: events.append(event.kind))
     snapshot = progress.snapshot()
     assert (events, snapshot.files_done, snapshot.bytes_done) == (
         ["item_copied", "item_written", "item_copied", "item_written"],
@@ -1285,7 +1286,7 @@ def test_the_album_listener_hears_each_album_s_start_and_outcome(
         scenario.transaction([], lambda: None),
         ProgressState(),
         ShutdownController(lambda _: None),
-        lambda a: "it changed" if a.folder == vanished.folder else None,
+        lambda a: ChangedSincePlan() if a.folder == vanished.folder else None,
         lambda folder, stage: heard.append((folder, stage)),
     )
     _ = service.apply([Decision(a, "noise", ()) for a in (vanished, album, gone)])

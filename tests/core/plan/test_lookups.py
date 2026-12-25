@@ -11,16 +11,21 @@ from beets_manager.core.library.backend import (
     AssignedFile,
     Candidate,
     MatchReport,
+    NoCandidates,
     NoMatch,
     PlannedFile,
     PlannedTags,
+    SourceError,
+    SourceFailed,
     SourceFailure,
     Track,
 )
-from beets_manager.core.plan.component import Result, Store
+from beets_manager.core.plan.component import Result, Status, Store
 from beets_manager.core.plan.components.lookups import (
     CompletenessComponent,
+    CompletenessResult,
     LibraryComponent,
+    LibraryResult,
     Lookup,
     MatchComponent,
     SourceErrors,
@@ -28,6 +33,7 @@ from beets_manager.core.plan.components.lookups import (
 from beets_manager.core.plan.plan import Blocked, NotRun, Plan, Skipped
 from beets_manager.core.plan.runner import ComponentRunner
 from beets_manager.core.plan.store import ResultStore
+from beets_manager.workflows.console.outcomes import failure_text, skip_text
 from tests.core.plan.fakes import Counting, release
 from tests.fakes import FakeLibrary, album_record
 
@@ -71,7 +77,9 @@ def _report(
         release_genres=(),
         existing=existing,
         duplicates=duplicates,
+        duplicate_fields=("albumartist", "album"),
         duplicate_key=("A", "B"),
+        release_field="mb_albumid",
         minimum_similarity=0.75,
     )
 
@@ -162,8 +170,9 @@ def _lookup(
 
 
 def _shown(plan: Plan | Skipped, *names: str) -> tuple[str, ...]:
+    """Return each component's state as the command line words it."""
     if isinstance(plan, Skipped):
-        return (plan.reason,)
+        return (skip_text(plan.reason),)
     shown: list[str] = []
     for name in names:
         state = plan.states[name]
@@ -173,7 +182,7 @@ def _shown(plan: Plan | Skipped, *names: str) -> tuple[str, ...]:
             case NotRun():
                 shown.append("not run")
             case Result():
-                shown.append(f"{state.status.value}: {state.reason}")
+                shown.append(f"{state.status.value}: {failure_text(state)}")
     return tuple(shown)
 
 
@@ -217,9 +226,10 @@ def test_only_a_run_with_the_same_id_reuses_a_forced_match(
 
 def test_a_match_failed_by_a_source_error_is_looked_up_again(tmp_path: Path) -> None:
     one = release(tmp_path / "one")
-    error = NoMatch("metadata source error: down", ("MusicBrainz",))
+    down = SourceError(source="MusicBrainz", message="down")
+    error = NoMatch(SourceFailed(failure=SourceFailure(problem=down)), ("MusicBrainz",))
     _ = _plans(tmp_path, [one], _lookup({"one": error}))
-    plans = _plans(tmp_path, [one], _lookup({"one": NoMatch("no candidates")}))
+    plans = _plans(tmp_path, [one], _lookup({"one": NoMatch(NoCandidates())}))
     assert _shown(plans["one"], *LOOKUPS) == (
         "fail: no candidates",
         "blocked by match",
@@ -245,7 +255,7 @@ def test_lookups_stop_after_a_source_fails_on_releases_in_a_row(
     names = [f"r{index}" for index in range(len(failed))]
     releases = [release(tmp_path / name) for name in names]
     outcomes: dict[str, MatchOutcome] = {
-        name: NoMatch("error", sources) if sources else _report(tmp_path / name)
+        name: NoMatch(NoCandidates(), sources) if sources else _report(tmp_path / name)
         for name, sources in zip(names, failed, strict=True)
     }
     errors = SourceErrors(2)
@@ -270,7 +280,11 @@ def test_lookups_stop_after_a_source_fails_on_releases_in_a_row(
             TRACKS,
             "fail: 2 files match no track of the release",
         ),
-        ((), SourceFailure("timeout"), "fail: MusicBrainz lookup failed: timeout"),
+        (
+            (),
+            SourceFailure(problem=SourceError(source="MusicBrainz", message="timeout")),
+            "fail: MusicBrainz lookup failed: timeout",
+        ),
     ],
     ids=["missing-track", "extra-files", "source-error"],
 )
@@ -322,4 +336,48 @@ def test_two_library_albums_that_block_a_release_keep_it_out(tmp_path: Path) -> 
     plans = _plans(tmp_path, [one], lookup)
     assert _shown(plans["one"], "library")[0].startswith(
         "fail: 2 library albums block it"
+    )
+
+
+def test_completeness_keeps_the_release_s_tracks_and_the_missing_ones(
+    tmp_path: Path,
+) -> None:
+    one = release(tmp_path / "one", "01.flac", "02.flac")
+    third = Track(disc=1, number=3, title="Three")
+    report = _report(one.path, unassigned=(Path("bonus.flac"),))
+    lookup = _lookup({"one": report}, {"rel-1": (*TRACKS, third)})
+    plan = _plans(tmp_path, [one], lookup)["one"]
+    assert isinstance(plan, Plan)
+    assert plan.states["completeness"] == CompletenessResult(
+        status=Status.FAILED,
+        tracks=(*TRACKS, third),
+        missing=(third,),
+        unassigned=1,
+    )
+
+
+def test_an_album_added_after_a_cached_match_blocks_the_next_plan(
+    tmp_path: Path,
+) -> None:
+    one = release(tmp_path / "one", "01.flac", "02.flac")
+    matcher = FakeMatcher({"one": _report(one.path)})
+    catalog = FakeCatalog({"rel-1": TRACKS})
+    library = FakeLibrary.of(LIBRARY, [])
+    first = _plans(tmp_path, [one], Lookup(library, matcher, catalog))["one"]
+    added = album_record(9, "A", "B", LIBRARY / "A/B")
+    later = FakeLibrary.of(LIBRARY, [added])
+    second = _plans(tmp_path, [one], Lookup(later, matcher, catalog))["one"]
+    assert isinstance(first, Plan)
+    assert isinstance(second, Plan)
+    assert (
+        first.states["library"],
+        second.states["library"],
+        matcher.asked,
+    ) == (
+        LibraryResult(status=Status.PASSED),
+        LibraryResult(
+            status=Status.PASSED,
+            replacement=Replacement(album_id=9, folder=LIBRARY / "A/B"),
+        ),
+        [None],
     )

@@ -4,11 +4,17 @@ from typing import TYPE_CHECKING
 import pytest
 from music_manager_runtime.signals import ShutdownController
 
-from beets_manager.core.plan.component import Result, Store
+from beets_manager.core.plan.component import (
+    ChangedWhileChecked,
+    DamagedCache,
+    Gone,
+    Loss,
+    Store,
+)
 from beets_manager.core.plan.plan import Blocked, NotRun, Plan, Skipped
 from beets_manager.core.plan.runner import ComponentRunner
 from beets_manager.core.plan.store import ResultStore
-from tests.core.plan.fakes import Counting, release
+from tests.core.plan.fakes import Counting, RunResult, release
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -18,7 +24,7 @@ if TYPE_CHECKING:
     from beets_manager.core.plan.plan import State
     from beets_manager.core.releases.release import Release
 
-type Shown = dict[str, dict[str, str] | str]
+type Shown = dict[str, dict[str, str] | Loss]
 
 
 def _runner(
@@ -49,8 +55,10 @@ def _shown(state: State) -> str:
             return f"blocked by {by}"
         case NotRun():
             return "not run"
-        case Result(status=status, reason=reason):
-            return f"{status.value} {reason}"
+        case RunResult(status=status, run=run):
+            return f"{status.value} {run}"
+        case _:
+            raise TypeError(state)
 
 
 def _states(planned: Iterable[Plan | Skipped]) -> Shown:
@@ -185,7 +193,7 @@ def test_a_release_that_vanishes_or_is_lost_is_skipped_alone(tmp_path: Path) -> 
     lost = release(tmp_path / "lost")
     kept = release(tmp_path / "kept")
     check, match, completeness = _chain()
-    check.lost = {"lost": "its files changed while they were checked"}
+    check.lost = {"lost": ChangedWhileChecked()}
 
     def remove_gone(current: Release) -> None:
         if current.path == gone.path:
@@ -196,8 +204,8 @@ def test_a_release_that_vanishes_or_is_lost_is_skipped_alone(tmp_path: Path) -> 
     match.meanwhile = remove_gone
     runner = _runner(tmp_path, [check, match, completeness])
     assert _run(runner, [gone, lost, kept]) == {
-        "lost": "its files changed while they were checked",
-        "gone": "it no longer exists",
+        "lost": ChangedWhileChecked(),
+        "gone": Gone(),
         "kept": _all("pass first"),
     }
 
@@ -212,10 +220,7 @@ def test_a_damaged_cache_file_skips_only_its_release(
     file.parent.mkdir(parents=True)
     _ = file.write_bytes(damaged)
     planned = _run(_runner(tmp_path, _chain()), [one, two])
-    reason = (
-        f"its cache file {file} cannot be read; delete it to plan the release again"
-    )
-    assert planned == {"one": reason, "two": _all("pass first")}
+    assert planned == {"one": DamagedCache(file), "two": _all("pass first")}
 
 
 def test_a_cached_result_that_no_longer_validates_is_damaged(tmp_path: Path) -> None:
@@ -224,9 +229,7 @@ def test_a_cached_result_that_no_longer_validates_is_damaged(tmp_path: Path) -> 
     file = ResultStore(tmp_path / "cache/checks").path(one.path)
     _ = file.write_text(file.read_text().replace('"pass"', '"maybe"'))
     planned = _run(_runner(tmp_path, _chain()), [one])
-    assert planned["one"] == (
-        f"its cache file {file} cannot be read; delete it to plan the release again"
-    )
+    assert planned["one"] == DamagedCache(file)
 
 
 def test_a_cache_file_of_another_schema_reads_as_empty(tmp_path: Path) -> None:

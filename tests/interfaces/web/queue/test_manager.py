@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 import pytest
 from music_manager_runtime.lock import Flock
 
-from beets_manager.actions.import_.admission import CHANGED, GONE
 from beets_manager.core.checks.checks import Severity
 from beets_manager.interfaces.web.models import (
     PLANNING_STATES,
@@ -230,7 +229,7 @@ def test_a_folder_imported_elsewhere_while_the_lock_is_held_is_skipped(
         wait_for(lambda: job.reason == LOCKED)
         shutil.rmtree(folder)
     wait_for(lambda: job.state is JobState.SKIPPED)
-    assert (job.reason, _albums(web)) == (GONE, [])
+    assert (job.reason, _albums(web)) == ("it no longer exists", [])
 
 
 def test_a_release_changed_after_its_review_is_skipped(web: WebHarness) -> None:
@@ -240,7 +239,11 @@ def test_a_release_changed_after_its_review_is_skipped(web: WebHarness) -> None:
     with (folder / "01.flac").open("ab") as handle:
         _ = handle.write(b"\0")
     _imported(services, job)
-    assert (_albums(web), job.state, job.reason) == ([], JobState.SKIPPED, CHANGED)
+    assert (_albums(web), job.state, job.reason) == (
+        [],
+        JobState.SKIPPED,
+        "its files changed since its plan",
+    )
 
 
 @pytest.mark.parametrize("listed", [False, True], ids=["unset", "file"])

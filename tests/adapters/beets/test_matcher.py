@@ -10,11 +10,14 @@ from beets_manager.core.library.backend import (
     AssignedFile,
     Candidate,
     MatchReport,
+    NoCandidates,
     NoMatch,
     PathSegment,
     PlannedFile,
+    SourceFailed,
     SourceFailure,
     Track,
+    UnreadableFiles,
 )
 from beets_manager.core.library.retag import TagChange
 from beets_manager.core.lookup.groups import GroupLookup, Version
@@ -22,7 +25,13 @@ from beets_manager.core.lookup.sources import SOURCES, Sources
 from tests.audio import write_flac
 from tests.beets_env import AlbumSpec
 from tests.plugins.fakesource import FakeCatalog, FakeRelease, FakeTrack
-from tests.sources import DISCOGS_SOURCES, NO_GROUPS, TEST_SOURCES, FakeGroups
+from tests.sources import (
+    DISCOGS_SOURCES,
+    NO_GROUPS,
+    TEST_SOURCES,
+    FakeGroups,
+    source_error,
+)
 
 if TYPE_CHECKING:
     from beets_manager.adapters.beets.matcher import BeetsMatcher
@@ -267,27 +276,36 @@ def test_search_ranks_candidates(beets_env: BeetsEnv, tmp_path: Path) -> None:
 
 UNREACHABLE = FakeCatalog(releases=[DRUMMING], unreachable=True)
 FAILED = ("FakeSource",)
-SOURCE_ERROR = "metadata source error:"
 REFUSED = "connection refused"
+NO_CANDIDATES = NoMatch(NoCandidates())
 
 
 @pytest.mark.parametrize(
     ("catalog", "release_id", "expected"),
     [
-        (FakeCatalog(), "rel-drumming", NoMatch("no candidates")),
-        (FakeCatalog(), None, NoMatch("no candidates")),
+        (FakeCatalog(), "rel-drumming", NO_CANDIDATES),
+        (FakeCatalog(), None, NO_CANDIDATES),
         (
             UNREACHABLE,
             "rel-drumming",
             NoMatch(
-                f"{SOURCE_ERROR} Error in 'FakeSource.albums_for_ids': {REFUSED}",
+                SourceFailed(
+                    failure=source_error(
+                        f"Error in 'FakeSource.albums_for_ids': {REFUSED}"
+                    )
+                ),
                 FAILED,
             ),
         ),
         (
             UNREACHABLE,
             None,
-            NoMatch(f"{SOURCE_ERROR} Error searching FakeSource: {REFUSED}", FAILED),
+            NoMatch(
+                SourceFailed(
+                    failure=source_error(f"Error searching FakeSource: {REFUSED}")
+                ),
+                FAILED,
+            ),
         ),
     ],
     ids=["no-release", "search-finds-none", "lookup-error", "search-error"],
@@ -309,7 +327,7 @@ def test_candidates_of_a_source_that_is_not_registered_do_not_count(
 ) -> None:
     beets_env.write_releases(FakeCatalog(releases=[DRUMMING]))
     _, matcher = _scratch(beets_env, tmp_path, Sources.of(SOURCES))
-    assert matcher.match(_folder(beets_env), "rel-drumming") == NoMatch("no candidates")
+    assert matcher.match(_folder(beets_env), "rel-drumming") == NO_CANDIDATES
 
 
 def test_unreadable_file_is_an_error(beets_env: BeetsEnv, tmp_path: Path) -> None:
@@ -319,7 +337,7 @@ def test_unreadable_file_is_an_error(beets_env: BeetsEnv, tmp_path: Path) -> Non
     _, matcher = _scratch(beets_env, tmp_path)
     outcome = matcher.match([folder / "01.flac"], None)
     assert isinstance(outcome, NoMatch)
-    assert outcome.reason.startswith("error: ")
+    assert isinstance(outcome.reason, UnreadableFiles)
 
 
 def test_library_albums_of_the_release_and_duplicates(
@@ -468,7 +486,7 @@ CASSETTE = Version("rel-cassette", ("Cassette",))
     [
         ({"releasegroup_id": "g1"}, {"g1": (CASSETTE, ON_VINYL)}, True),
         ({"releasegroup_id": "g1"}, {"g1": (CASSETTE, ON_CD)}, False),
-        ({"releasegroup_id": "g1"}, {"g1": SourceFailure("timed out")}, False),
+        ({"releasegroup_id": "g1"}, {"g1": source_error("timed out")}, False),
         ({"media": "Cassette"}, {}, True),
         ({"media": "Digital Media"}, {}, False),
         ({}, {}, False),

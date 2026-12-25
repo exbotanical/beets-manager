@@ -6,7 +6,11 @@ from beetsplug.discogs import CONNECTION_ERRORS, DiscogsPlugin
 from beetsplug.musicbrainz import MusicBrainzPlugin
 from discogs_client import Master
 
-from beets_manager.core.library.backend import SourceFailure
+from beets_manager.core.library.backend import (
+    GroupUnlisted,
+    NoReleaseGroups,
+    SourceFailure,
+)
 from beets_manager.core.lookup.groups import Version
 
 if TYPE_CHECKING:
@@ -44,8 +48,11 @@ def _list(source: MetadataSource, group_id: str) -> tuple[Version, ...] | Source
         if isinstance(plugin, MusicBrainzPlugin):
             return _musicbrainz_versions(plugin, group_id)
     except (*CONNECTION_ERRORS, requests.RequestException) as error:
-        return SourceFailure(f"{source.label} lists no releases of {group_id}: {error}")
-    return SourceFailure(f"{source.label} has no release groups")
+        unlisted = GroupUnlisted(
+            source=source.label, group_id=group_id, error=str(error)
+        )
+        return SourceFailure(problem=unlisted)
+    return SourceFailure(problem=NoReleaseGroups(source=source.label))
 
 
 def _discogs_versions(plugin: DiscogsPlugin, master_id: str) -> tuple[Version, ...]:

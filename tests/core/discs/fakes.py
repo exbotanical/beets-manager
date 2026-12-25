@@ -13,7 +13,9 @@ from beets_manager.core.discs.databases import (
     accuraterip_path,
     ctdb_toc,
 )
+from beets_manager.core.discs.evidence import AccurateRipAbsent, CtdbMatch
 from beets_manager.core.discs.toc import SECTOR_FRAMES, Toc
+from beets_manager.core.discs.verification import Answers
 from tests.fakes import piped
 from tests.transcodes import CUTOFF_PCM
 
@@ -166,6 +168,10 @@ RIP_TOC = file_toc(20, 21)
 RIP_V1, RIP_V2, RIP_CTDB = reference_crcs(b"".join(RIP_TRACKS), [0, 20 * SECTOR_FRAMES])
 CONFIRMING_CTDB = {ctdb_toc(RIP_TOC): (ctdb_entry(RIP_TOC, RIP_CTDB, 3),)}
 CONFIRMING_DETAIL = "CTDB 42 confidence 3, 2/2 tracks; AccurateRip has no entry"
+CONFIRMING_EVIDENCE = Answers(
+    ctdb=CtdbMatch(entry="42", confidence=3, matched=2, tracks=2),
+    accuraterip=AccurateRipAbsent(),
+)
 VERIFYING = "check.transcode_disc_verification = true"
 PROBE_FLAC = b'{"streams": [{"codec_name": "flac", "sample_rate": "44100"}]}'
 

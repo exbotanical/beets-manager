@@ -5,8 +5,14 @@ import pytest
 
 from beets_manager.core.albums.album import Proposed
 from beets_manager.core.albums.proposals import (
+    BelowThreshold,
+    Blockers,
     GenreSource,
     LibraryAlbums,
+    ManyBlocking,
+    OutsideLibrary,
+    Relation,
+    SplitAlbum,
     Tally,
     Unreplaceable,
     album_proposals,
@@ -46,7 +52,9 @@ REPORT = MatchReport(
     release_genres=(),
     existing=(),
     duplicates=(),
+    duplicate_fields=("albumartist", "album"),
     duplicate_key=("A", "B"),
+    release_field="mb_albumid",
     minimum_similarity=0.75,
 )
 
@@ -416,10 +424,7 @@ def _item(item_id: int, path: Path) -> ItemRecord:
 
 ONE_FOLDER = [_item(1, OLD_FOLDER / "01.mp3"), _item(2, OLD_FOLDER / "02.mp3")]
 OTHER = album_record(8, "X", "Y", LIBRARY / "X/Y")
-IS_IN = "the release is already in the library at /lib/Old Artist/replacing"
-DUPLICATE = "beets would skip it as a duplicate of /lib/Old Artist/replacing"
-CANNOT = ", which cannot be replaced, because its"
-BOTH = "/lib/Old Artist/replacing, /lib/X/Y"
+EXISTING, DUPLICATE = Relation.EXISTING, Relation.DUPLICATE
 
 
 @pytest.mark.parametrize(
@@ -433,31 +438,26 @@ BOTH = "/lib/Old Artist/replacing, /lib/X/Y"
             (OLD,),
             (OTHER,),
             ONE_FOLDER,
-            f"2 library albums block it, and only one can be replaced: {BOTH}",
+            ManyBlocking(albums=(OLD_FOLDER, LIBRARY / "X/Y")),
         ),
         (
             (OLD,),
             (),
             [*ONE_FOLDER, _item(3, LIBRARY / "Elsewhere/03.mp3")],
-            f"{IS_IN}{CANNOT} files are in 2 folders",
+            SplitAlbum(album=OLD_FOLDER, relation=EXISTING, folders=2),
         ),
-        (
-            (),
-            (OLD,),
-            [],
-            f"{DUPLICATE}{CANNOT} files are in 0 folders",
-        ),
+        ((), (OLD,), [], SplitAlbum(album=OLD_FOLDER, relation=DUPLICATE, folders=0)),
         (
             (OLD,),
             (),
             [_item(1, Path("/outside/01.mp3"))],
-            f"{IS_IN}{CANNOT} folder is not a folder inside /lib",
+            OutsideLibrary(album=OLD_FOLDER, relation=EXISTING, library=LIBRARY),
         ),
         (
             (),
             (OLD,),
             [_item(1, LIBRARY / "01.mp3")],
-            f"{DUPLICATE}{CANNOT} folder is not a folder inside /lib",
+            OutsideLibrary(album=OLD_FOLDER, relation=DUPLICATE, library=LIBRARY),
         ),
     ],
 )
@@ -465,18 +465,16 @@ def test_replacement_target(
     existing: tuple[AlbumRecord, ...],
     duplicates: tuple[AlbumRecord, ...],
     items: list[ItemRecord],
-    expected: AlbumRecord | str | None,
+    expected: AlbumRecord | Unreplaceable | None,
 ) -> None:
-    report = replace(REPORT, existing=existing, duplicates=duplicates)
-    target = replacement_target(report, (), lambda _: items, LIBRARY)
-    found = target.reason if isinstance(target, Unreplaceable) else target
-    assert found == expected
+    blockers = Blockers(existing, duplicates)
+    assert replacement_target(BEST, blockers, (), lambda _: items, LIBRARY) == expected
 
 
 CASE_FOLDED = album_record(7, "a", "b.", OLD_FOLDER)
 COMPATIBLE = album_record(7, "\N{FULLWIDTH LATIN CAPITAL LETTER A}", "B", OLD_FOLDER)
 OTHER_TITLE = album_record(7, "A", "B 2", OLD_FOLDER)
-SAME_NAME = f"it has the album artist and album of {OLD_FOLDER}"
+SAME_NAME = SplitAlbum(album=OLD_FOLDER, relation=Relation.SAME_NAME, folders=0)
 
 
 @pytest.mark.parametrize(
@@ -485,16 +483,19 @@ SAME_NAME = f"it has the album artist and album of {OLD_FOLDER}"
         (CASE_FOLDED, ONE_FOLDER, CASE_FOLDED),
         (COMPATIBLE, ONE_FOLDER, COMPATIBLE),
         (OTHER_TITLE, ONE_FOLDER, None),
-        (CASE_FOLDED, [], f"{SAME_NAME}{CANNOT} files are in 0 folders"),
+        (CASE_FOLDED, [], SAME_NAME),
     ],
     ids=["case-and-punctuation", "compatibility-form", "other-title", "unreplaceable"],
 )
 def test_an_album_of_the_same_name_blocks_the_release(
-    album: AlbumRecord, items: list[ItemRecord], expected: AlbumRecord | str | None
+    album: AlbumRecord,
+    items: list[ItemRecord],
+    expected: AlbumRecord | Unreplaceable | None,
 ) -> None:
-    target = replacement_target(REPORT, [album, OTHER], lambda _: items, LIBRARY)
-    found = target.reason if isinstance(target, Unreplaceable) else target
-    assert found == expected
+    target = replacement_target(
+        BEST, Blockers((), ()), [album, OTHER], lambda _: items, LIBRARY
+    )
+    assert target == expected
 
 
 @pytest.mark.parametrize(
@@ -504,13 +505,13 @@ def test_an_album_of_the_same_name_blocks_the_release(
         (
             replace(REPORT, candidates=(replace(BEST, similarity=0.5),)),
             False,
-            "best match 50.0% is below 75%",
+            BelowThreshold(similarity=0.5, threshold=0.75),
         ),
         (replace(REPORT, candidates=(replace(BEST, similarity=0.5),)), True, None),
     ],
 )
 def test_match_failure(
-    report: MatchReport, *, forced: bool, expected: str | None
+    report: MatchReport, *, forced: bool, expected: BelowThreshold | None
 ) -> None:
     assert match_failure(report, forced=forced) == expected
 

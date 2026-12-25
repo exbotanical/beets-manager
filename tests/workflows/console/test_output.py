@@ -12,7 +12,9 @@ from rich.console import Console
 
 from beets_manager.actions.import_.apply import FailedAlbum
 from beets_manager.common.dirs import BeetsManagerDirs
-from beets_manager.core.plan.component import Result, Spec, Status, Store
+from beets_manager.core.library.backend import NoCandidates
+from beets_manager.core.plan.component import Spec, Status, Store
+from beets_manager.core.plan.components.lookups import MatchResult
 from beets_manager.core.plan.plan import Plan, judge, skip_none
 from beets_manager.core.releases.release import Release
 from beets_manager.workflows.console import render
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
 
 FILE = Path("/music/a.flac")
 RED_BOLD = "\x1b[1;31m"
-SPEC = Spec("match", "1", Store.LOOKUPS, Result)
+SPEC = Spec("match", "1", Store.LOOKUPS, MatchResult)
 
 
 def _context(tmp_path: Path, output: Console, notices: Console) -> AppContext:
@@ -47,7 +49,7 @@ def _context(tmp_path: Path, output: Console, notices: Console) -> AppContext:
 
 
 def _failed() -> list[str | Text]:
-    failed = Result(status=Status.FAILED, reason="no candidates")
+    failed = MatchResult(status=Status.FAILED, failure=NoCandidates())
     plan = Plan(
         Release(Path("/downloads/x"), ()), (SPEC,), {"match": failed}, stale=False
     )

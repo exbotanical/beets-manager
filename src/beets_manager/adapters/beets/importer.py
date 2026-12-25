@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Protocol, override
 from beets import plugins
 from beets.autotag.match import AlbumMatch
 from beets.importer import Action, DuplicateAction, ImportSession, ImportTask
+from beets.library import Album
 from beets.plugins import BeetsPlugin
 from beets.util import unique_path
 from beetsplug.fetchart import IMAGE_EXTENSIONS
@@ -23,8 +24,11 @@ from beets_manager.core.library.backend import (
     AlbumAdded,
     AlbumImported,
     ArtSet,
+    DuplicateInLibrary,
     ItemCopied,
     ItemWritten,
+    LibraryAlbum,
+    NoPlannedCandidate,
 )
 
 if TYPE_CHECKING:
@@ -39,6 +43,7 @@ if TYPE_CHECKING:
         FieldValue,
         ImportEvent,
         ImportRequest,
+        ImportSkip,
     )
 
 RELAY_NAME = "beets_manager"
@@ -164,6 +169,7 @@ class PlannedImportSession(ImportSession):
         super().__init__(lib, None, [os.fsencode(folder)])
         self._release_id: str = release_id
         self._keep: frozenset[int] = keep
+        self.skipped: ImportSkip | None = None
 
     @override
     def should_resume(self, path: bytes) -> bool:
@@ -171,16 +177,13 @@ class PlannedImportSession(ImportSession):
 
     @override
     def choose_match(self, task: ImportTask) -> AlbumMatch | Action:
-        candidates = task.candidates or ()
-        return next(
-            (
-                match
-                for match in candidates
-                if isinstance(match, AlbumMatch)
-                and release_id_text(match.info.album_id) == self._release_id
-            ),
-            Action.SKIP,
-        )
+        matches = [m for m in task.candidates or () if isinstance(m, AlbumMatch)]
+        offered = tuple(release_id_text(match.info.album_id) for match in matches)
+        for match, release_id in zip(matches, offered, strict=True):
+            if release_id == self._release_id:
+                return match
+        self.skipped = NoPlannedCandidate(self._release_id, offered)
+        return Action.SKIP
 
     @override
     def choose_item(self, task: SingletonImportTask) -> TrackMatch | Action:
@@ -190,8 +193,11 @@ class PlannedImportSession(ImportSession):
     def get_duplicate_action(
         self, task: ImportTask, found_duplicates: list[AlbumOrItem]
     ) -> DuplicateAction:
-        found = {duplicate.id for duplicate in found_duplicates}
-        return DuplicateAction.KEEP if found <= self._keep else DuplicateAction.SKIP
+        others = [d for d in found_duplicates if d.id not in self._keep]
+        if not others:
+            return DuplicateAction.KEEP
+        self.skipped = DuplicateInLibrary(tuple(_library_album(d) for d in others))
+        return DuplicateAction.SKIP
 
 
 class ImportEventRelay(BeetsPlugin):
@@ -256,22 +262,33 @@ class BeetsAlbumImporter:
 
     def import_album(
         self, request: ImportRequest, observe: Callable[[ImportEvent], None]
-    ) -> None:
+    ) -> ImportSkip | None:
         relay = event_relay()
         config_view(("import", "search_ids")).set([request.release_id])
         library_dir = self._library.directory
         relay.album = AlbumObserver(request.fields, observe, library_dir)
         keep = frozenset(() if request.replacing is None else (request.replacing,))
+        session = PlannedImportSession(
+            self._library, request.folder, request.release_id, keep
+        )
         try:
-            PlannedImportSession(
-                self._library, request.folder, request.release_id, keep
-            ).run()
+            session.run()
             # beet sends this after its import command; a program of its own must.
             _ = plugins.send(
                 "import", lib=self._library, paths=[os.fsencode(request.folder)]
             )
         finally:
             relay.album = None
+        return session.skipped
+
+
+def _library_album(duplicate: AlbumOrItem) -> LibraryAlbum:
+    """Return a duplicate as a library album; an item names its artist and title."""
+    if isinstance(duplicate, Album):
+        names = (duplicate.albumartist, duplicate.album)
+    else:
+        names = (duplicate.artist, duplicate.title)
+    return LibraryAlbum(_identity(duplicate), *names, year=duplicate.year)
 
 
 def _identity(model: Row) -> int:

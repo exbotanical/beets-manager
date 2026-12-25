@@ -18,6 +18,7 @@ from beets_manager.core.cache.store import MeasurementCache
 from beets_manager.core.checks.engine import SCANNING, CheckEngine, CheckReport
 from beets_manager.core.checks.facts import AnalyzerRegistry, analyzer_types
 from beets_manager.core.checks.suite import CheckSuite
+from beets_manager.workflows.console.render import finding_line
 from tests.fakes import PipedRunner, analyzer_context, piped, version_recordings
 from tests.settings import isolated_settings
 
@@ -255,7 +256,7 @@ def _run(engine: CheckEngine, *roots: Path) -> CheckReport:
 
 
 def _lines(report: CheckReport, root: Path) -> list[str]:
-    return [finding.render().replace(f"{root}/", "") for finding in report.findings]
+    return [finding_line(f).replace(f"{root}/", "") for f in report.findings]
 
 
 @pytest.fixture

@@ -17,7 +17,7 @@ from beets_manager.actions.import_.replacement import replaced_target
 from beets_manager.actions.import_.scope import RunScope
 from beets_manager.adapters.beets.manual import BeetsManualSheets
 from beets_manager.core.lookup.sources import MANUAL
-from beets_manager.core.plan.plan import skip_all, skip_none
+from beets_manager.core.plan.plan import not_accepted, skip_all, skip_none
 from beets_manager.interfaces.cli.options import Excludes, Flag, SkipCheck
 from beets_manager.workflows.codes import ExitCode
 from beets_manager.workflows.console import render
@@ -41,7 +41,6 @@ from beets_manager.workflows.session import (
     apply_decisions,
     import_overlay,
     plan_releases,
-    refusal_reason,
     replan,
     share_scope,
     start_session,
@@ -220,7 +219,7 @@ def _apply(
     """
     for verdict in verdicts:
         if not verdict.accepted:
-            refusal = Refused(verdict.plan.release.path, refusal_reason(verdict))
+            refusal = Refused(verdict.plan.release.path, not_accepted(verdict))
             outcome.refused.append(refusal)
     accepted = [verdict for verdict in verdicts if verdict.accepted]
     context.shutdown.drain_notice = DRAIN_NOTICE

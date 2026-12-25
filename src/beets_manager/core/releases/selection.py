@@ -16,12 +16,31 @@ if TYPE_CHECKING:
 
     from beets_manager.core.releases.release import ReleaseScanner
 
-TOO_DEEP = "it has audio files more than one folder below it"
-NO_AUDIO = "it has no audio files"
-HOLDS_RELEASES = (
-    "its audio files are in folders not named as discs; give it as a PATH to"
-    " select each folder in it"
-)
+
+@dataclass(frozen=True, slots=True)
+class TooDeep:
+    """The folder has audio files more than one folder below it."""
+
+
+@dataclass(frozen=True, slots=True)
+class NoAudio:
+    """The folder has no audio files."""
+
+
+@dataclass(frozen=True, slots=True)
+class HoldsReleases:
+    """The folder's audio files are in folders that are not named as discs."""
+
+
+@dataclass(frozen=True, slots=True)
+class InsideRelease:
+    """The folder is inside the release ``outer``."""
+
+    outer: Path
+
+
+# Why a candidate folder is not a release.
+type Rejection = TooDeep | NoAudio | HoldsReleases | InsideRelease
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +48,7 @@ class Rejected:
     """A candidate folder that is not a release, and why."""
 
     path: Path
-    reason: str
+    reason: Rejection
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +92,7 @@ class ReleaseSelector:
             case Shape.RELEASE:
                 yield Release(root, tuple(files))
             case Shape.TOO_DEEP:
-                yield Rejected(root, TOO_DEEP)
+                yield Rejected(root, TooDeep())
             case Shape.CONTAINER | Shape.EMPTY:
                 yield from self._children(root, files)
 
@@ -90,11 +109,11 @@ class ReleaseSelector:
                 case Shape.RELEASE:
                     yield Release(child, tuple(inside))
                 case Shape.TOO_DEEP:
-                    yield Rejected(child, TOO_DEEP)
+                    yield Rejected(child, TooDeep())
                 case Shape.CONTAINER:
-                    yield Rejected(child, HOLDS_RELEASES)
+                    yield Rejected(child, HoldsReleases())
                 case Shape.EMPTY:
-                    yield Rejected(child, NO_AUDIO)
+                    yield Rejected(child, NoAudio())
 
 
 def _roots(paths: Iterable[Path]) -> list[Path]:
@@ -150,5 +169,5 @@ def _without_nested(
         if outer is None:
             kept.append(release)
         else:
-            nested.append(Rejected(release.path, f"it is inside the release {outer}"))
+            nested.append(Rejected(release.path, InsideRelease(outer)))
     return kept, nested

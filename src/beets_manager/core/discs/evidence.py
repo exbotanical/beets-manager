@@ -1,5 +1,8 @@
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated, Literal, assert_never
+
+from music_manager_runtime.config import FrozenModel
+from pydantic import Field
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -10,7 +13,58 @@ if TYPE_CHECKING:
 # The confidence that confirms a rip: at least one submission besides, possibly,
 # this rip's own.
 MIN_CONFIDENCE = 2
-ACCURATERIP_VERSIONS = ("v2", "v1")
+type AccurateRipVersion = Literal["v2", "v1"]
+ACCURATERIP_VERSIONS: tuple[AccurateRipVersion, ...] = ("v2", "v1")
+
+
+class AccurateRipAbsent(FrozenModel):
+    """AccurateRip has no entry of the disc."""
+
+    kind: Literal["accuraterip_absent"] = "accuraterip_absent"
+
+
+class AccurateRipMatch(FrozenModel):
+    """The CRC version of AccurateRip that matches the most of the disc's tracks.
+
+    ``confidence`` is the lowest confidence of a matched track; None when no track
+    matches.
+    """
+
+    kind: Literal["accuraterip_match"] = "accuraterip_match"
+    version: AccurateRipVersion
+    matched: int
+    tracks: int
+    confidence: int | None
+
+
+class CtdbAbsent(FrozenModel):
+    """CTDB has no entry of the disc's TOC."""
+
+    kind: Literal["ctdb_absent"] = "ctdb_absent"
+
+
+class CtdbMatch(FrozenModel):
+    """The CTDB entry ``entry`` that matches the most of the disc's tracks."""
+
+    kind: Literal["ctdb_match"] = "ctdb_match"
+    entry: str
+    confidence: int
+    matched: int
+    tracks: int
+
+
+class Unanswered(FrozenModel):
+    """A database did not answer; ``message`` is the error that the request raised."""
+
+    kind: Literal["unanswered"] = "unanswered"
+    message: str
+
+
+# What one database says of a disc's tracks.
+type Answer = Annotated[
+    AccurateRipAbsent | AccurateRipMatch | CtdbAbsent | CtdbMatch | Unanswered,
+    Field(discriminator="kind"),
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +72,29 @@ class Evidence:
     """What one database says of a disc's tracks, and whether it confirms them."""
 
     confirmed: bool
-    detail: str
+    answer: Answer
+
+
+def answer_text(answer: Answer) -> str:
+    """Return the text that override records and the CLI give ``answer``."""
+    match answer:
+        case AccurateRipAbsent():
+            return "AccurateRip has no entry"
+        case AccurateRipMatch(version=version, matched=matched, tracks=tracks):
+            text = f"AccurateRip {version} {matched}/{tracks} tracks"
+            confidence = answer.confidence
+            return text if confidence is None else f"{text}, confidence {confidence}"
+        case CtdbAbsent():
+            return "CTDB has no entry of this TOC"
+        case CtdbMatch(entry=entry, confidence=confidence):
+            return (
+                f"CTDB {entry} confidence {confidence},"
+                f" {answer.matched}/{answer.tracks} tracks"
+            )
+        case Unanswered(message=message):
+            return message
+        case _:
+            assert_never(answer)
 
 
 def accuraterip_evidence(
@@ -32,7 +108,7 @@ def accuraterip_evidence(
     the lowest confidence of a matched track.
     """
     if not entries:
-        return Evidence(confirmed=False, detail="AccurateRip has no entry")
+        return Evidence(confirmed=False, answer=AccurateRipAbsent())
     by_version = {
         "v2": _confidences(entries, [track.accuraterip_v2 for track in tracks]),
         "v1": _confidences(entries, [track.accuraterip_v1 for track in tracks]),
@@ -43,10 +119,13 @@ def accuraterip_evidence(
     )
     confidences = by_version[version]
     matched = [confidence for confidence in confidences if confidence]
-    detail = f"AccurateRip {version} {len(matched)}/{len(tracks)} tracks"
-    if matched:
-        detail += f", confidence {min(matched)}"
-    return Evidence(confirmed=_confirms(confidences), detail=detail)
+    answer = AccurateRipMatch(
+        version=version,
+        matched=len(matched),
+        tracks=len(tracks),
+        confidence=min(matched) if matched else None,
+    )
+    return Evidence(confirmed=_confirms(confidences), answer=answer)
 
 
 def ctdb_evidence(
@@ -60,7 +139,7 @@ def ctdb_evidence(
     """
     same = [entry for entry in entries or () if entry.toc == toc]
     if not same:
-        return Evidence(confirmed=False, detail="CTDB has no entry of this TOC")
+        return Evidence(confirmed=False, answer=CtdbAbsent())
     ours = [track.ctdb for track in tracks]
 
     def matched(entry: CtdbEntry) -> int:
@@ -76,11 +155,13 @@ def ctdb_evidence(
     best = max(
         same, key=lambda entry: (confirms(entry), matched(entry), entry.confidence)
     )
-    detail = (
-        f"CTDB {best.id} confidence {best.confidence},"
-        f" {matched(best)}/{len(ours)} tracks"
+    answer = CtdbMatch(
+        entry=best.id,
+        confidence=best.confidence,
+        matched=matched(best),
+        tracks=len(ours),
     )
-    return Evidence(confirmed=confirms(best), detail=detail)
+    return Evidence(confirmed=confirms(best), answer=answer)
 
 
 def _confidences(entries: Sequence[AccurateRipEntry], crcs: Sequence[int]) -> list[int]:

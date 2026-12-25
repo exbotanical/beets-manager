@@ -11,7 +11,7 @@ from beets_manager.common.files import file_extension
 from beets_manager.common.text import label
 from beets_manager.core.plan.component import Result
 from beets_manager.core.plan.components.lookups import MatchResult
-from beets_manager.core.plan.plan import Plan, Skipped, judge, skip_none
+from beets_manager.core.plan.plan import Plan, Skipped, judge, not_accepted, skip_none
 from beets_manager.core.releases.release import DISC_FOLDER
 from beets_manager.interfaces.web.candidates import candidate_view
 from beets_manager.interfaces.web.contexts import request_context
@@ -32,8 +32,8 @@ from beets_manager.interfaces.web.models import (
 )
 from beets_manager.interfaces.web.queue.views import component_views
 from beets_manager.workflows.console import render
+from beets_manager.workflows.console.outcomes import skip_text
 from beets_manager.workflows.plan import cached_plans, release_scanner, select_releases
-from beets_manager.workflows.session import refusal_reason
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -129,7 +129,7 @@ def _listed(context: AppContext, folder: Path) -> list[_Listed]:
             if not isinstance(p, Skipped)
         ),
         *(
-            _Listed(r.path, _row(r.path, "rejected", r.reason), None)
+            _Listed(r.path, _row(r.path, "rejected", skip_text(r.reason)), None)
             for r in selection.rejected
         ),
     ]
@@ -206,14 +206,13 @@ def _cached_match(plan: Plan) -> CachedMatchView | None:
 
 def _plan_row(plan: Plan) -> FolderRow:
     state = _STATES[render.plan_state(plan)]
-    reason = (
-        refusal_reason(judge(plan, skipping=skip_none)) if state == "failed" else ""
-    )
+    verdict = judge(plan, skipping=skip_none)
+    reason = skip_text(not_accepted(verdict)) if state == "failed" else ""
     return _row(plan.release.path, state, reason)
 
 
 def _skipped_row(skipped: Skipped) -> FolderRow:
-    return _row(skipped.path, "skipped", skipped.reason)
+    return _row(skipped.path, "skipped", skip_text(skipped.reason))
 
 
 def _row(path: Path, state: FolderState, reason: str) -> FolderRow:

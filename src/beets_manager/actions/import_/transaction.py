@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, override
 
 from music_manager_runtime.transaction import Phase, PhaseKind, Phases, Transaction
@@ -19,11 +20,12 @@ from beets_manager.actions.import_.overrides import OverridesPhase
 from beets_manager.actions.import_.phase import (
     AlbumRun,
     AlbumState,
+    SkippedImportError,
     not_as_planned,
     walk_files,
 )
 from beets_manager.actions.import_.replacement import ReplacePhase
-from beets_manager.actions.import_.strip import Kept, Stripped
+from beets_manager.actions.import_.strip import Kept, StripFailure, Stripped
 from beets_manager.common.files import file_extension
 from beets_manager.core.checks.checks import FLAC_EXTENSION
 from beets_manager.core.library.backend import (
@@ -54,6 +56,15 @@ if TYPE_CHECKING:
     from beets_manager.core.library.records import AlbumRecord
 
 log = logging.getLogger(__name__)
+
+# How the notice of a file whose stripped copy was discarded names the difference.
+STRIP_FAILURES: Mapping[StripFailure, str] = MappingProxyType(
+    {
+        StripFailure.STREAMINFO: "the copy has another STREAMINFO block",
+        StripFailure.AUDIO: "the copy decodes to other audio",
+        StripFailure.FLAC_TEST: "flac -t reports an error in the copy",
+    }
+)
 
 
 class BeginPhase(Phase[AlbumRun, AlbumState]):
@@ -126,8 +137,12 @@ class ImportPhase(Phase[AlbumRun, AlbumState]):
             fields=unit.fields,
             replacing=None if replacement is None else replacement.album_id,
         )
-        unit.importer.import_album(request, lambda event: _observe(unit, event))
+        skipped = unit.importer.import_album(
+            request, lambda event: _observe(unit, event)
+        )
         imported = journal.of_kind(AlbumImported)
+        if not imported and skipped is not None:
+            raise SkippedImportError(unit.planned.folder, skipped)
         if not imported:
             raise not_as_planned(unit.planned, "not imported")
         unit.album = unit.state.services.library.album(imported[-1].album_id)
@@ -322,7 +337,8 @@ def _strip(unit: AlbumRun, copied: ItemCopied) -> None:
             journal.append(StripReplaced(item_id=copied.item_id))
             services.detail(f"removed {', '.join(removed)} from {path}")
         case Kept(removed=removed, reason=reason):
-            services.notify(f"kept {', '.join(removed)} in {path}: {reason}")
+            failure = STRIP_FAILURES[reason]
+            services.notify(f"kept {', '.join(removed)} in {path}: {failure}")
         case None:
             pass
 

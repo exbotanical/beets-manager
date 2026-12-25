@@ -3,9 +3,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.core.albums.album import AlbumImport, manifest
-from beets_manager.core.albums.proposals import LibraryAlbums, album_proposals
+from beets_manager.core.albums.proposals import (
+    LibraryAlbums,
+    album_proposals,
+    missing_note,
+)
 from beets_manager.core.albums.vocabulary import name_key
 from beets_manager.core.library.selectors import FieldEquals
+from beets_manager.core.plan.component import Gone
 from beets_manager.core.plan.components.lookups import (
     CompletenessResult,
     LibraryResult,
@@ -19,27 +24,64 @@ if TYPE_CHECKING:
     from beets_manager.core.albums.vocabulary import Vocabulary
     from beets_manager.core.library.backend import Candidate, LibraryBackend
     from beets_manager.core.lookup.sources import Sources
-    from beets_manager.core.plan.plan import Plan
+    from beets_manager.core.plan.component import Loss
+    from beets_manager.core.plan.plan import NotAccepted, Plan
     from beets_manager.core.releases.release import Release, ReleaseScanner
+    from beets_manager.core.releases.selection import Rejection
 
-GONE = "it no longer exists"
-CHANGED = "its files changed since its plan"
+
+@dataclass(frozen=True, slots=True)
+class ChangedSincePlan:
+    """The release's files changed since its plan."""
+
+
+@dataclass(frozen=True, slots=True)
+class Unreadable:
+    """The release's files cannot be read."""
+
+
+@dataclass(frozen=True, slots=True)
+class SourceNotSearched:
+    """The release is from ``source``, which this run does not look up."""
+
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class DuplicateInRun:
+    """beets would skip the release as a duplicate of the release ``earlier``."""
+
+    earlier: Path
+
+
+# Why a release is no longer as its plan saw it.
+type Unchanged = Gone | ChangedSincePlan
+# Why a release that a run selected is not imported.
+type Refusal = (
+    Rejection
+    | Loss
+    | NotAccepted
+    | ChangedSincePlan
+    | Unreadable
+    | SourceNotSearched
+    | DuplicateInRun
+)
 
 
 @dataclass(frozen=True, slots=True)
 class Refused:
-    """An accepted release that the import skips after all, and why."""
+    """A release that the import skips, and why."""
 
     folder: Path
-    reason: str
+    reason: Refusal
 
 
-def unchanged(scanner: ReleaseScanner, release: Release) -> str | None:
+def unchanged(scanner: ReleaseScanner, release: Release) -> Unchanged | None:
     """Return why ``release`` is no longer as its plan saw it, or None."""
     now = scanner.rescan(release)
     if now is None:
-        return GONE
-    return CHANGED if now.fingerprint() != release.fingerprint() else None
+        return Gone()
+    return ChangedSincePlan() if now.fingerprint() != release.fingerprint() else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,11 +103,11 @@ class Admission:
         first: dict[tuple[str, ...], Path] = {}
         for plan in plans:
             match = _match(plan)
-            reason = self._source(_best(match))
+            reason: Refusal | None = self._source(_best(match))
             key = tuple(map(name_key, match.duplicate_key))
             earlier = first.get(key)
             if reason is None and earlier is not None:
-                reason = f"beets would skip it as a duplicate of {earlier}"
+                reason = DuplicateInRun(earlier)
             if reason is None:
                 reason = unchanged(self.scanner, plan.release)
             if reason is None:
@@ -75,11 +117,11 @@ class Admission:
                 refused.append(Refused(plan.release.path, reason))
         return admitted, refused
 
-    def _source(self, best: Candidate) -> str | None:
+    def _source(self, best: Candidate) -> SourceNotSearched | None:
         source = self.sources.by_label(best.source)
         if source is not None and source in self.sources.enabled:
             return None
-        return f"its release is from {best.source}, which this run does not look up"
+        return SourceNotSearched(best.source)
 
 
 def album_import(
@@ -109,8 +151,10 @@ def album_import(
         files=match.files,
         category=proposals.category,
         genres=proposals.genres,
-        missing=0 if completeness is None else completeness.missing,
-        missing_note="" if completeness is None else completeness.missing_note,
+        missing=0 if completeness is None else len(completeness.missing),
+        missing_note=""
+        if completeness is None
+        else missing_note(completeness.tracks, completeness.missing),
         sided=match.sided,
         replacement=replacement,
         denied_genres=proposals.denied,

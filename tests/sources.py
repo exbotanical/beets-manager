@@ -2,7 +2,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar
 
-from beets_manager.core.library.backend import SourceFailure
+from beets_manager.core.library.backend import GroupUnlisted, SourceError, SourceFailure
 from beets_manager.core.lookup.groups import GroupLookup
 from beets_manager.core.lookup.sources import SOURCES, Discogs, MetadataSource
 
@@ -42,11 +42,16 @@ class FakeGroups:
     def versions(
         self, source: MetadataSource, group_id: str
     ) -> tuple[Version, ...] | SourceFailure:
-        failure = SourceFailure(f"{source.label} has no release group {group_id}")
-        return self.listed.get(group_id, failure)
+        unlisted = GroupUnlisted(source=source.label, group_id=group_id)
+        return self.listed.get(group_id, SourceFailure(problem=unlisted))
 
 
 # Adding a source takes its class and this one entry.
 TEST_SOURCES = (*SOURCES, FakeSource())
 DISCOGS_SOURCES = (*SOURCES, FakeDiscogs())
 NO_GROUPS = GroupLookup(FakeGroups(), limit=10)
+
+
+def source_error(message: str) -> SourceFailure:
+    """Return the failure of a lookup of which FakeSource logged ``message``."""
+    return SourceFailure(problem=SourceError(source="FakeSource", message=message))

@@ -2,6 +2,7 @@ import os
 import secrets
 import shutil
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -26,9 +27,17 @@ if TYPE_CHECKING:
     from music_manager_runtime.processes import CommandRunner, ToolSet
 
 COPY_CHUNK_BYTES = 1 << 20
-CHANGED_STREAMINFO = "the copy has another STREAMINFO block"
-CHANGED_AUDIO = "the copy decodes to other audio"
-FAILED_TEST = "flac -t reports an error in the copy"
+
+
+class StripFailure(StrEnum):
+    """How the stripped copy of a FLAC file differs from the file."""
+
+    # The copy has another STREAMINFO block.
+    STREAMINFO = "streaminfo"
+    # The copy decodes to other audio.
+    AUDIO = "audio"
+    # flac -t reports an error in the copy.
+    FLAC_TEST = "flac_test"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +52,7 @@ class Kept:
     """The file kept ``removed``, because its copy failed ``reason``."""
 
     removed: tuple[str, ...]
-    reason: str
+    reason: StripFailure
 
 
 type StripOutcome = Stripped | Kept
@@ -92,17 +101,19 @@ class FlacStripper:
         fsync_directory(path.parent)
         return Stripped(bounds.outside)
 
-    def _difference(self, original: Path, start: int, copy: Path) -> str | None:
+    def _difference(
+        self, original: Path, start: int, copy: Path
+    ) -> StripFailure | None:
         md5 = streaminfo_md5(original, start)
         if md5 is None or streaminfo_md5(copy) != md5:
-            return CHANGED_STREAMINFO
+            return StripFailure.STREAMINFO
         if md5 == UNSET_MD5:
             before = self._decoded(original)
             if before is None or before != self._decoded(copy):
-                return CHANGED_AUDIO
+                return StripFailure.AUDIO
         flac = self.tools().path(Tool.FLAC)
         if capture(self.runner, [flac, "-t", "-s", "--", str(copy)]).returncode:
-            return FAILED_TEST
+            return StripFailure.FLAC_TEST
         return None
 
     def _decoded(self, path: Path) -> str | None:

@@ -7,7 +7,9 @@ from music_manager_runtime.scan import ScannedFile
 
 from beets_manager.core.checks.engine import CheckReport
 from beets_manager.core.plan.component import (
+    ChangedWhileChecked,
     Component,
+    Gone,
     Lost,
     Ran,
     Result,
@@ -34,9 +36,15 @@ def release(path: Path, *names: str) -> Release:
     return Release(path, tuple(ScannedFile(f, FileStamp.of(f)) for f in files))
 
 
+class RunResult(Result):
+    """A result that names the run that computed it."""
+
+    run: str
+
+
 @dataclass
 class Counting(Component):
-    """A component whose results give ``run`` as their reason, so a cached one shows.
+    """A component whose results name the run that computed them, so a cached one shows.
 
     ``fails`` names the releases, by folder name, that it fails, and ``lost`` those
     that it loses and why; ``meanwhile`` runs on each release before its result.
@@ -49,7 +57,9 @@ class Counting(Component):
     skippable: bool = False
     fails: frozenset[str] = frozenset()
     durable: bool = True
-    lost: Mapping[str, str] = field(default_factory=dict[str, str])
+    lost: Mapping[str, Gone | ChangedWhileChecked] = field(
+        default_factory=dict[str, "Gone | ChangedWhileChecked"]
+    )
     meanwhile: Callable[[Release], None] = lambda _: None
     run_name: str = "first"
 
@@ -60,7 +70,7 @@ class Counting(Component):
             self.name,
             self.version,
             self.store,
-            Result,
+            RunResult,
             self.dependencies,
             skippable=self.skippable,
         )
@@ -74,7 +84,7 @@ class Counting(Component):
                 yield Lost(job.release, self.lost[name])
                 continue
             status = Status.FAILED if name in self.fails else Status.PASSED
-            result = Result(status=status, reason=self.run_name)
+            result = RunResult(status=status, run=self.run_name)
             yield Ran(job.release, result, durable=self.durable)
 
 

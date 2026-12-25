@@ -1,24 +1,34 @@
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Annotated, Literal, override
+
+from music_manager_runtime.config import FrozenModel
+from pydantic import Field
 
 from beets_manager.common.stored_paths import StoredPath
-from beets_manager.common.text import plural
 from beets_manager.core.albums.album import Replacement
 from beets_manager.core.albums.proposals import (
+    BelowThreshold,
+    Blockers,
     Unreplaceable,
     match_failure,
-    missing_note,
     replacement_target,
 )
 from beets_manager.core.checks.checks import CHECK_TYPES
 from beets_manager.core.library.backend import (
     AssignedFile,
     Candidate,
+    EmptyGroup,
+    NoCandidates,
     NoMatch,
     PlannedFile,
+    SourceFailed,
     SourceFailure,
+    Track,
+    UnreadableFiles,
 )
+from beets_manager.core.library.records import AlbumRecord
+from beets_manager.core.library.selectors import AllOf, FieldEquals
 from beets_manager.core.plan.component import (
     Component,
     Ran,
@@ -43,11 +53,16 @@ if TYPE_CHECKING:
     from beets_manager.core.plan.component import Job, Lost
 
 LOOKING_UP = "looking up releases"
-IN_LIBRARY = "it is in the library"
 # The other candidates that a match keeps, after the best one.
 ALTERNATIVES = 2
 MATCH = "match"
-MATCH_VERSION = "5"
+MATCH_VERSION = "6"
+
+# Why a match failed.
+type MatchFailure = Annotated[
+    NoCandidates | UnreadableFiles | SourceFailed | EmptyGroup | BelowThreshold,
+    Field(discriminator="kind"),
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +80,7 @@ class MatchResult(Result):
     A failure keeps the best candidate, if any, for import --identify to show.
     """
 
+    failure: MatchFailure | None = None
     best: Candidate | None = None
     others: tuple[Candidate, ...] = ()
     forced: bool = False
@@ -74,9 +90,11 @@ class MatchResult(Result):
     files: tuple[PlannedFile, ...] = ()
     tag_genres: tuple[str, ...] = ()
     release_genres: tuple[str, ...] = ()
-    replacement: Replacement | None = None
-    unreplaceable: str = ""
+    # The fields of beets' duplicate keys, and the best candidate's values of them.
+    duplicate_fields: tuple[str, ...] = ()
     duplicate_key: tuple[str, ...] = ()
+    # The album field that stores the release ID of the best candidate's source.
+    release_field: str = ""
     # The sources whose search or lookup failed.
     failed_sources: tuple[str, ...] = ()
     # Whether every release of the best candidate's release group has sides.
@@ -168,7 +186,7 @@ class MatchComponent(Component):
         if isinstance(outcome, NoMatch):
             result = MatchResult(
                 status=Status.FAILED,
-                reason=outcome.reason,
+                failure=outcome.reason,
                 failed_sources=outcome.failed_sources,
             )
             return Ran(release, result, durable=not outcome.failed_sources)
@@ -177,15 +195,20 @@ class MatchComponent(Component):
 
     def _matched(self, lookup: Lookup, report: MatchReport) -> MatchResult:
         library = lookup.library
+        blockers = Blockers(report.existing, report.duplicates)
         target = replacement_target(
-            report, library.albums(), library.album_items, library.directory
+            report.best,
+            blockers,
+            library.albums(),
+            library.album_items,
+            library.directory,
         )
-        replacing = None if isinstance(target, Unreplaceable) else target
+        replacing = target if isinstance(target, AlbumRecord) else None
         files = lookup.matcher.preview(None if replacing is None else replacing.id)
-        reason = match_failure(report, forced=self.release_id is not None)
+        failure = match_failure(report, forced=self.release_id is not None)
         return MatchResult(
-            status=Status.FAILED if reason else Status.PASSED,
-            reason=reason or "",
+            status=Status.PASSED if failure is None else Status.FAILED,
+            failure=failure,
             best=report.best,
             others=report.candidates[1 : 1 + ALTERNATIVES],
             forced=self.release_id is not None,
@@ -194,19 +217,33 @@ class MatchComponent(Component):
             files=files,
             tag_genres=report.tag_genres,
             release_genres=report.release_genres,
-            replacement=None
-            if replacing is None or replacing.path is None
-            else Replacement(album_id=replacing.id, folder=replacing.path),
-            unreplaceable=target.reason if isinstance(target, Unreplaceable) else "",
+            duplicate_fields=report.duplicate_fields,
             duplicate_key=report.duplicate_key,
+            release_field=report.release_field,
             failed_sources=report.failed_sources,
             sided=report.sided,
         )
 
 
+class TracksUnavailable(FrozenModel):
+    """The source of the match, ``source``, did not return the release's tracks."""
+
+    kind: Literal["tracks_unavailable"] = "tracks_unavailable"
+    source: str
+    failure: SourceFailure
+
+
 class CompletenessResult(Result):
-    missing: int = 0
-    missing_note: str = ""
+    """The tracks of the matched release, those without a file, and stray files.
+
+    ``unassigned`` counts the files that match no track of the release; ``failure``
+    is set when the release's tracks could not be read.
+    """
+
+    tracks: tuple[Track, ...] = ()
+    missing: tuple[Track, ...] = ()
+    unassigned: int = 0
+    failure: TracksUnavailable | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,7 +260,7 @@ class CompletenessComponent(Component):
     def spec(self) -> Spec:
         return Spec(
             "completeness",
-            "1",
+            "2",
             Store.LOOKUPS,
             CompletenessResult,
             (MATCH,),
@@ -239,37 +276,44 @@ class CompletenessComponent(Component):
             best = match.best
             tracks = self.lookup().catalog.tracks(best.source, best.release_id)
             if isinstance(tracks, SourceFailure):
-                reason = f"{best.source} lookup failed: {tracks.message}"
-                failed = CompletenessResult(status=Status.FAILED, reason=reason)
+                unavailable = TracksUnavailable(source=best.source, failure=tracks)
+                failed = CompletenessResult(status=Status.FAILED, failure=unavailable)
                 yield Ran(job.release, failed, durable=False)
                 continue
             assigned = {(f.track.disc, f.track.number) for f in match.assigned}
-            missing = [t for t in tracks if (t.disc, t.number) not in assigned]
-            note = missing_note(tracks, missing)
-            problems = [note] if note else []
-            if unassigned := len(match.unassigned):
-                verb = "matches" if unassigned == 1 else "match"
-                count = plural(unassigned, "file")
-                problems.append(f"{count} {verb} no track of the release")
+            missing = tuple(t for t in tracks if (t.disc, t.number) not in assigned)
+            unassigned = len(match.unassigned)
             result = CompletenessResult(
-                status=Status.FAILED if problems else Status.PASSED,
-                reason="; ".join(problems),
-                missing=len(missing),
-                missing_note=note,
+                status=Status.FAILED if missing or unassigned else Status.PASSED,
+                tracks=tracks,
+                missing=missing,
+                unassigned=unassigned,
             )
             yield Ran(job.release, result)
 
 
+class InLibrary(FrozenModel):
+    """The release's folder is in the library folder."""
+
+    kind: Literal["in_library"] = "in_library"
+
+
+# Why a release may not enter the library.
+type LibraryFailure = Annotated[InLibrary | Unreplaceable, Field(discriminator="kind")]
+
+
 class LibraryResult(Result):
     replacement: Replacement | None = None
+    failure: LibraryFailure | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class LibraryComponent(Component):
-    """Passes when the release may enter the library.
+    """Passes when the release may enter the library as the library is now.
 
     It may not when it is in the library folder already, or when library albums
-    block it that the import cannot replace.
+    block it that the import cannot replace. The library changes apart from the
+    release, so the component runs again in each run; it looks nothing up.
     """
 
     lookup: Callable[[], Lookup]
@@ -277,19 +321,45 @@ class LibraryComponent(Component):
     @property
     @override
     def spec(self) -> Spec:
-        return Spec("library", "1", Store.LOOKUPS, LibraryResult, (MATCH,))
+        return Spec(
+            "library", "3", Store.LOOKUPS, LibraryResult, (MATCH,), always_runs=True
+        )
 
     @override
     def run(self, jobs: Iterable[Job]) -> Iterator[Ran | Lost]:
         for job in jobs:
             match = job.upstream.get(MatchResult)
-            directory = self.lookup().library.directory
-            if job.release.path.is_relative_to(directory):
-                result = LibraryResult(status=Status.FAILED, reason=IN_LIBRARY)
-            elif match.unreplaceable:
-                result = LibraryResult(status=Status.FAILED, reason=match.unreplaceable)
+            library = self.lookup().library
+            if job.release.path.is_relative_to(library.directory):
+                result = LibraryResult(status=Status.FAILED, failure=InLibrary())
             else:
-                result = LibraryResult(
-                    status=Status.PASSED, replacement=match.replacement
-                )
+                result = _placed(library, match)
             yield Ran(job.release, result)
+
+
+def _placed(library: LibraryBackend, match: MatchResult) -> LibraryResult:
+    """Return the album that the release replaces, or why it cannot enter at all."""
+    best = match.best
+    if best is None:
+        raise LookupError(MATCH)
+    existing = library.albums(FieldEquals(match.release_field, best.release_id))
+    keys = zip(match.duplicate_fields, match.duplicate_key, strict=True)
+    same_keys = tuple(FieldEquals(field, value) for field, value in keys)
+    duplicates = library.albums(AllOf(same_keys)) if same_keys else []
+    target = replacement_target(
+        best,
+        Blockers(existing, duplicates),
+        library.albums(),
+        library.album_items,
+        library.directory,
+    )
+    if target is None:
+        return LibraryResult(status=Status.PASSED)
+    if not isinstance(target, AlbumRecord):
+        return LibraryResult(status=Status.FAILED, failure=target)
+    replacement = (
+        None
+        if target.path is None
+        else Replacement(album_id=target.id, folder=target.path)
+    )
+    return LibraryResult(status=Status.PASSED, replacement=replacement)

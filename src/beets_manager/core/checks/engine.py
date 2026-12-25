@@ -13,6 +13,7 @@ from music_manager_runtime.metrics import MetricsRecorder, PerfSummary
 from beets_manager.core.cache.store import CacheRow
 from beets_manager.core.checks.analyzers import BatchAnalyzer, FileSubject
 from beets_manager.core.checks.checks import Finding, Severity
+from beets_manager.core.checks.details import detail_text
 from beets_manager.core.checks.facts import Facts
 from beets_manager.core.checks.measurements import AudioMeasurement
 from beets_manager.core.checks.overrides import override_key
@@ -149,7 +150,7 @@ class CheckEngine:
         findings.extend(self._evaluate_later(later, results, run.cached))
         self._flush(run)
         return CheckReport(
-            findings=tuple(sorted(findings, key=lambda f: os.fsencode(f.render()))),
+            findings=tuple(sorted(findings, key=_finding_order)),
             subjects=tuple(subjects),
             measured=_measured(results),
             files=len(files),
@@ -424,3 +425,10 @@ def _unchanged(subjects: Iterable[FileSubject]) -> bool:
         return all(FileStamp.of(subject.path) == subject.stamp for subject in subjects)
     except OSError:
         return False
+
+
+def _finding_order(finding: Finding) -> bytes:
+    """Return the bytes by which findings sort: by path, then check, then detail."""
+    return os.fsencode(
+        f"{finding.path}: {finding.check}: {detail_text(finding.detail)}"
+    )

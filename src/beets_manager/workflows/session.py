@@ -9,6 +9,7 @@ from music_manager_runtime.metrics import MetricsRecorder
 from beets_manager.actions.import_.admission import (
     Admission,
     Refused,
+    Unreadable,
     album_import,
     unchanged,
 )
@@ -23,7 +24,7 @@ from beets_manager.adapters.beets.sources import BeetsCatalog
 from beets_manager.core.albums.vocabulary import Vocabulary
 from beets_manager.core.lookup.sources import Sources
 from beets_manager.core.plan.components.lookups import MATCH, Lookup
-from beets_manager.core.plan.plan import Blocked, NotRun, judge
+from beets_manager.core.plan.plan import NotRun, judge
 from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.workflows.codes import ExitCode, stopped_code
 from beets_manager.workflows.console import render
@@ -41,6 +42,7 @@ from beets_manager.workflows.share import share_imported
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from beets_manager.actions.import_.admission import Unchanged
     from beets_manager.actions.import_.apply import AlbumListener
     from beets_manager.actions.import_.questions import Decision
     from beets_manager.actions.import_.scope import RunScope
@@ -203,7 +205,7 @@ def admitted_albums(
                 plan, library.backend, library.vocabulary, session.sources
             )
         except OSError:
-            reason = unchanged(scanner, plan.release) or "its files cannot be read"
+            reason = unchanged(scanner, plan.release) or Unreadable()
             context.warn(render.skipped_release(plan.release.path, reason))
             outcome.refused.append(Refused(plan.release.path, reason))
             continue
@@ -247,7 +249,7 @@ def apply_decisions(  # noqa: PLR0913
     scanner = release_scanner(context)
     releases = {v.plan.release.path: v.plan.release for v in accepted}
 
-    def verify(album: AlbumImport) -> str | None:
+    def verify(album: AlbumImport) -> Unchanged | None:
         return unchanged(scanner, releases[album.folder])
 
     service = ApplyService(
@@ -290,19 +292,6 @@ def share_scope(
     """
     shared = share_imported(context, library, scope)
     return shared if code is ExitCode.OK else code
-
-
-def refusal_reason(verdict: Verdict) -> str:
-    """Name each component that stops the import, except those that it blocks."""
-    plan = verdict.plan
-    reasons: list[str] = []
-    for name in verdict.blocking:
-        state = plan.states[name]
-        if isinstance(state, NotRun):
-            reasons.append(f"{name} did not run")
-        elif not isinstance(state, Blocked):
-            reasons.append(f"{name} failed")
-    return "; ".join(reasons)
 
 
 def _warn_stopped(

@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from beets_manager.core.library.backend import (
         AlbumImporter,
         FieldValue,
+        ImportSkip,
         LibraryBackend,
     )
     from beets_manager.core.library.records import AlbumRecord
@@ -88,6 +89,15 @@ class AlbumRun:
     fields: Mapping[str, FieldValue]
     replacement: Replacement | None
     album: AlbumRecord | None = None
+
+
+class SkippedImportError(ImportVerificationError):
+    """beets skipped the import of ``folder``; ``skip`` says why."""
+
+    def __init__(self, folder: Path, skip: ImportSkip) -> None:
+        super().__init__(f"beets skipped the import of {folder}")
+        self.folder: Path = folder
+        self.skip: ImportSkip = skip
 
 
 def not_as_planned(album: AlbumImport, detail: str) -> ImportVerificationError:

@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol, assert_never
 
 from music_manager_runtime.config import FrozenModel
 from pydantic import Field
@@ -18,9 +18,6 @@ if TYPE_CHECKING:
 type FieldValue = str | int | tuple[str, ...]
 # A beets field value as a match result stores it; a list is stored as a tuple.
 type StoredValue = str | int | float | bool | tuple[str, ...] | None
-
-# The reason of a lookup that every metadata source answered with no release.
-NO_CANDIDATES = "no candidates"
 
 
 class LibraryBackend(Protocol):
@@ -85,7 +82,11 @@ class MatchReport:
     # Library albums of the same release, and albums an import would skip as duplicates.
     existing: tuple[AlbumRecord, ...]
     duplicates: tuple[AlbumRecord, ...]
+    # The fields of beets' duplicate keys, and the best candidate's values of them.
+    duplicate_fields: tuple[str, ...]
     duplicate_key: tuple[str, ...]
+    # The album field that stores the release ID of the best candidate's source.
+    release_field: str
     minimum_similarity: float
     # The metadata sources whose search or lookup failed, so the match lacks them.
     failed_sources: tuple[str, ...] = ()
@@ -97,20 +98,112 @@ class MatchReport:
         return self.candidates[0]
 
 
+class SourceError(FrozenModel):
+    """``source`` failed; ``message`` is the error that beets logged for it."""
+
+    kind: Literal["source_error"] = "source_error"
+    source: str
+    message: str
+
+
+class ReleaseNotFound(FrozenModel):
+    kind: Literal["release_not_found"] = "release_not_found"
+    source: str
+    release_id: str
+
+
+class GroupUnlisted(FrozenModel):
+    """``source`` lists no releases of a group; ``error`` is the request's, if any."""
+
+    kind: Literal["group_unlisted"] = "group_unlisted"
+    source: str
+    group_id: str
+    error: str | None = None
+
+
+class NoReleaseGroups(FrozenModel):
+    """``source`` has no release groups to list."""
+
+    kind: Literal["no_release_groups"] = "no_release_groups"
+    source: str
+
+
+class ReleaseUnread(FrozenModel):
+    """``source`` did not return a release; ``message`` is the error beets logged."""
+
+    kind: Literal["release_unread"] = "release_unread"
+    source: str
+    release_id: str
+    message: str | None
+
+
+type SourceProblem = Annotated[
+    SourceError | ReleaseNotFound | GroupUnlisted | NoReleaseGroups | ReleaseUnread,
+    Field(discriminator="kind"),
+]
+
+
+class SourceFailure(FrozenModel):
+    """A metadata source answered a lookup with an error, or with no release."""
+
+    problem: SourceProblem
+
+
+def source_failure_text(failure: SourceFailure) -> str:
+    problem = failure.problem
+    match problem:
+        case SourceError(message=message):
+            return message
+        case ReleaseNotFound(source=source, release_id=release_id):
+            return f"{source} has no release {release_id}"
+        case GroupUnlisted(source=source, group_id=group_id, error=error):
+            unlisted = f"{source} lists no releases of {group_id}"
+            return unlisted if error is None else f"{unlisted}: {error}"
+        case NoReleaseGroups(source=source):
+            return f"{source} has no release groups"
+        case ReleaseUnread(source=source, release_id=release_id, message=message):
+            return f"{source} release {release_id}: {message or 'it is not found'}"
+        case _:
+            assert_never(problem)
+
+
+class NoCandidates(FrozenModel):
+    """Every metadata source answered the lookup with no release."""
+
+    kind: Literal["no_candidates"] = "no_candidates"
+
+
+class UnreadableFiles(FrozenModel):
+    """beets cannot read a file's tags; ``error`` is the error it raised."""
+
+    kind: Literal["unreadable_files"] = "unreadable_files"
+    error: str
+
+
+class SourceFailed(FrozenModel):
+    kind: Literal["source_failed"] = "source_failed"
+    failure: SourceFailure
+
+
+class EmptyGroup(FrozenModel):
+    """The release group that the release ID names has no releases."""
+
+    kind: Literal["empty_group"] = "empty_group"
+    source: str
+    group_id: str
+
+
+# Why a lookup found no candidate.
+type Unmatched = NoCandidates | UnreadableFiles | SourceFailed | EmptyGroup
+
+
 @dataclass(frozen=True, slots=True)
 class NoMatch:
-    reason: str
+    reason: Unmatched
     failed_sources: tuple[str, ...] = ()
 
 
 type MatchOutcome = MatchReport | NoMatch
-
-
-@dataclass(frozen=True, slots=True)
-class SourceFailure:
-    """A metadata source answered a lookup with an error, or with no release."""
-
-    message: str
 
 
 class ReleaseCatalog(Protocol):
@@ -249,12 +342,42 @@ class ImportRequest:
     replacing: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class LibraryAlbum:
+    """An album of the library, by its ID, album artist, album, and year (0 unset)."""
+
+    album_id: int
+    artist: str
+    album: str
+    year: int
+
+
+@dataclass(frozen=True, slots=True)
+class NoPlannedCandidate:
+    """No candidate of the import has the planned release ID; ``offered`` are theirs."""
+
+    release_id: str
+    offered: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DuplicateInLibrary:
+    """The library has ``albums``, of which beets would make the import a duplicate."""
+
+    albums: tuple[LibraryAlbum, ...]
+
+
+# Why the backend skipped an import.
+type ImportSkip = NoPlannedCandidate | DuplicateInLibrary
+
+
 class AlbumImporter(Protocol):
     def import_album(
         self, request: ImportRequest, observe: Callable[[ImportEvent], None]
-    ) -> None:
+    ) -> ImportSkip | None:
         """Import one album and pass each event to ``observe`` as it happens.
 
         ``observe`` receives ``AlbumAdded`` before the backend commits the rows.
+        The result is why the backend skipped the album, or None.
         """
         ...

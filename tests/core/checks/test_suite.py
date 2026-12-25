@@ -15,6 +15,7 @@ from beets_manager.core.checks.measurements import (
     StreamMeasurement,
 )
 from beets_manager.core.checks.suite import CheckSuite
+from beets_manager.workflows.console.render import finding_line
 from tests.fakes import StaticFacts
 
 if TYPE_CHECKING:
@@ -164,7 +165,7 @@ def test_findings(
     subject = FileSubject(path, Digest(bytes(32)), FileStamp(1, 0, 0, 0))
     suite = CheckSuite.from_settings(settings.check)
     findings = suite.evaluate(subject, StaticFacts(measurements), set(), set())
-    assert [finding.render() for finding in findings] == [
+    assert [finding_line(finding) for finding in findings] == [
         f"{path}: {line}" for line in expected
     ]
 

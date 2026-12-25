@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from beets_manager.core.releases.release import Release
 
 # The revision of the disc verification, which the component's version names.
-DISC_REVISION = 1
+DISC_REVISION = 2
 
 
 class TranscodeResult(CheckResult):
@@ -96,7 +96,6 @@ def _transcode_result(
 ) -> TranscodeResult:
     return TranscodeResult(
         status=result.status,
-        reason=result.reason,
         findings=result.findings,
         discs=discs,
     )

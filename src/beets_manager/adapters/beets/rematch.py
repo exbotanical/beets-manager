@@ -17,7 +17,12 @@ from beets_manager.adapters.beets.records import (
 )
 from beets_manager.adapters.beets.retag import DEFAULT_SOURCE
 from beets_manager.common.errors import LibraryError
-from beets_manager.core.library.backend import SourceFailure
+from beets_manager.core.library.backend import (
+    GroupUnlisted,
+    ReleaseUnread,
+    SourceFailure,
+    source_failure_text,
+)
 from beets_manager.core.library.rematch import (
     KEPT_FIELDS,
     AlbumRematch,
@@ -87,7 +92,9 @@ class BeetsRematcher:
         current = _current(album, items, source)
         versions = self._versions(album, source, current)
         if isinstance(versions, SourceFailure):
-            return AlbumRematch(record, before, None, review=versions.message)
+            return AlbumRematch(
+                record, before, None, review=source_failure_text(versions)
+            )
         group_sided = sided(versions)
         release: ReleaseChange | None = None
         review = ""
@@ -113,7 +120,9 @@ class BeetsRematcher:
         before = _text(album.get(SIDED_FIELD))
         chosen = self._chosen(release_id)
         if isinstance(chosen, SourceFailure):
-            return AlbumRematch(record, before, None, review=chosen.message)
+            return AlbumRematch(
+                record, before, None, review=source_failure_text(chosen)
+            )
         ids, versions = chosen
         outcome = self._match(items, ids, forced=True)
         if isinstance(outcome, str):
@@ -125,7 +134,9 @@ class BeetsRematcher:
             sided(versions) if versions is not None else self._sided(outcome, new)
         )
         if isinstance(group_sided, SourceFailure):
-            return AlbumRematch(record, before, None, review=group_sided.message)
+            return AlbumRematch(
+                record, before, None, review=source_failure_text(group_sided)
+            )
         old = self._sources.by_label(_source_label(album, items)) or new
         release = _apply(album, outcome, (old, new), _current(album, items, old))
         self._store(album, items, sided=group_sided)
@@ -155,7 +166,8 @@ class BeetsRematcher:
             if isinstance(versions, SourceFailure):
                 return versions
             if not versions:
-                return SourceFailure(f"{source.label} lists no releases of {group_id}")
+                unlisted = GroupUnlisted(source=source.label, group_id=group_id)
+                return SourceFailure(problem=unlisted)
             return list(candidate_ids(versions, self._groups.limit)), versions
         return [text], None
 
@@ -248,8 +260,11 @@ def _group_id(
     with source_errors() as errors:
         info = metadata_plugins.album_for_id(release_id, source.label)
     if info is None:
-        message = errors.messages[0] if errors.messages else "it is not found"
-        return SourceFailure(f"{source.label} release {release_id}: {message}")
+        message = errors.messages[0] if errors.messages else None
+        unread = ReleaseUnread(
+            source=source.label, release_id=release_id, message=message
+        )
+        return SourceFailure(problem=unread)
     group_id = info.releasegroup_id
     return str(group_id) if group_id else None
 

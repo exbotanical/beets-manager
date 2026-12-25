@@ -11,7 +11,7 @@ from music_manager_runtime.testing import Recording, fake_tools
 from music_manager_runtime.transaction import Outcome
 
 from beets_manager.actions.import_.journal.recovery import settled_notice
-from beets_manager.actions.import_.strip import FAILED_TEST, flac_stripper
+from beets_manager.actions.import_.strip import flac_stripper
 from beets_manager.common.errors import ImportVerificationError
 from beets_manager.common.tools import Tool
 from beets_manager.core.albums.album import Replacement
@@ -475,7 +475,7 @@ def test_a_copy_that_fails_its_test_keeps_the_file_and_is_reported(
     _, files = scenario.state()
     path = scenario.root / ALBUM / "01 One.flac"
     assert (notices, files[f"{ALBUM}/01 One.flac"], len(files)) == (
-        [f"kept ID3v1 in {path}: {FAILED_TEST}"],
+        [f"kept ID3v1 in {path}: flac -t reports an error in the copy"],
         source + TAGGED,
         len(COMPLETED[1]),
     )

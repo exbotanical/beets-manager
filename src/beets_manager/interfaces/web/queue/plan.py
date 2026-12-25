@@ -1,6 +1,10 @@
 from typing import TYPE_CHECKING
 
-from beets_manager.actions.import_.admission import album_import, unchanged
+from beets_manager.actions.import_.admission import (
+    Unreadable,
+    album_import,
+    unchanged,
+)
 from beets_manager.actions.import_.apply import album_changes
 from beets_manager.actions.import_.questions import Decision
 from beets_manager.actions.import_.replacement import replaced_target
@@ -29,8 +33,6 @@ if TYPE_CHECKING:
     from beets_manager.interfaces.web.queue.entries import Entry
     from beets_manager.interfaces.web.queue.session import QueueSession
     from beets_manager.workflows.context import AppContext
-
-UNREADABLE = "its files cannot be read"
 
 
 def plan_release(
@@ -87,7 +89,7 @@ def prepare(
         stripped = {f.source: strippable(f.source) for f in album.files}
     except OSError:
         reason = unchanged(release_scanner(context), planned.plan.release)
-        entry.refused = reason or UNREADABLE
+        entry.refused = reason or Unreadable()
         return
     genres = tuple(genre.value for genre in album.genres)
     replacement = album.replacement
@@ -99,7 +101,7 @@ def prepare(
         )
     )
     decision = Decision(album, album.category.value, genres)
-    entry.refused = ""
+    entry.refused = None
     entry.album = album
     entry.changes = album_changes(decision, album.files, target, folder_rules(context))
     entry.stripped = stripped

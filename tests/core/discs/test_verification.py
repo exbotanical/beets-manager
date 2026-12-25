@@ -3,7 +3,13 @@ from pathlib import Path
 import pytest
 
 from beets_manager.core.discs.databases import accuraterip_path, ctdb_toc
-from beets_manager.core.discs.verification import DiscCheck, DiscVerifier, Verified
+from beets_manager.core.discs.verification import (
+    DiscCheck,
+    DiscVerifier,
+    Unverifiable,
+    Verified,
+    evidence_text,
+)
 from tests.core.discs.fakes import (
     CONFIRMING_CTDB,
     CONFIRMING_DETAIL,
@@ -32,67 +38,62 @@ def _verifier(
     return DiscVerifier(lambda: decoder, databases, AUDIO), decoder
 
 
+type Said = tuple[Path, bool, str, bool]
+
+
+def _said(verified: Verified) -> Said:
+    check = verified.check
+    return check.folder, check.verified, evidence_text(check.evidence), verified.durable
+
+
 @pytest.mark.parametrize(
     ("databases", "expected"),
     [
         (
             FakeDiscDatabases(ctdb_entries=CONFIRMING_CTDB),
-            Verified(
-                DiscCheck(
-                    folder=ROOT,
-                    verified=True,
-                    detail=CONFIRMING_DETAIL,
-                )
-            ),
+            (ROOT, True, CONFIRMING_DETAIL, True),
         ),
         (
             FakeDiscDatabases(
                 accuraterip_entries=CONFIRMING_ACCURATERIP, down=frozenset({"ctdb"})
             ),
-            Verified(
-                DiscCheck(
-                    folder=ROOT,
-                    verified=True,
-                    detail=(
-                        "CTDB did not answer: timed out;"
-                        " AccurateRip v2 2/2 tracks, confidence 2"
-                    ),
-                )
+            (
+                ROOT,
+                True,
+                (
+                    "CTDB did not answer: timed out;"
+                    " AccurateRip v2 2/2 tracks, confidence 2"
+                ),
+                True,
             ),
         ),
         (
             FakeDiscDatabases(),
-            Verified(
-                DiscCheck(
-                    folder=ROOT,
-                    verified=False,
-                    detail="CTDB has no entry of this TOC; AccurateRip has no entry",
-                )
+            (
+                ROOT,
+                False,
+                "CTDB has no entry of this TOC; AccurateRip has no entry",
+                True,
             ),
         ),
         (
             FakeDiscDatabases(down=frozenset({"accuraterip"})),
-            Verified(
-                DiscCheck(
-                    folder=ROOT,
-                    verified=False,
-                    detail=(
-                        "CTDB has no entry of this TOC;"
-                        " AccurateRip did not answer: timed out"
-                    ),
-                ),
-                durable=False,
+            (
+                ROOT,
+                False,
+                "CTDB has no entry of this TOC; AccurateRip did not answer: timed out",
+                False,
             ),
         ),
     ],
     ids=["ctdb", "accuraterip", "no-entry", "accuraterip-down"],
 )
 def test_either_database_verifies_a_disc(
-    tmp_path: Path, databases: FakeDiscDatabases, expected: Verified
+    tmp_path: Path, databases: FakeDiscDatabases, expected: Said
 ) -> None:
     rip = release(tmp_path, "01.flac", "02.flac", "cover.jpg")
     verifier, _ = _verifier(tmp_path, databases)
-    assert (verifier.verify(rip, ROOT), databases.asked) == (
+    assert (_said(verifier.verify(rip, ROOT)), databases.asked) == (
         expected,
         [f"ctdb {ctdb_toc(TOC)}", f"accuraterip {accuraterip_path(TOC)}"],
     )
@@ -119,6 +120,10 @@ def test_audio_that_gives_no_toc_asks_no_database(tmp_path: Path) -> None:
         " of CD sectors"
     )
     assert (verifier.verify(rip, ROOT), databases.asked) == (
-        Verified(DiscCheck(folder=ROOT, verified=False, detail=reason)),
+        Verified(
+            DiscCheck(
+                folder=ROOT, verified=False, evidence=Unverifiable(problem=reason)
+            )
+        ),
         [],
     )

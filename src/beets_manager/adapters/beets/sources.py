@@ -4,7 +4,7 @@ from beets import metadata_plugins
 from beets.util.id_extractors import extract_release_id
 
 from beets_manager.adapters.beets.matcher import source_errors, track_of
-from beets_manager.core.library.backend import SourceFailure
+from beets_manager.core.library.backend import ReleaseNotFound, SourceFailure
 
 if TYPE_CHECKING:
     from beets_manager.core.library.backend import Track
@@ -19,9 +19,11 @@ class BeetsCatalog:
             info = metadata_plugins.album_for_id(release_id, source)
         if info is not None:
             return tuple(track_of(track) for track in info.tracks)
-        if errors.messages:
-            return SourceFailure(errors.messages[0])
-        return SourceFailure(f"{source} has no release {release_id}")
+        if errors.first is not None:
+            return errors.first
+        return SourceFailure(
+            problem=ReleaseNotFound(source=source, release_id=release_id)
+        )
 
 
 def parse_release_id(source: MetadataSource, text: str) -> str | None:

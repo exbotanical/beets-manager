@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from music_manager_runtime.progress import ProgressSink
     from music_manager_runtime.signals import ShutdownController
 
+    from beets_manager.actions.import_.admission import Unchanged
     from beets_manager.actions.import_.journal.events import ImageRenamed
     from beets_manager.actions.import_.phase import FolderRules
     from beets_manager.actions.import_.transaction import AlbumTransaction
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
         AlbumImporter,
         ImportEvent,
         ImportRequest,
+        ImportSkip,
         LibraryBackend,
         PlannedFile,
     )
@@ -95,7 +97,7 @@ class ProgressImporter:
 
     def import_album(
         self, request: ImportRequest, observe: Callable[[ImportEvent], None]
-    ) -> None:
+    ) -> ImportSkip | None:
         copied: dict[int, Path] = {}
 
         def report(event: ImportEvent) -> None:
@@ -111,7 +113,7 @@ class ProgressImporter:
                 case _:
                     pass
 
-        self.importer.import_album(request, report)
+        return self.importer.import_album(request, report)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +127,7 @@ class Vanished:
     """An album whose folder vanished or changed after its questions."""
 
     folder: Path
-    reason: str
+    reason: Unchanged
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,7 +174,7 @@ class ApplyService:
     transaction: AlbumTransaction
     progress: ProgressSink
     shutdown: ShutdownController
-    verify: Callable[[AlbumImport], str | None]
+    verify: Callable[[AlbumImport], Unchanged | None]
     on_album: AlbumListener = ignore_album
 
     def apply(self, decisions: Sequence[Decision | Skipped]) -> ApplyReport:

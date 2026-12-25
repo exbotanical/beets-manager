@@ -12,7 +12,9 @@ from beets_manager.core.checks.checks import (
     Severity,
     TranscodeCheck,
 )
-from beets_manager.core.discs.verification import DiscCheck, DiscVerifier
+from beets_manager.core.checks.details import LowpassCutoff
+from beets_manager.core.discs.evidence import Unanswered
+from beets_manager.core.discs.verification import Answers, DiscCheck, DiscVerifier
 from beets_manager.core.plan.component import Component, Store
 from beets_manager.core.plan.components.checks import (
     CheckComponent,
@@ -29,7 +31,7 @@ from beets_manager.core.plan.store import ResultStore
 from beets_manager.core.releases.release import ReleaseScanner
 from tests.core.discs.fakes import (
     CONFIRMING_CTDB,
-    CONFIRMING_DETAIL,
+    CONFIRMING_EVIDENCE,
     RIP_TRACKS,
     FakeDecoder,
     FakeDiscDatabases,
@@ -44,7 +46,7 @@ if TYPE_CHECKING:
     from beets_manager.core.releases.release import Release
 
 SCANNER = ReleaseScanner(PathPatterns(()), frozenset({"flac"}))
-CUTOFF = "39 dB drop at 16 kHz"
+CUTOFF = LowpassCutoff(drop_db=39, edge_hz=16000)
 
 
 AUDIO = ("01.flac", "02.flac")
@@ -110,7 +112,7 @@ def test_a_verified_rip_passes_with_its_cutoffs_overridden(tmp_path: Path) -> No
             "status": "pass",
             "findings": _findings(Severity.OVERRIDDEN),
             "discs": (
-                DiscCheck(folder=Path(), verified=True, detail=CONFIRMING_DETAIL),
+                DiscCheck(folder=Path(), verified=True, evidence=CONFIRMING_EVIDENCE),
             ),
         }
     )
@@ -130,14 +132,16 @@ def test_a_verdict_without_an_answer_is_asked_again(tmp_path: Path) -> None:
     run = Run(tmp_path / "cache", down)
     first = run.plan(_cutoffs(rip), rip)
     _ = run.plan(_cutoffs(rip), rip)
-    detail = "CTDB did not answer: timed out; AccurateRip did not answer: timed out"
+    evidence = Answers(
+        ctdb=Unanswered(message="CTDB did not answer: timed out"),
+        accuraterip=Unanswered(message="AccurateRip did not answer: timed out"),
+    )
     assert (first, len(down.asked)) == (
         TranscodeResult.model_validate(
             {
                 "status": "fail",
-                "reason": f"01.flac: {CUTOFF}, and 1 other file",
                 "findings": _findings(Severity.FAILURE),
-                "discs": (DiscCheck(folder=Path(), verified=False, detail=detail),),
+                "discs": (DiscCheck(folder=Path(), verified=False, evidence=evidence),),
             }
         ),
         4,

@@ -4,6 +4,16 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, override
 
 from beets_manager.core.checks.analyzers import is_lossless
+from beets_manager.core.checks.details import (
+    ContentMismatch,
+    DamagedFrames,
+    FlacTestFailed,
+    LowpassCutoff,
+    MalwareFound,
+    NotMedia,
+    TagsAfterStream,
+    Undecodable,
+)
 from beets_manager.core.checks.measurements import (
     AudioMeasurement,
     ContentMeasurement,
@@ -15,17 +25,13 @@ from beets_manager.core.checks.measurements import (
 from beets_manager.core.checks.spectrum import CutoffThresholds, find_cutoff
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterator
     from pathlib import Path
 
     from beets_manager.core.checks.analyzers import FileSubject, MeasurementSource
-    from beets_manager.core.checks.flacfile import Trailer
+    from beets_manager.core.checks.details import Detail
     from beets_manager.core.config.model import CheckSettings
 
-WARNING_SUFFIX = " (warning)"
-OVERRIDDEN_SUFFIX = " (overridden)"
-NOT_OVERRIDABLE_SUFFIX = " (cannot be overridden)"
-NOT_MEDIA = "neither audio nor artwork"
 FLAC_EXTENSION = "flac"
 
 
@@ -48,24 +54,9 @@ class Finding:
 
     path: Path
     check: str
-    detail: str
+    detail: Detail
     severity: Severity = Severity.FAILURE
     key: str = ""
-
-    def render(self) -> str:
-        suffixes = {
-            Severity.WARNING: WARNING_SUFFIX,
-            Severity.OVERRIDDEN: OVERRIDDEN_SUFFIX,
-        }
-        suffix = suffixes.get(self.severity, "")
-        if self.severity is Severity.FAILURE and not overridable(self.check):
-            suffix = NOT_OVERRIDABLE_SUFFIX
-        return f"{self.path}: {self.check}: {self.detail}{suffix}"
-
-
-def trailers_note(trailers: Iterable[Trailer]) -> str:
-    """Return the note that names the tags after a FLAC stream, which flac skips."""
-    return f"flac -t skips the tags after the FLAC stream: {', '.join(trailers)}"
 
 
 class FileKind(StrEnum):
@@ -120,7 +111,7 @@ class Check(ABC):
     def _finding(
         self,
         subject: FileSubject,
-        detail: str,
+        detail: Detail,
         severity: Severity = Severity.FAILURE,
     ) -> Finding:
         return Finding(subject.path, self.name, detail, severity)
@@ -134,7 +125,7 @@ class TypeCheck(Check):
     def evaluate(
         self, subject: FileSubject, facts: MeasurementSource
     ) -> Iterator[Finding]:
-        yield self._finding(subject, NOT_MEDIA, Severity.INFO)
+        yield self._finding(subject, NotMedia(), Severity.INFO)
 
 
 class ContentCheck(Check):
@@ -155,7 +146,7 @@ class ContentCheck(Check):
             else self._settings.image_content_pattern
         )
         if pattern.search(description.lower()) is None:
-            yield self._finding(subject, description)
+            yield self._finding(subject, ContentMismatch(description=description))
 
 
 class DecodeCheck(Check):
@@ -169,18 +160,17 @@ class DecodeCheck(Check):
     ) -> Iterator[Finding]:
         audio = facts.get(AudioMeasurement)
         if not audio.decodable:
-            yield self._finding(subject, "ffmpeg cannot decode the file")
+            yield self._finding(subject, Undecodable())
             return
         damaged = audio.damaged_frames
         if damaged == 0:
             return
-        unit = "frame" if damaged == 1 else "frames"
         severity = (
             Severity.WARNING
             if damaged <= self._settings.max_damaged_frames
             else Severity.FAILURE
         )
-        yield self._finding(subject, f"{damaged} damaged {unit}", severity)
+        yield self._finding(subject, DamagedFrames(count=damaged), severity)
 
 
 class FlacCheck(Check):
@@ -199,11 +189,10 @@ class FlacCheck(Check):
     ) -> Iterator[Finding]:
         measured = facts.get(FlacMeasurement)
         if measured.trailers:
-            yield self._finding(
-                subject, trailers_note(measured.trailers), Severity.INFO
-            )
+            trailers = TagsAfterStream(trailers=measured.trailers)
+            yield self._finding(subject, trailers, Severity.INFO)
         if not measured.passed:
-            yield self._finding(subject, "flac -t reports an error")
+            yield self._finding(subject, FlacTestFailed())
 
 
 class TranscodeCheck(Check):
@@ -237,7 +226,8 @@ class TranscodeCheck(Check):
         edges = self._settings.band_edges_hz
         cutoff = find_cutoff(levels, edges, stream.sample_rate, thresholds)
         if cutoff is not None:
-            yield self._finding(subject, cutoff.describe())
+            lowpass = LowpassCutoff(drop_db=cutoff.drop_db, edge_hz=cutoff.edge_hz)
+            yield self._finding(subject, lowpass)
 
     def _levels(self, facts: MeasurementSource) -> tuple[float, ...] | None:
         stream = facts.get(StreamMeasurement)
@@ -261,7 +251,7 @@ class MalwareCheck(Check):
     ) -> Iterator[Finding]:
         signature = facts.get(MalwareMeasurement).signature
         if signature is not None:
-            yield self._finding(subject, signature)
+            yield self._finding(subject, MalwareFound(signature=signature))
 
 
 # Every check, each a component of a release's plan; a check runs after those it

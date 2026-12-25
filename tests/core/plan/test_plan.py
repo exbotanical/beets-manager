@@ -5,10 +5,13 @@ import pytest
 from beets_manager.core.plan.component import Result, Spec, Status, Store
 from beets_manager.core.plan.plan import (
     Blocked,
+    NotAccepted,
     NotRun,
     Plan,
     Skipping,
+    Stopper,
     judge,
+    not_accepted,
     skip_all,
     skip_none,
 )
@@ -21,7 +24,7 @@ SPECS = (
     Spec("completeness", "1", Store.LOOKUPS, Result, ("match",), skippable=True),
 )
 PASS = Result(status=Status.PASSED)
-FAIL = Result(status=Status.FAILED, reason="no")
+FAIL = Result(status=Status.FAILED)
 
 
 def _plan(*states: Result | NotRun | Blocked) -> Plan:
@@ -72,3 +75,26 @@ def test_judge(
         blocking,
         overridden,
     )
+
+
+@pytest.mark.parametrize(
+    ("states", "stoppers"),
+    [
+        ((PASS, PASS, PASS, PASS), ()),
+        (
+            (FAIL, NotRun(), Blocked("malware"), Blocked("match")),
+            (Stopper("malware", failed=True), Stopper("transcode", failed=False)),
+        ),
+        ((PASS, PASS, FAIL, Blocked("match")), (Stopper("match", failed=True),)),
+        (
+            (PASS, PASS, PASS, NotRun()),
+            (Stopper("completeness", failed=False),),
+        ),
+    ],
+    ids=["accepted", "blocked-left-out", "failed", "not-run"],
+)
+def test_not_accepted_names_each_component_that_stops_the_import(
+    states: tuple[Result | NotRun | Blocked, ...], stoppers: tuple[Stopper, ...]
+) -> None:
+    verdict = judge(_plan(*states), skipping=skip_none)
+    assert not_accepted(verdict) == NotAccepted(stoppers)

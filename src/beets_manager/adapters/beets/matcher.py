@@ -26,15 +26,20 @@ from beets_manager.adapters.beets.records import (
 from beets_manager.adapters.beets.retag import planned_tags, raw_genre_changes
 from beets_manager.common.errors import LibraryError
 from beets_manager.core.library.backend import (
-    NO_CANDIDATES,
     AssignedFile,
     Candidate,
     ChosenFile,
+    EmptyGroup,
     MatchReport,
+    NoCandidates,
     NoMatch,
     PlannedFile,
+    SourceError,
+    SourceFailed,
     SourceFailure,
     Track,
+    UnreadableFiles,
+    source_failure_text,
 )
 from beets_manager.core.lookup.groups import SIDED_FIELD, Version, candidate_ids, sided
 
@@ -67,6 +72,7 @@ class _SourceErrors(logging.Handler):
         super().__init__(logging.ERROR)
         self.messages: list[str] = []
         self.sources: dict[str, None] = {}
+        self.first: SourceFailure | None = None
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
@@ -74,6 +80,9 @@ class _SourceErrors(logging.Handler):
         if (source := _failed_source(message)) is not None:
             self.messages.append(message)
             self.sources[source] = None
+            if self.first is None:
+                error = SourceError(source=source, message=message)
+                self.first = SourceFailure(problem=error)
 
 
 class BeetsMatcher:
@@ -107,7 +116,7 @@ class BeetsMatcher:
         try:
             items = [Item.from_path(os.fsencode(path)) for path in files]
         except ReadError as error:
-            return NoMatch(f"error: {error}")
+            return NoMatch(UnreadableFiles(error=str(error)))
         tag_genres = _most_frequent(genre for item in items for genre in item.genres)
         search_ids = self._search_ids(release_id)
         if isinstance(search_ids, NoMatch):
@@ -122,10 +131,9 @@ class BeetsMatcher:
         ]
         failed = tuple(errors.sources)
         if not matches:
-            if errors.messages:
-                reason = f"metadata source error: {errors.messages[0]}"
-                return NoMatch(reason, failed)
-            return NoMatch(NO_CANDIDATES)
+            if errors.first is not None:
+                return NoMatch(SourceFailed(failure=errors.first), failed)
+            return NoMatch(NoCandidates())
         best, source = matches[0]
         self._last = best
         self._source = source
@@ -144,10 +152,9 @@ class BeetsMatcher:
                 continue
             versions = self._groups.groups.versions(source, group_id)
             if isinstance(versions, SourceFailure):
-                failure = f"metadata source error: {versions.message}"
-                return NoMatch(failure, (source.label,))
+                return NoMatch(SourceFailed(failure=versions), (source.label,))
             if not versions:
-                return NoMatch(f"{source.label} lists no releases of {group_id}")
+                return NoMatch(EmptyGroup(source=source.label, group_id=group_id))
             return list(candidate_ids(versions, self._groups.limit))
         return [release_id]
 
@@ -163,7 +170,10 @@ class BeetsMatcher:
             return sided((alone,))
         versions = self._groups.groups.versions(source, str(group_id))
         if isinstance(versions, SourceFailure):
-            log.warning("%s; its tracks are numbered without sides", versions.message)
+            log.warning(
+                "%s; its tracks are numbered without sides",
+                source_failure_text(versions),
+            )
             return False
         return sided(versions)
 
@@ -198,7 +208,9 @@ class BeetsMatcher:
                 )
             ),
             duplicates=self._albums(release_album.duplicates_query(keys)),
+            duplicate_fields=tuple(keys),
             duplicate_key=tuple(str(release_album.get(key)) for key in keys),
+            release_field=source.id_field,
             minimum_similarity=1 - float(threshold),
             failed_sources=failed,
             sided=self._sided,

@@ -7,23 +7,24 @@ from rich.filesize import decimal
 from rich.text import Text
 
 from beets_manager.actions.doctor.probes import Status
+from beets_manager.actions.import_.phase import SkippedImportError
 from beets_manager.common.files import file_extension
 from beets_manager.common.text import plural
 from beets_manager.core.albums.proposals import describe_candidate
-from beets_manager.core.checks.checks import (
-    NOT_MEDIA,
-    NOT_OVERRIDABLE_SUFFIX,
-    OVERRIDDEN_SUFFIX,
-    WARNING_SUFFIX,
-    Severity,
-    TypeCheck,
-    overridable,
-)
+from beets_manager.core.checks.checks import Severity, TypeCheck, overridable
+from beets_manager.core.checks.details import NOT_MEDIA, detail_text
+from beets_manager.core.discs.verification import evidence_text
 from beets_manager.core.plan.component import Result
 from beets_manager.core.plan.components.checks import CheckResult
 from beets_manager.core.plan.components.discs import TranscodeResult
-from beets_manager.core.plan.components.lookups import MatchResult
+from beets_manager.core.plan.components.lookups import LibraryResult, MatchResult
 from beets_manager.core.plan.plan import Blocked, NotRun, judge, passed, skip_none
+from beets_manager.workflows.console.outcomes import (
+    failure_text,
+    import_skip_text,
+    match_failure_text,
+    skip_text,
+)
 
 PASSED = Text("PASS", style="bold green")
 FAILED = Text("FAIL", style="bold red")
@@ -36,6 +37,9 @@ EMPTY = "(empty)"
 ABSENT = "(absent)"
 SHARE_CHECK_FAILED = "a file failed a check, so it is not shared"
 VERIFIED = "verified"
+WARNING_SUFFIX = " (warning)"
+OVERRIDDEN_SUFFIX = " (overridden)"
+NOT_OVERRIDABLE_SUFFIX = " (cannot be overridden)"
 FINDING_SUFFIXES = {
     Severity.WARNING: WARNING_SUFFIX,
     Severity.OVERRIDDEN: OVERRIDDEN_SUFFIX,
@@ -58,6 +62,7 @@ if TYPE_CHECKING:
     from beets_manager.actions.share.service import Selection, SyncPlan, SyncReport
     from beets_manager.adapters.device.mirror import MirrorPlan
     from beets_manager.adapters.device.session import DeviceReport
+    from beets_manager.core.albums.album import Replacement
     from beets_manager.core.cache.store import CacheStats
     from beets_manager.core.checks.checks import Finding
     from beets_manager.core.checks.engine import CheckReport
@@ -68,6 +73,7 @@ if TYPE_CHECKING:
     from beets_manager.core.plan.component import Spec
     from beets_manager.core.plan.components.checks import FileFinding
     from beets_manager.core.plan.plan import Plan, State, Verdict
+    from beets_manager.workflows.console.outcomes import SkipReason
 
 
 def check_start(files: Sequence[ScannedFile], workers: int) -> str:
@@ -77,7 +83,15 @@ def check_start(files: Sequence[ScannedFile], workers: int) -> str:
 
 
 def check_findings(findings: Iterable[Finding]) -> list[str]:
-    return [finding.render() for finding in findings]
+    return [finding_line(finding) for finding in findings]
+
+
+def finding_line(finding: Finding) -> str:
+    """Return a finding's file, check, and detail, and a suffix for its severity."""
+    suffix = FINDING_SUFFIXES.get(finding.severity, "")
+    if finding.severity is Severity.FAILURE and not overridable(finding.check):
+        suffix = NOT_OVERRIDABLE_SUFFIX
+    return f"{finding.path}: {finding.check}: {detail_text(finding.detail)}{suffix}"
 
 
 def check_summary(report: CheckReport, *, deleted_on_import: bool = False) -> str:
@@ -228,12 +242,16 @@ def outcome(*, passed: bool, subject: str) -> Text:
     return Text.assemble(PASSED if passed else FAILED, " ", subject)
 
 
-def skipped_release(path: Path, reason: str) -> str:
-    return f"skipped {path}: {reason}"
+def skipped_release(path: Path, reason: SkipReason) -> str:
+    return f"skipped {path}: {skip_text(reason)}"
 
 
-def skipped_line(path: Path, reason: str) -> str:
-    return f"  {path}: {reason}"
+def skipped_share(album: Path) -> str:
+    return f"skipped {album}: {SHARE_CHECK_FAILED}"
+
+
+def skipped_line(path: Path, reason: SkipReason) -> str:
+    return f"  {path}: {skip_text(reason)}"
 
 
 def denied_genres_line(path: Path, genres: Sequence[str]) -> str:
@@ -259,7 +277,9 @@ def release_lines(verdict: Verdict, *, verbose: bool) -> list[str | Text]:
         if isinstance(state, CheckResult):
             lines.extend(_finding_lines(state, verbose=verbose))
     if (match := plan.result(MatchResult)) is not None:
-        lines.extend(_match_lines(match, verbose=verbose))
+        placed = plan.result(LibraryResult)
+        replacement = None if placed is None else placed.replacement
+        lines.extend(_match_lines(match, replacement, verbose=verbose))
     lines.extend(_note_lines(plan))
     return lines
 
@@ -314,7 +334,8 @@ def source_stopped(label: str, errors: int, remaining: int) -> str:
 
 
 def identify_heading(path: Path, match: MatchResult) -> list[str]:
-    lines = [str(path), _labelled("reason", match.reason)]
+    failure = "" if match.failure is None else match_failure_text(match.failure)
+    lines = [str(path), _labelled("reason", failure)]
     if match.best is not None:
         lines.append(_labelled("best", describe_candidate(match.best)))
     return lines
@@ -341,11 +362,12 @@ def apply_summary(report: ApplyReport, *, refused: int, dry_run: bool) -> str:
 
 def failed_album(failed: FailedAlbum) -> str:
     error = failed.error
-    reason = (
-        str(error)
-        if isinstance(error, AppError | OSError)
-        else f"unexpected {type(error).__name__}"
-    )
+    if isinstance(error, SkippedImportError):
+        reason = f"beets skipped it: {import_skip_text(error.skip)}"
+    elif isinstance(error, AppError | OSError):
+        reason = str(error)
+    else:
+        reason = f"unexpected {type(error).__name__}"
     return f"  {failed.folder}: failed: {reason}"
 
 
@@ -395,9 +417,9 @@ def _state_text(spec: Spec, state: State, *, overridden: bool) -> str:
         case Result() if state.passed:
             return "pass"
         case Result() if overridden:
-            return f"overridden: {state.reason}"
+            return f"overridden: {failure_text(state)}"
         case Result():
-            return f"fail: {state.reason}{_fail_hint(spec)}"
+            return f"fail: {failure_text(state)}{_fail_hint(spec)}"
 
 
 def _fail_hint(spec: Spec) -> str:
@@ -422,13 +444,15 @@ def _finding_lines(result: CheckResult, *, verbose: bool) -> list[str]:
     if not verbose:
         return []
     return [
-        f"{FINDING_INDENT}{finding.path}: {finding.detail}"
+        f"{FINDING_INDENT}{finding.path}: {detail_text(finding.detail)}"
         + FINDING_SUFFIXES.get(finding.severity, "")
         for finding in result.findings
     ]
 
 
-def _match_lines(match: MatchResult, *, verbose: bool) -> list[str]:
+def _match_lines(
+    match: MatchResult, replacement: Replacement | None, *, verbose: bool
+) -> list[str]:
     best = match.best
     if best is None:
         return []
@@ -444,8 +468,8 @@ def _match_lines(match: MatchResult, *, verbose: bool) -> list[str]:
         ),
         *(_labelled("other", describe_candidate(other)) for other in match.others),
     ]
-    if match.replacement is not None:
-        lines.append(_labelled("replace", f"{match.replacement.folder} (asks first)"))
+    if replacement is not None:
+        lines.append(_labelled("replace", f"{replacement.folder} (asks first)"))
     return lines
 
 
@@ -490,14 +514,15 @@ def _disc_lines(result: TranscodeResult) -> list[str]:
 
 
 def _disc_detail(disc: DiscCheck) -> str:
-    return disc.detail if disc.folder == Path() else f"{disc.folder}: {disc.detail}"
+    evidence = evidence_text(disc.evidence)
+    return evidence if disc.folder == Path() else f"{disc.folder}: {evidence}"
 
 
 def _warning_details(warned: Sequence[tuple[str, FileFinding]]) -> str:
     """Return each check's name followed by the details of its warnings."""
     details: defaultdict[str, list[str]] = defaultdict(list)
     for name, finding in warned:
-        details[name].append(finding.detail)
+        details[name].append(detail_text(finding.detail))
     return "; ".join(
         f"{check}: {', '.join(details[check])}" for check in sorted(details)
     )

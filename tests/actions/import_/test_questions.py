@@ -5,10 +5,15 @@ import pytest
 
 from beets_manager.actions.import_.questions import (
     Decision,
+    Incomplete,
     InUse,
+    NotReplacing,
     Questions,
+    ReplacedAlbum,
     Skipped,
-    describe_replaced,
+    UnknownAlbum,
+    replaced_album,
+    replaced_text,
 )
 from beets_manager.actions.import_.sheet import ERROR_PREFIX
 from beets_manager.common.errors import EditorError, NoAnswerError
@@ -157,13 +162,13 @@ NOISE = sheet((ONE, "noise", ["Drone"]))
             [_album(missing=1), _album(folder=TWO)],
             ["n"],
             [sheet((TWO, "noise", []))],
-            ["it is incomplete", ("noise", (), False)],
+            [Incomplete(), ("noise", (), False)],
         ),
         ([_album(missing=1, genres=())], ["y"], [None], [("other", (), False)]),
-        ([_album(replacement=OLD)], [""], [], [f"not replacing {OLD_FOLDER}"]),
-        ([_album(replacement=OLD)], ["n"], [], [f"not replacing {OLD_FOLDER}"]),
+        ([_album(replacement=OLD)], [""], [], [NotReplacing(OLD_FOLDER)]),
+        ([_album(replacement=OLD)], ["n"], [], [NotReplacing(OLD_FOLDER)]),
         ([_album(replacement=OLD)], ["yes"], [None], [("other", PROPOSED, True)]),
-        ([_album(missing=1, replacement=OLD)], ["n"], [], ["it is incomplete"]),
+        ([_album(missing=1, replacement=OLD)], ["n"], [], [Incomplete()]),
     ],
 )
 def test_answers_and_the_file_decide_the_import(
@@ -266,7 +271,7 @@ def test_no_editor_opens_when_every_album_is_skipped() -> None:
     )
     decisions = questions.decide([_album(missing=1)])
     assert (decisions, editor.seen, editor.finished) == (
-        [Skipped(_album(missing=1), "it is incomplete")],
+        [Skipped(_album(missing=1), Incomplete())],
         [],
         False,
     )
@@ -354,17 +359,40 @@ def test_the_replacement_question_names_the_library_album(
 
 
 @pytest.mark.parametrize(
-    ("library", "described"),
+    ("library", "replaced"),
     [
-        (LIBRARY, f"Old Artist - replacing (2000, FLAC) in {OLD_FOLDER}"),
-        (_gone(OLD_FOLDER), f"the library album in {OLD_FOLDER}"),
+        (
+            LIBRARY,
+            ReplacedAlbum(OLD_FOLDER, "Old Artist", "replacing", 2000, ("FLAC",)),
+        ),
+        (_gone(OLD_FOLDER), UnknownAlbum(OLD_FOLDER)),
     ],
     ids=["dated-with-formats", "gone"],
 )
-def test_describe_replaced_names_the_album_or_only_its_folder(
-    library: FakeLibrary, described: str
+def test_the_replaced_album_is_named_or_only_its_folder(
+    library: FakeLibrary, replaced: ReplacedAlbum | UnknownAlbum
 ) -> None:
-    assert describe_replaced(library, OLD) == described
+    assert replaced_album(library, OLD) == replaced
+
+
+@pytest.mark.parametrize(
+    ("replaced", "described"),
+    [
+        (
+            ReplacedAlbum(OLD_FOLDER, "Old Artist", "replacing", 2000, ("FLAC",)),
+            f"Old Artist - replacing (2000, FLAC) in {OLD_FOLDER}",
+        ),
+        (
+            ReplacedAlbum(OLD_FOLDER, "A", "B", 0, ("FLAC", "MP3")),
+            f"A - B (FLAC/MP3) in {OLD_FOLDER}",
+        ),
+        (ReplacedAlbum(OLD_FOLDER, "A", "B", 0, ()), f"A - B in {OLD_FOLDER}"),
+        (UnknownAlbum(OLD_FOLDER), f"the library album in {OLD_FOLDER}"),
+    ],
+    ids=["dated-with-formats", "formats", "undated", "gone"],
+)
+def test_replaced_text(replaced: ReplacedAlbum | UnknownAlbum, described: str) -> None:
+    assert replaced_text(replaced) == described
 
 
 def test_two_folders_of_one_label_open_the_file_again_with_an_error() -> None:

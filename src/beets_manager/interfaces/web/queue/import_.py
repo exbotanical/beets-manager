@@ -1,12 +1,13 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from beets_manager.actions.import_.questions import Decision, Skipped
+from beets_manager.actions.import_.questions import Decision, NotReplacing, Skipped
 from beets_manager.actions.import_.scope import RunScope
 from beets_manager.core.albums.vocabulary import genre_key
 from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.interfaces.web.labels import text_label
 from beets_manager.interfaces.web.models import JobState
+from beets_manager.workflows.console.outcomes import skip_text
 from beets_manager.workflows.session import (
     ImportSession,
     Outcome,
@@ -83,7 +84,7 @@ def kept_genres(added: Sequence[str], carried: Sequence[str]) -> list[str]:
 
 def _decision(album: AlbumImport, choice: Choice) -> Decision | Skipped:
     if album.replacement is not None and not choice.replace:
-        return Skipped(album, f"not replacing {album.replacement.folder}")
+        return Skipped(album, NotReplacing(album.replacement.folder))
     return Decision(album, choice.category, choice.genres)
 
 
@@ -98,7 +99,7 @@ def _result(outcome: Outcome, decisions: Sequence[Decision | Skipped]) -> AlbumR
         *(() if report is None else (v.reason for v in report.vanished)),
     ]
     if reasons:
-        return AlbumResult(JobState.SKIPPED, text_label(reasons[0]), ())
+        return AlbumResult(JobState.SKIPPED, text_label(skip_text(reasons[0])), ())
     if report is not None and report.failed:
         return AlbumResult(JobState.ERROR, text_label(str(report.failed[0].error)), ())
     return AlbumResult(JobState.CANCELLED, INTERRUPTED, ())

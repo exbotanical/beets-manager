@@ -4,8 +4,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.core.plan.component import Spec, Status, Store
-from beets_manager.core.plan.components.checks import CheckResult
+from beets_manager.core.checks.checks import Severity
+from beets_manager.core.checks.details import DamagedFrames
+from beets_manager.core.plan.component import DamagedCache, Spec, Status, Store
+from beets_manager.core.plan.components.checks import CheckResult, FileFinding
 from beets_manager.core.plan.plan import Plan, judge, skip_none
 from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.core.releases.release import Release
@@ -21,22 +23,25 @@ def test_an_unplanned_release_reads_its_name_and_reason_as_cp1252(
     tmp_path: Path,
 ) -> None:
     unplanned = Unplanned(
-        Path(os.fsdecode(b"/d/caf\xe9")),
-        os.fsdecode(b"it is inside the release /d/\xe9"),
+        Path(os.fsdecode(b"/d/caf\xe9")), DamagedCache(Path(os.fsdecode(b"/c/\xe9")))
     )
     view = release_view(Entry(unplanned), FakeLibrary.of(tmp_path, []), {})
     assert (view.name, view.not_utf8, view.reason) == (
         "café",
         True,
-        "it is inside the release /d/é",
+        "its cache file /c/é cannot be read; delete it to plan the release again",
     )
 
 
 def test_a_check_s_reason_reads_as_cp1252(tmp_path: Path) -> None:
     spec = Spec("decode", "1", Store.CHECKS, CheckResult, skippable=True)
-    state = CheckResult(
-        status=Status.FAILED, reason=os.fsdecode(b"\xe9.flac: 51 damaged frames")
+    damaged = FileFinding(
+        path=Path(os.fsdecode(b"\xe9.flac")),
+        detail=DamagedFrames(count=51),
+        severity=Severity.FAILURE,
+        key="",
     )
+    state = CheckResult(status=Status.FAILED, findings=(damaged,))
     plan = Plan(Release(Path("/d/r"), ()), (spec,), {"decode": state}, stale=False)
     view = release_view(
         Entry(judge(plan, skipping=skip_none)), FakeLibrary.of(tmp_path, []), {}

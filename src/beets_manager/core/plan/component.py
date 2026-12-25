@@ -7,6 +7,7 @@ from music_manager_runtime.config import FrozenModel
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
+    from pathlib import Path
 
     from beets_manager.core.releases.release import Release
 
@@ -20,7 +21,6 @@ class Result(FrozenModel):
     """A component's verdict on one release; each component adds what it found."""
 
     status: Status
-    reason: str = ""
 
     @property
     def passed(self) -> bool:
@@ -39,7 +39,10 @@ class Spec:
     """What the runner knows of a component: its cache key and its place in order.
 
     ``version`` changes whenever the component would judge the same release
-    differently; ``dependencies`` name the components that must pass first.
+    differently; ``dependencies`` name the components that must pass first. A
+    component that ``always_runs`` runs again in each run, since what it judges,
+    such as the library, changes apart from the release; a plan from the cache
+    alone shows its last result.
     """
 
     name: str
@@ -49,6 +52,7 @@ class Spec:
     dependencies: tuple[str, ...] = ()
     # Whether --skip-check accepts a release despite this component's failure.
     skippable: bool = False
+    always_runs: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,11 +90,32 @@ class Ran:
 
 
 @dataclass(frozen=True, slots=True)
+class Gone:
+    """The release's folder no longer exists."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChangedWhileChecked:
+    """The release's files changed while they were checked."""
+
+
+@dataclass(frozen=True, slots=True)
+class DamagedCache:
+    """The cache file of the release, ``file``, cannot be read."""
+
+    file: Path
+
+
+# Why a release has no plan.
+type Loss = Gone | ChangedWhileChecked | DamagedCache
+
+
+@dataclass(frozen=True, slots=True)
 class Lost:
     """A release that a component could not judge, because it vanished or changed."""
 
     release: Release
-    reason: str
+    reason: Gone | ChangedWhileChecked
 
 
 class Component(ABC):

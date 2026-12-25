@@ -4,10 +4,8 @@ import pytest
 from music_manager_runtime.testing import Recording, fake_tools
 
 from beets_manager.actions.import_.strip import (
-    CHANGED_AUDIO,
-    CHANGED_STREAMINFO,
-    FAILED_TEST,
     Kept,
+    StripFailure,
     Stripped,
     flac_stripper,
     strippable,
@@ -43,17 +41,21 @@ def _hash(digest: str | None) -> Recording:
             (0, HASH, HASH),
             Stripped(("ID3v2", "APEv2", "ID3v1")),
         ),
-        ((MD5, b"", id3v1()), (1, HASH, HASH), Kept(("ID3v1",), FAILED_TEST)),
+        (
+            (MD5, b"", id3v1()),
+            (1, HASH, HASH),
+            Kept(("ID3v1",), StripFailure.FLAC_TEST),
+        ),
         ((UNSET_MD5, id3v2(), b""), (0, HASH, HASH), Stripped(("ID3v2",))),
         (
             (UNSET_MD5, b"", id3v1()),
             (0, HASH, OTHER_HASH),
-            Kept(("ID3v1",), CHANGED_AUDIO),
+            Kept(("ID3v1",), StripFailure.AUDIO),
         ),
         (
             (UNSET_MD5, b"", id3v1()),
             (0, None, None),
-            Kept(("ID3v1",), CHANGED_AUDIO),
+            Kept(("ID3v1",), StripFailure.AUDIO),
         ),
     ],
     ids=[
@@ -107,7 +109,7 @@ def test_a_tag_that_overlaps_the_streaminfo_block_keeps_the_file(
     _ = path.write_bytes(TAGS_INTO_STREAMINFO)
     outcome = flac_stripper(PipedRunner([])).strip(path, lambda _: None)
     assert (outcome, path.read_bytes(), sorted(tmp_path.iterdir())) == (
-        Kept(("ID3v1",), CHANGED_STREAMINFO),
+        Kept(("ID3v1",), StripFailure.STREAMINFO),
         TAGS_INTO_STREAMINFO,
         [path],
     )
