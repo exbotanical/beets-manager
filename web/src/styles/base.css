@@ -377,7 +377,7 @@ kbd {
     padding: 0;
     list-style: none;
 }
-.tristate {
+.checkbox {
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -388,7 +388,7 @@ kbd {
     color: var(--text);
     text-align: left;
 }
-.tristate-box {
+.checkbox-box {
     position: relative;
     flex: none;
     width: 14px;
@@ -397,12 +397,12 @@ kbd {
     border-radius: 3px;
     background: var(--bg);
 }
-.tristate[aria-checked='true'] .tristate-box,
-.tristate[aria-checked='mixed'] .tristate-box {
+.checkbox[data-state='checked'] .checkbox-box,
+.checkbox[data-state='indeterminate'] .checkbox-box {
     border-color: var(--accent);
     background: var(--accent);
 }
-.tristate[aria-checked='true'] .tristate-box::after {
+.checkbox[data-state='checked'] .checkbox-box::after {
     position: absolute;
     inset: 2px 4px 4px;
     border: solid var(--bg);
@@ -410,15 +410,18 @@ kbd {
     transform: rotate(45deg);
     content: '';
 }
-.tristate[aria-checked='mixed'] .tristate-box::after {
+.checkbox[data-state='indeterminate'] .checkbox-box::after {
     position: absolute;
     inset: 5px 2px;
     background: var(--bg);
     content: '';
 }
-.tristate:focus-visible {
+.checkbox:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+}
+.checkbox:disabled {
+    opacity: 0.4;
 }
 .tristate-count {
     color: var(--text-2);
@@ -1007,7 +1010,7 @@ progress.meter:indeterminate::-moz-progress-bar {
 .chip-move:disabled {
     opacity: 0.4;
 }
-.chip[draggable='true'] {
+.chips-sortable .chip {
     cursor: grab;
 }
 .suggestions {
@@ -1446,7 +1449,8 @@ textarea.input {
 }
 /* An overlay that Reka places below its input; it moves no other element. */
 .listbox {
-    z-index: 20;
+    /* Above the sheet, which can hold its input. */
+    z-index: 35;
     min-width: var(--reka-combobox-trigger-width, 12rem);
     max-height: min(18rem, var(--reka-combobox-content-available-height, 18rem));
     overflow: auto;

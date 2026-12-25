@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { ApiError } from '../../api/client'
 import {
@@ -65,22 +65,42 @@ const editable = computed(() =>
     REVIEW_STATES.has(props.progress?.state ?? props.job.state),
 )
 const folder = useFolderDetail(() => props.job.folder)
+// The choice as this card last set it. It shows until every change has reached the
+// server, one at a time and in order, and the release that arrives has that choice.
+const chosen = ref<ChoiceView | null>(null)
+const choosing = ref(0)
+let choices: Promise<void> = Promise.resolve()
+const choice = computed(() => chosen.value ?? release.value?.choice ?? null)
+watch(
+    () => choosing.value === 0 && sameChoice(release.value?.choice ?? null, chosen.value),
+    settled => {
+        if (settled) {
+            chosen.value = null
+        }
+    },
+)
 
-// A change is fetched once it is made, so the next change starts from it.
-async function sent(request: () => Promise<unknown>): Promise<void> {
+// A change is fetched once it is made; returns whether the server took it.
+async function sent(request: () => Promise<unknown>): Promise<boolean> {
     refused.value = null
     try {
         await request()
         await queryCache.invalidateQueries({ key: ['queue'] })
+        return true
     } catch (error) {
         if (!(error instanceof ApiError)) {
             throw error
         }
         refused.value = error.message
+        return false
     }
 }
 
-function override(check: string, enabled: boolean, justification: string): Promise<void> {
+function override(
+    check: string,
+    enabled: boolean,
+    justification: string,
+): Promise<boolean> {
     return sent(() =>
         postOverride({
             path: { job: props.job.id },
@@ -91,21 +111,43 @@ function override(check: string, enabled: boolean, justification: string): Promi
 }
 
 function choose(change: Partial<ChoiceView>): Promise<void> {
-    const choice = release.value?.choice
-    if (!choice) {
+    const current = choice.value
+    if (!current) {
         return Promise.resolve()
     }
-    return sent(() =>
-        putChoice({
-            path: { job: props.job.id },
-            body: { ...choice, ...change },
-            throwOnError: true,
-        }),
+    const next = { ...current, ...change }
+    chosen.value = next
+    choosing.value += 1
+    const sending = choices.then(async () => {
+        const taken = await sent(() =>
+            putChoice({ path: { job: props.job.id }, body: next, throwOnError: true }),
+        )
+        // A refused change shows the choice that the server has.
+        if (!taken) {
+            chosen.value = null
+        }
+    })
+    choices = sending.then(settle, settle)
+    return sending
+}
+
+function settle(): void {
+    choosing.value -= 1
+}
+
+function sameChoice(stored: ChoiceView | null, shown: ChoiceView | null): boolean {
+    return (
+        stored !== null &&
+        shown !== null &&
+        stored.category === shown.category &&
+        stored.replace === shown.replace &&
+        stored.genres.length === shown.genres.length &&
+        stored.genres.every((genre, index) => genre === shown.genres[index])
     )
 }
 
 // Matches the release against the candidate `releaseId`, as Identify does.
-function identify(releaseId: string): Promise<void> {
+function identify(releaseId: string): Promise<boolean> {
     return sent(() =>
         postIdentify({
             path: { job: props.job.id },
@@ -116,13 +158,13 @@ function identify(releaseId: string): Promise<void> {
 }
 
 // Plans the release again from its folder, running `checks` again, or every check.
-function rerun(checks: string[]): Promise<void> {
+function rerun(checks: string[]): Promise<boolean> {
     return sent(() =>
         postRerun({ path: { job: props.job.id }, body: { checks }, throwOnError: true }),
     )
 }
 
-function addGenre(genre: string): Promise<void> {
+function addGenre(genre: string): Promise<boolean> {
     return sent(() => postGenres({ body: { genre }, throwOnError: true }))
 }
 </script>
@@ -219,13 +261,13 @@ function addGenre(genre: string): Promise<void> {
                         <IdentifyForm :job="job.id" :sources="queue.sources" />
                     </CollapsibleContent>
                 </CollapsibleRoot>
-                <template v-if="release.choice">
+                <template v-if="choice">
                     <template v-if="editable">
                         <div class="form-row">
                             <span class="field-label">Category</span>
                             <div class="form-control">
                                 <CategoryPicker
-                                    :model-value="release.choice.category"
+                                    :model-value="choice.category"
                                     :options="queue.category_options"
                                     :proposal="release.category"
                                     @update:model-value="category => choose({ category })"
@@ -236,7 +278,7 @@ function addGenre(genre: string): Promise<void> {
                             <span class="field-label">Genres</span>
                             <div class="form-control">
                                 <GenrePicker
-                                    :model-value="release.choice.genres"
+                                    :model-value="choice.genres"
                                     :options="queue.genre_options"
                                     :proposals="release.genres"
                                     @update:model-value="genres => choose({ genres })"
@@ -253,8 +295,8 @@ function addGenre(genre: string): Promise<void> {
                                 <input
                                     type="checkbox"
                                     data-test="replace"
-                                    :checked="release.choice.replace"
-                                    @change="choose({ replace: !release.choice.replace })"
+                                    :checked="choice.replace"
+                                    @change="choose({ replace: !choice.replace })"
                                 />
                                 Replace {{ replacedName(release.preview.replacement) }}
                             </label>
@@ -263,19 +305,15 @@ function addGenre(genre: string): Promise<void> {
                     <dl v-else class="facts" data-test="choice">
                         <div class="fact">
                             <dt>Category</dt>
-                            <dd>{{ release.choice.category || 'None' }}</dd>
+                            <dd>{{ choice.category || 'None' }}</dd>
                         </div>
                         <div class="fact fact-wide">
                             <dt>Genres</dt>
-                            <dd>{{ release.choice.genres.join(', ') || 'None' }}</dd>
+                            <dd>{{ choice.genres.join(', ') || 'None' }}</dd>
                         </div>
                         <div v-if="release.preview?.replacement" class="fact fact-wide">
                             <dt>
-                                {{
-                                    release.choice.replace
-                                        ? 'Replaces'
-                                        : 'Does not replace'
-                                }}
+                                {{ choice.replace ? 'Replaces' : 'Does not replace' }}
                             </dt>
                             <dd>
                                 {{ replacedName(release.preview.replacement) }} in
@@ -300,7 +338,7 @@ function addGenre(genre: string): Promise<void> {
                     <CollapsibleContent>
                         <ReleaseDiff
                             :preview="release.preview"
-                            :replace="release.choice?.replace ?? false"
+                            :replace="choice?.replace ?? false"
                             :shared-with="job.shared_with"
                         />
                     </CollapsibleContent>
@@ -326,21 +364,20 @@ function addGenre(genre: string): Promise<void> {
                 </dl>
                 <template v-if="editable">
                     <IdentifyForm :job="job.id" :sources="queue.sources" />
-                    <div v-if="release.section === 'unidentified'" class="detail-actions">
-                        <button
-                            type="button"
-                            class="btn"
-                            :disabled="!queue.manual"
-                            @click="describing = !describing"
-                        >
-                            Describe by hand
-                        </button>
-                    </div>
-                    <ManualReleaseForm
-                        v-if="release.section === 'unidentified' && describing"
-                        :job="job.id"
-                        @done="describing = false"
-                    />
+                    <CollapsibleRoot
+                        v-if="release.section === 'unidentified'"
+                        v-model:open="describing"
+                        :disabled="!queue.manual"
+                    >
+                        <div class="detail-actions">
+                            <CollapsibleTrigger class="btn"
+                                >Describe by hand</CollapsibleTrigger
+                            >
+                        </div>
+                        <CollapsibleContent>
+                            <ManualReleaseForm :job="job.id" @done="describing = false" />
+                        </CollapsibleContent>
+                    </CollapsibleRoot>
                 </template>
                 <CheckList
                     :components="release.components"

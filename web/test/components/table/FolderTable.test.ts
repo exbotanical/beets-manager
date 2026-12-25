@@ -54,6 +54,11 @@ async function press(key: string): Promise<void> {
     await nextTick()
 }
 
+function focusedTest(): string | undefined {
+    const focused = document.activeElement
+    return focused instanceof HTMLElement ? focused.dataset.test : undefined
+}
+
 function shown(wrapper: ReturnType<typeof table>): (string | undefined)[] {
     return wrapper
         .findAll('tr')
@@ -152,28 +157,29 @@ describe('FolderTable', () => {
     it('selects only the matching rows that can be imported', async () => {
         const wrapper = table()
         await wrapper.get('input[type=search]').setValue('dr')
-        await wrapper.get('[data-test=select-matching]').setValue(true)
+        await wrapper.get('[data-test=select-matching]').trigger('click')
         await wrapper.get('[data-test=import-selected]').trigger('click')
         expect(wrapper.emitted('import')).toEqual([[['a']]])
     })
 
     it('marks the header checkbox checked, mixed, or unchecked, and toggles the matching rows', async () => {
         const wrapper = table()
-        const header = wrapper.get<HTMLInputElement>('[data-test=select-matching]')
-        const state = () => [header.element.checked, header.element.indeterminate]
+        const header = wrapper.get('[data-test=select-matching]')
+        const state = () => header.attributes('aria-checked')
+        const checked = () => wrapper.findAll('tbody [aria-checked=true]').length
         const none = state()
         await wrapper.get('[data-test=select-a]').trigger('click')
         const some = state()
-        await header.setValue(true)
-        const all = [state(), wrapper.findAll('tbody input:checked').length]
-        await header.setValue(false)
-        expect([
-            none,
-            some,
-            all,
-            state(),
-            wrapper.findAll('tbody input:checked').length,
-        ]).toEqual([[false, false], [false, true], [[true, false], 4], [false, false], 0])
+        await header.trigger('click')
+        const all = [state(), checked()]
+        await header.trigger('click')
+        expect([none, some, all, state(), checked()]).toEqual([
+            'false',
+            'mixed',
+            ['true', 4],
+            'false',
+            0,
+        ])
     })
 
     it('disables the header checkbox while no row matches the filter', async () => {
@@ -272,7 +278,7 @@ describe('FolderTable', () => {
             withJob('b', 'ready'),
             row('c', 'Free'),
         ])
-        await wrapper.get('[data-test=select-matching]').setValue(true)
+        await wrapper.get('[data-test=select-matching]').trigger('click')
         await wrapper.get('[data-test=import-selected]').trigger('click')
         await wrapper.get('[data-test=import-all]').trigger('click')
         expect(wrapper.emitted('import')).toEqual([[['c']], [['c']]])
@@ -284,7 +290,7 @@ describe('FolderTable', () => {
     ])('%s sends the selected jobs it applies to', async (test, states, ids) => {
         const rows = states.map((state, index) => withJob('abc'.charAt(index), state))
         const wrapper = table(rows)
-        await wrapper.get('[data-test=select-matching]').setValue(true)
+        await wrapper.get('[data-test=select-matching]').trigger('click')
         await wrapper.get(`[data-test=${test}]`).trigger('click')
         const event = test === 'review-selected' ? 'review' : 'cancel'
         const sent = wrapper.emitted<[TableRow[]]>(event)?.[0]?.[0] ?? []
@@ -306,6 +312,22 @@ describe('FolderTable', () => {
         expect(wrapper.emitted('open')).toEqual([['a']])
     })
 
+    it("moves the focus between the toolbar's enabled buttons with the arrow keys", async () => {
+        const wrapper = table(ROWS, true)
+        await wrapper.get('[data-test=select-a]').trigger('click')
+        const first = wrapper.get<HTMLButtonElement>('[data-test=import-selected]')
+        first.element.focus()
+        await first.trigger('keydown', { key: 'ArrowRight' })
+        await nextTick()
+        const next = focusedTest()
+        await wrapper
+            .get('[data-test=import-all]')
+            .trigger('keydown', { key: 'ArrowLeft' })
+        await nextTick()
+        expect([next, focusedTest()]).toEqual(['import-all', 'import-selected'])
+        wrapper.unmount()
+    })
+
     it('marks the first importable row current on the j key', async () => {
         const wrapper = table(ROWS, true)
         await press('j')
@@ -317,9 +339,9 @@ describe('FolderTable', () => {
         const wrapper = table(ROWS, true)
         await press('j')
         await press('x')
-        expect(
-            wrapper.get<HTMLInputElement>('[data-test=select-a]').element.checked,
-        ).toBe(true)
+        expect(wrapper.get('[data-test=select-a]').attributes('aria-checked')).toBe(
+            'true',
+        )
         wrapper.unmount()
     })
 

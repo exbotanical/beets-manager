@@ -993,9 +993,11 @@ folder has a disabled checkbox and its reason, in a collapsed Not importable gro
 below the table. A name, reason, destination, or match that its column cannot fit
 ends in an ellipsis, and hovering or focusing it shows the full text in a tooltip.
 Each button of the toolbar stays shown; while it cannot act, it is disabled and its
-description says why. Queue selected, Review selected, Import N into library, and Queue
-this folder show their names; every other action is an icon whose name shows in a
-tooltip on hover and on focus, as the keys of each shortcut do.
+description says why. The toolbar and the selection's bar are each one tab stop,
+and the left and right arrow keys move between their enabled buttons. Queue selected,
+Review selected, Import N into library, and Queue this folder show their names; every
+other action is an icon whose name shows in a tooltip on hover and on focus, as the
+keys of each shortcut do.
 
 The pages use the theme that `web.theme` names, in the appearance that
 `web.appearance` names; Settings changes either, and a save applies it at once.
@@ -1041,9 +1043,11 @@ that start with the proposals and name their sources. The genre picker offers th
 known genres, the library's genres, and the genres added in the queue, each once
 as genres match and without the denied genres; a genre that names a category
 offers Set category. The chosen genres are in the order in which the import
-applies them; dragging a chip, its earlier and later buttons, or Alt+Up and
-Alt+Down on it move a genre. The category picker offers the known categories and
-the library's, and takes any typed category for the queue alone. Replace, beside
+applies them; dragging a chip by its name, its earlier and later buttons, or
+Alt+Up and Alt+Down on it move a genre. Each change of the category, the genres, or
+Replace shows at once and reaches the server in the order it was made. The
+category picker offers the known categories and the library's, and takes any typed
+category for the queue alone. Replace, beside
 the album that the release replaces, is unchecked until it is checked, as
 `replace it? [y/N]` defaults to no. While a job is in review, each candidate, the
 best one included, offers Use this release, which matches the release against that

@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 
-import ButtonTip from './components/common/ButtonTip.vue'
+import AppTooltip from './components/common/AppTooltip.vue'
 import { shortcutOf } from './lib/keys/shortcuts'
 import { systemDarkPreference } from './lib/theme/appearance'
 import { useTheme } from './lib/theme/useTheme'
@@ -42,7 +42,7 @@ onUnmounted(() => {
             <RouterLink to="/">Downloads</RouterLink>
             <RouterLink to="/settings">Settings</RouterLink>
         </nav>
-        <ButtonTip text="Shortcut" :keys="['⇧D']">
+        <AppTooltip text="Shortcut" :keys="['⇧D']">
             <button
                 type="button"
                 class="btn btn-ghost theme-toggle"
@@ -52,7 +52,7 @@ onUnmounted(() => {
             >
                 Appearance: {{ theme.scheme.value }}
             </button>
-        </ButtonTip>
+        </AppTooltip>
     </header>
     <main id="main" class="page">
         <RouterView v-if="appearance.status.value !== 'pending'" />

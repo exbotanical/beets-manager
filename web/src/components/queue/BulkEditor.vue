@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 
 import { ApiError } from '../../api/client'
 import { postBatch, postUndo } from '../../api/generated/sdk.gen'
+import AppCheckbox from '../common/AppCheckbox.vue'
 import AppIcon from '../common/AppIcon.vue'
 import CategoryPicker from '../pickers/CategoryPicker.vue'
 import GenrePicker from '../pickers/GenrePicker.vue'
@@ -11,6 +12,7 @@ import GenrePicker from '../pickers/GenrePicker.vue'
 import {
     batchRequest,
     categorySummary,
+    checkedOf,
     chosenJobs,
     editedState,
     flagState,
@@ -22,7 +24,6 @@ import {
     toggledFlag,
     toggleGenre,
 } from './bulk'
-import TriStateBox from './TriStateBox.vue'
 
 import type { JobDetail, QueueView } from '../../api/generated/types.gen'
 import type { BulkEdits, OverrideGroup } from './bulk'
@@ -169,14 +170,14 @@ async function undo(): Promise<void> {
                             aria-labelledby="bulk-genres-label"
                         >
                             <li v-for="item in genres" :key="item.value">
-                                <TriStateBox
-                                    :state="editedState(item, edits)"
+                                <AppCheckbox
+                                    :checked="checkedOf(editedState(item, edits))"
                                     :data-test="`genre-${item.value}`"
                                     @toggle="edits = toggleGenre(edits, item)"
                                     >{{ item.value }}
                                     <span class="tristate-count"
                                         >· {{ item.count }} of {{ item.total }}</span
-                                    ></TriStateBox
+                                    ></AppCheckbox
                                 >
                             </li>
                         </ul>
@@ -191,8 +192,8 @@ async function undo(): Promise<void> {
                 <div v-if="replace.total > 0" class="form-row">
                     <span class="field-label">Replace</span>
                     <div class="form-control">
-                        <TriStateBox
-                            :state="flagState(edits.replace, replace)"
+                        <AppCheckbox
+                            :checked="checkedOf(flagState(edits.replace, replace))"
                             data-test="bulk-replace"
                             @toggle="
                                 edits = {
@@ -203,7 +204,7 @@ async function undo(): Promise<void> {
                             >Replace the library album
                             <span class="tristate-count"
                                 >· {{ replace.count }} of {{ replace.total }}</span
-                            ></TriStateBox
+                            ></AppCheckbox
                         >
                     </div>
                 </div>
@@ -241,11 +242,11 @@ async function undo(): Promise<void> {
                                 :value="justification(group)"
                                 @change="event => justify(group, inputText(event))"
                             />
-                            <TriStateBox
-                                :state="group.check in edits.overrides ? 'all' : 'none'"
+                            <AppCheckbox
+                                :checked="group.check in edits.overrides"
                                 :data-test="`override-all-${group.check}`"
                                 @toggle="toggleOverride(group)"
-                                >Override on all {{ group.jobs.length }}</TriStateBox
+                                >Override on all {{ group.jobs.length }}</AppCheckbox
                             >
                         </template>
                     </div>

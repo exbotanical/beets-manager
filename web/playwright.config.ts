@@ -19,11 +19,11 @@ export default defineConfig({
     },
     projects: [
         { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-        // The content security policy is enforced by each engine.
+        // Each engine enforces the content security policy and drags in its own way.
         {
             name: 'firefox',
             use: { ...devices['Desktop Firefox'] },
-            testMatch: /csp\.spec\.ts$/,
+            testMatch: /(csp|genres)\.spec\.ts$/,
         },
     ],
 })

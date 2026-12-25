@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppCheckbox from '../common/AppCheckbox.vue'
 import CoverImage from '../common/CoverImage.vue'
 import EncodingBadge from '../common/EncodingBadge.vue'
 import TruncatedText from '../common/TruncatedText.vue'
@@ -30,13 +31,12 @@ const emit = defineEmits<{ select: [event: MouseEvent]; name: [] }>()
         :tabindex="current ? 0 : -1"
     >
         <td class="c-check">
-            <input
-                type="checkbox"
+            <AppCheckbox
                 :data-test="`select-${row.id}`"
                 :checked="selected"
                 :disabled="!selectable"
                 :aria-label="`Select ${row.name}`"
-                @click="event => emit('select', event)"
+                @toggle="event => emit('select', event)"
             />
         </td>
         <td class="c-release">

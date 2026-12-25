@@ -3,8 +3,8 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui
 import { computed } from 'vue'
 
 import AppIcon from '../common/AppIcon.vue'
+import AppTooltip from '../common/AppTooltip.vue'
 import FormattedText from '../common/FormattedText.vue'
-import HintTooltip from '../common/HintTooltip.vue'
 import IconButton from '../common/IconButton.vue'
 
 import { SEVERITY_LABELS, STATUS_LABELS, statusDescription } from './checks'
@@ -58,9 +58,9 @@ const justification = computed(() =>
     >
         <div class="check-line">
             <AppIcon class="check-icon" :name="ICONS[row.status]" />
-            <HintTooltip class="check-status" :text="statusDescription(row)">{{
+            <AppTooltip focusable class="check-status" :text="statusDescription(row)">{{
                 STATUS_LABELS[row.status]
-            }}</HintTooltip>
+            }}</AppTooltip>
             <span class="check-name"
                 ><span class="check-label">{{ row.component.label }}</span
                 ><code class="check-id">{{ row.component.name }}</code></span

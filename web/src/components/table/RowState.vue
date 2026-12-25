@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import HintTooltip from '../common/HintTooltip.vue'
+import AppTooltip from '../common/AppTooltip.vue'
 
 import { stateDescription } from './descriptions'
 import { rowStatus } from './rows'
@@ -25,12 +25,13 @@ const description = computed(() => stateDescription(props.row))
         :data-test="`state-${row.id}`"
     />
     <span v-else class="state">
-        <HintTooltip
+        <AppTooltip
+            focusable
             :text="description"
             :data-test="`state-${row.id}`"
             class="state-badge"
             :data-tone="tone"
-            ><span class="lamp" aria-hidden="true" />{{ status.label }}</HintTooltip
+            ><span class="lamp" aria-hidden="true" />{{ status.label }}</AppTooltip
         >
         <span
             v-if="status.place !== null"

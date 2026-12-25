@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { ToolbarButton } from 'reka-ui'
 import { useId } from 'vue'
 
-import ButtonTip from './ButtonTip.vue'
+import AppTooltip from './AppTooltip.vue'
 
 // A button that stays rendered; while it cannot act it is disabled and says why.
-// The `keys` of its shortcut show in a tooltip on hover and on focus.
+// The `keys` of its shortcut show in a tooltip on hover and on focus. In a `toolbar`,
+// it is one of the toolbar's buttons, which the arrow keys move between.
 withDefaults(
     defineProps<{
         test: string
@@ -13,8 +15,9 @@ withDefaults(
         primary?: boolean
         shortcut?: string
         keys?: string[]
+        toolbar?: boolean
     }>(),
-    { primary: false, shortcut: undefined, keys: () => [] },
+    { primary: false, shortcut: undefined, keys: () => [], toolbar: false },
 )
 const emit = defineEmits<{ act: [] }>()
 
@@ -22,8 +25,9 @@ const reasonId = useId()
 </script>
 
 <template>
-    <ButtonTip text="Shortcut" :keys="keys" :disabled="keys.length === 0">
-        <button
+    <AppTooltip text="Shortcut" :keys="keys" :disabled="keys.length === 0">
+        <component
+            :is="toolbar ? ToolbarButton : 'button'"
             type="button"
             class="btn"
             :class="{ 'btn-primary': primary }"
@@ -35,8 +39,8 @@ const reasonId = useId()
             @click="emit('act')"
         >
             <slot />
-        </button>
-    </ButtonTip>
+        </component>
+    </AppTooltip>
     <span v-if="!enabled" :id="reasonId" class="sr-only" :data-test="`${test}-reason`">{{
         reason
     }}</span>

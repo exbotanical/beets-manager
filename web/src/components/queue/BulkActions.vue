@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ToolbarButton, ToolbarRoot } from 'reka-ui'
+
 import ActionButton from '../common/ActionButton.vue'
 
 // The bar of the selection: its count, Select all matching, Clear, and Edit, which
@@ -8,9 +10,8 @@ const emit = defineEmits<{ selectMatching: []; clear: []; edit: [] }>()
 </script>
 
 <template>
-    <div
+    <ToolbarRoot
         class="bulkbar"
-        role="toolbar"
         :aria-label="`Actions for ${count} selected releases`"
         data-test="bulk-actions"
     >
@@ -19,6 +20,7 @@ const emit = defineEmits<{ selectMatching: []; clear: []; edit: [] }>()
         </p>
         <div class="bulk-actions">
             <ActionButton
+                toolbar
                 test="bulk-edit"
                 :enabled="editable >= 2 && !editing"
                 :reason="
@@ -30,22 +32,20 @@ const emit = defineEmits<{ selectMatching: []; clear: []; edit: [] }>()
             >
                 Edit {{ editable }} selected
             </ActionButton>
-            <button
-                type="button"
+            <ToolbarButton
                 class="btn btn-bulk"
                 data-test="bulk-select-matching"
                 @click="emit('selectMatching')"
             >
                 Select all matching
-            </button>
-            <button
-                type="button"
+            </ToolbarButton>
+            <ToolbarButton
                 class="btn btn-bulk"
                 data-test="bulk-clear"
                 @click="emit('clear')"
             >
                 Clear
-            </button>
+            </ToolbarButton>
         </div>
-    </div>
+    </ToolbarRoot>
 </template>

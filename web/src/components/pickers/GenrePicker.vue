@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { insertNodeAt, removeNode, useSortable } from '@vueuse/integrations/useSortable'
 import {
     ComboboxAnchor,
     ComboboxContent,
@@ -12,14 +13,15 @@ import {
     TagsInputItemText,
     TagsInputRoot,
 } from 'reka-ui'
-import { computed, ref } from 'vue'
+import { computed, ref, toRef, useTemplateRef } from 'vue'
 
 import AppIcon from '../common/AppIcon.vue'
-import ButtonTip from '../common/ButtonTip.vue'
+import AppTooltip from '../common/AppTooltip.vue'
 
 import { moved } from './order'
 
 import type { GenreOption, ProposalView } from '../../api/generated/types.gen'
+import type { SortableEvent } from 'sortablejs'
 
 const props = defineProps<{
     modelValue: string[]
@@ -33,8 +35,7 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
-// The index of the chip that is dragged.
-const dragged = ref<null | number>(null)
+const chips = useTemplateRef('chips')
 const known = computed(
     () => new Set(props.options.map(option => option.name.toLowerCase())),
 )
@@ -81,12 +82,30 @@ function move(from: number, to: number): void {
     }
 }
 
-function dropped(to: number): void {
-    if (dragged.value !== null) {
-        move(dragged.value, to)
+// SortableJS moves the dragged chip itself; the chip goes back, and the genres move,
+// so that Vue renders the new order.
+function dropped(event: SortableEvent): void {
+    const { item, from, oldIndex, oldDraggableIndex, newDraggableIndex } = event
+    if (
+        oldIndex === undefined ||
+        oldDraggableIndex === undefined ||
+        newDraggableIndex === undefined
+    ) {
+        return
     }
-    dragged.value = null
+    removeNode(item)
+    insertNodeAt(from, item, oldIndex)
+    move(oldDraggableIndex, newDraggableIndex)
 }
+
+// A press on a chip's buttons or on the input starts no drag, and still clicks.
+useSortable(chips, toRef(props, 'modelValue'), {
+    draggable: '.chip',
+    filter: 'button, input',
+    preventOnFilter: false,
+    animation: 150,
+    onUpdate: dropped,
+})
 </script>
 
 <template>
@@ -100,62 +119,62 @@ function dropped(to: number): void {
             <ComboboxAnchor>
                 <TagsInputRoot
                     v-slot="{ modelValue: tags }"
-                    class="chips-input"
+                    as-child
                     :model-value="modelValue"
                     delimiter=""
                     add-on-blur
                     @update:model-value="chosen"
                 >
-                    <TagsInputItem
-                        v-for="(tag, index) in tags"
-                        :key="asText(tag)"
-                        :value="tag"
-                        class="chip"
-                        draggable="true"
-                        :data-test="`genre-chip-${asText(tag)}`"
-                        @dragstart="dragged = index"
-                        @dragover.prevent
-                        @drop.prevent="dropped(index)"
-                        @keydown.alt.up.prevent="move(index, index - 1)"
-                        @keydown.alt.down.prevent="move(index, index + 1)"
-                    >
-                        <TagsInputItemText />
-                        <small v-if="sources.get(asText(tag))" class="chip-source">
-                            ({{ sources.get(asText(tag)) }})</small
+                    <div ref="chips" class="chips-input chips-sortable">
+                        <TagsInputItem
+                            v-for="(tag, index) in tags"
+                            :key="asText(tag)"
+                            :value="tag"
+                            class="chip"
+                            :data-test="`genre-chip-${asText(tag)}`"
+                            @keydown.alt.up.prevent="move(index, index - 1)"
+                            @keydown.alt.down.prevent="move(index, index + 1)"
                         >
-                        <ButtonTip text="Move earlier" :keys="['Alt', '↑']">
-                            <button
-                                type="button"
-                                class="chip-move"
-                                aria-keyshortcuts="Alt+ArrowUp"
-                                :aria-label="`Move ${asText(tag)} earlier`"
-                                :disabled="index === 0"
-                                @click="move(index, index - 1)"
+                            <TagsInputItemText />
+                            <small v-if="sources.get(asText(tag))" class="chip-source">
+                                ({{ sources.get(asText(tag)) }})</small
                             >
-                                <AppIcon name="arrow-left" />
-                            </button>
-                        </ButtonTip>
-                        <ButtonTip text="Move later" :keys="['Alt', '↓']">
-                            <button
-                                type="button"
-                                class="chip-move"
-                                aria-keyshortcuts="Alt+ArrowDown"
-                                :aria-label="`Move ${asText(tag)} later`"
-                                :disabled="index === tags.length - 1"
-                                @click="move(index, index + 1)"
-                            >
-                                <AppIcon name="arrow" />
-                            </button>
-                        </ButtonTip>
-                        <ButtonTip text="Remove">
-                            <TagsInputItemDelete class="chip-remove" aria-label="Remove"
-                                ><AppIcon name="close"
-                            /></TagsInputItemDelete>
-                        </ButtonTip>
-                    </TagsInputItem>
-                    <ComboboxInput v-model="query" as-child>
-                        <TagsInputInput placeholder="Genres" aria-label="Genres" />
-                    </ComboboxInput>
+                            <AppTooltip text="Move earlier" :keys="['Alt', '↑']">
+                                <button
+                                    type="button"
+                                    class="chip-move"
+                                    aria-keyshortcuts="Alt+ArrowUp"
+                                    :aria-label="`Move ${asText(tag)} earlier`"
+                                    :disabled="index === 0"
+                                    @click="move(index, index - 1)"
+                                >
+                                    <AppIcon name="arrow-left" />
+                                </button>
+                            </AppTooltip>
+                            <AppTooltip text="Move later" :keys="['Alt', '↓']">
+                                <button
+                                    type="button"
+                                    class="chip-move"
+                                    aria-keyshortcuts="Alt+ArrowDown"
+                                    :aria-label="`Move ${asText(tag)} later`"
+                                    :disabled="index === tags.length - 1"
+                                    @click="move(index, index + 1)"
+                                >
+                                    <AppIcon name="arrow" />
+                                </button>
+                            </AppTooltip>
+                            <AppTooltip text="Remove">
+                                <TagsInputItemDelete
+                                    class="chip-remove"
+                                    aria-label="Remove"
+                                    ><AppIcon name="close"
+                                /></TagsInputItemDelete>
+                            </AppTooltip>
+                        </TagsInputItem>
+                        <ComboboxInput v-model="query" as-child>
+                            <TagsInputInput placeholder="Genres" aria-label="Genres" />
+                        </ComboboxInput>
+                    </div>
                 </TagsInputRoot>
             </ComboboxAnchor>
             <ComboboxPortal>

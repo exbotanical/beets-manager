@@ -88,14 +88,4 @@ describe('GenrePicker', () => {
         ]).toEqual(['', '', undefined])
         wrapper.unmount()
     })
-
-    it('drops a dragged chip at the place of the chip it is dropped on', async () => {
-        const wrapper = picker(['Krautrock', 'Zeuhl', 'Ambient'])
-        await wrapper.get('[data-test="genre-chip-Ambient"]').trigger('dragstart')
-        await wrapper.get('[data-test="genre-chip-Krautrock"]').trigger('drop')
-        expect(wrapper.emitted('update:modelValue')).toEqual([
-            [['Ambient', 'Krautrock', 'Zeuhl']],
-        ])
-        wrapper.unmount()
-    })
 })

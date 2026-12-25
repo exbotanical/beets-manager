@@ -10,7 +10,7 @@ import { computed, ref } from 'vue'
 
 import { charSegments } from '../../lib/diff/segments'
 import AppIcon from '../common/AppIcon.vue'
-import ButtonTip from '../common/ButtonTip.vue'
+import AppTooltip from '../common/AppTooltip.vue'
 import PathSegments from '../common/PathSegments.vue'
 
 import { replacedName } from './outcomes'
@@ -123,7 +123,7 @@ function characters(row: TagRowView): null | Segment[] {
                 queries use; Raw rows show each format's own tags.
             </p>
             <div class="detail-actions">
-                <ButtonTip :text="allOpen ? 'Collapse all' : 'Expand all'">
+                <AppTooltip :text="allOpen ? 'Collapse all' : 'Expand all'">
                     <button
                         type="button"
                         class="btn btn-quiet btn-icon"
@@ -134,7 +134,7 @@ function characters(row: TagRowView): null | Segment[] {
                     >
                         <AppIcon :name="allOpen ? 'collapse' : 'expand'" />
                     </button>
-                </ButtonTip>
+                </AppTooltip>
             </div>
             <ol class="file-list">
                 <CollapsibleRoot

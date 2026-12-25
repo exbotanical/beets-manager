@@ -7,6 +7,17 @@ import type {
 /** How many of the selected releases have a value: all, some, or none of them. */
 export type TriState = 'all' | 'none' | 'some'
 
+const CHECKED: Readonly<Record<TriState, 'indeterminate' | boolean>> = {
+    all: true,
+    some: 'indeterminate',
+    none: false,
+}
+
+/** Returns the state of the checkbox of a value that `state` of the releases have. */
+export function checkedOf(state: TriState): 'indeterminate' | boolean {
+    return CHECKED[state]
+}
+
 /** A value of the selected releases, and how many of them have it. */
 export interface Tally {
     value: string

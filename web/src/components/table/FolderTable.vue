@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
+import {
+    CollapsibleContent,
+    CollapsibleRoot,
+    CollapsibleTrigger,
+    PaginationNext,
+    PaginationPrev,
+    PaginationRoot,
+    ToolbarRoot,
+} from 'reka-ui'
 import {
     computed,
     nextTick,
@@ -12,6 +20,7 @@ import {
 
 import { shortcutOf } from '../../lib/keys/shortcuts'
 import ActionButton from '../common/ActionButton.vue'
+import AppCheckbox from '../common/AppCheckbox.vue'
 import AppIcon from '../common/AppIcon.vue'
 import IconButton from '../common/IconButton.vue'
 import KeyHint from '../common/KeyHint.vue'
@@ -124,6 +133,13 @@ const allMatchingSelected = computed(
         matchingIds.value.length > 0 &&
         matchingSelected.value === matchingIds.value.length,
 )
+// The header checkbox: checked when every matching row is selected, mixed for some.
+const headerState = computed(() => {
+    if (allMatchingSelected.value) {
+        return true
+    }
+    return matchingSelected.value > 0 ? 'indeterminate' : false
+})
 
 /** Turns to the page that lists the row `id`, if the table lists it. */
 function showPageOf(id: string): void {
@@ -329,9 +345,10 @@ onUnmounted(() => {
             />
             <KeyHint :keys="['/']" />
         </label>
-        <div class="toolbar-actions">
+        <ToolbarRoot class="toolbar-actions" aria-label="Queue actions">
             <div class="toolbar-group" role="group" aria-label="Queue">
                 <ActionButton
+                    toolbar
                     test="import-selected"
                     primary
                     shortcut="I"
@@ -343,6 +360,7 @@ onUnmounted(() => {
                     Queue selected
                 </ActionButton>
                 <IconButton
+                    toolbar
                     test="import-all"
                     icon="queue"
                     label="Queue all"
@@ -355,6 +373,7 @@ onUnmounted(() => {
             </div>
             <div class="toolbar-group" role="group" aria-label="Review">
                 <ActionButton
+                    toolbar
                     test="review-selected"
                     :enabled="canReviewSelected"
                     reason="Select a release that is ready, unidentified, or failed to review it."
@@ -365,6 +384,7 @@ onUnmounted(() => {
             </div>
             <div class="toolbar-group" role="group" aria-label="Cancel">
                 <IconButton
+                    toolbar
                     test="cancel-selected"
                     icon="cancel"
                     label="Cancel selected"
@@ -373,6 +393,7 @@ onUnmounted(() => {
                     @act="cancelSelected"
                 />
                 <IconButton
+                    toolbar
                     test="cancel-all"
                     icon="cancel-all"
                     label="Cancel all"
@@ -383,6 +404,7 @@ onUnmounted(() => {
             </div>
             <div class="toolbar-group" role="group" aria-label="Clear">
                 <IconButton
+                    toolbar
                     test="clear-finished"
                     icon="clear"
                     label="Clear finished"
@@ -391,14 +413,13 @@ onUnmounted(() => {
                     @act="emit('clear')"
                 />
             </div>
-        </div>
+        </ToolbarRoot>
     </div>
     <table class="ftable" :aria-busy="loading || undefined">
         <thead>
             <tr>
                 <th scope="col" class="c-check">
-                    <input
-                        type="checkbox"
+                    <AppCheckbox
                         data-test="select-matching"
                         aria-label="Select all matching rows"
                         aria-keyshortcuts="Shift+A"
@@ -407,10 +428,9 @@ onUnmounted(() => {
                                 ? 'No row that matches the filter can be selected.'
                                 : 'Select all matching rows (Shift+A)'
                         "
-                        :checked="allMatchingSelected"
-                        :indeterminate="matchingSelected > 0 && !allMatchingSelected"
+                        :checked="headerState"
                         :disabled="matchingIds.length === 0"
-                        @change="toggleMatching"
+                        @toggle="toggleMatching"
                     />
                 </th>
                 <th scope="col" class="c-release" :aria-sort="ariaSort('name')">
@@ -464,29 +484,25 @@ onUnmounted(() => {
             />
         </tbody>
     </table>
-    <nav class="pager" aria-label="Pages of the table" data-test="pager">
-        <button
-            type="button"
-            class="btn btn-quiet"
-            data-test="page-previous"
-            :disabled="page === 0"
-            @click="page -= 1"
+    <PaginationRoot
+        class="pager"
+        aria-label="Pages of the table"
+        data-test="pager"
+        :page="page + 1"
+        :total="listed.length"
+        :items-per-page="PAGE_SIZE"
+        @update:page="next => (page = next - 1)"
+    >
+        <PaginationPrev class="btn btn-quiet" data-test="page-previous"
+            ><AppIcon name="arrow-left" />Previous</PaginationPrev
         >
-            <AppIcon name="arrow-left" />Previous
-        </button>
         <span class="pager-status" aria-live="polite" data-test="page-status"
             >{{ pageSummary }} · page {{ page + 1 }} of {{ pages }}</span
         >
-        <button
-            type="button"
-            class="btn btn-quiet"
-            data-test="page-next"
-            :disabled="page >= pages - 1"
-            @click="page += 1"
-        >
-            Next<AppIcon name="arrow" />
-        </button>
-    </nav>
+        <PaginationNext class="btn btn-quiet" data-test="page-next"
+            >Next<AppIcon name="arrow"
+        /></PaginationNext>
+    </PaginationRoot>
     <CollapsibleRoot v-if="refused.length > 0" class="group">
         <CollapsibleTrigger class="group-summary" data-test="not-importable"
             ><span class="group-chevron"><AppIcon name="chevron" /></span>Not importable

@@ -53,7 +53,7 @@ test('the header checkbox selects only the filtered rows, then shows them as mix
     for (const name of IMPORTABLE) {
         await expect(checkbox(page, name)).toBeChecked({ checked: REICH.includes(name) })
     }
-    await expect(header).toHaveJSProperty('indeterminate', true)
+    await expect(header).toHaveAttribute('aria-checked', 'mixed')
     await header.click()
     for (const name of IMPORTABLE) {
         await expect(checkbox(page, name)).toBeChecked()

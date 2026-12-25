@@ -235,6 +235,44 @@ describe('ReleaseCard', () => {
         wrapper.unmount()
     })
 
+    it('starts each change of the genres from the last one, before the server answers', async () => {
+        const release = readyRelease('a', {
+            choice: {
+                category: 'Jazz',
+                genres: ['Zeuhl', 'Krautrock', 'Ambient'],
+                replace: false,
+            },
+        })
+        const { wrapper, posted } = await posting(release)
+        const earlier = '[aria-label="Move Ambient earlier"]'
+        await wrapper.get(earlier).trigger('click')
+        const shown = wrapper.findAll('.chip').map(chip => chip.attributes('data-test'))
+        await wrapper.get(earlier).trigger('click')
+        await flushPromises()
+        expect([shown, posted]).toEqual([
+            ['genre-chip-Zeuhl', 'genre-chip-Ambient', 'genre-chip-Krautrock'],
+            [
+                [
+                    '/api/jobs/job-a/choice',
+                    {
+                        category: 'Jazz',
+                        genres: ['Zeuhl', 'Ambient', 'Krautrock'],
+                        replace: false,
+                    },
+                ],
+                [
+                    '/api/jobs/job-a/choice',
+                    {
+                        category: 'Jazz',
+                        genres: ['Ambient', 'Zeuhl', 'Krautrock'],
+                        replace: false,
+                    },
+                ],
+            ],
+        ])
+        wrapper.unmount()
+    })
+
     it('asks the page to close the detail', async () => {
         const wrapper = await card(readyRelease(), true)
         await wrapper.get('[data-test=close]').trigger('click')
