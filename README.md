@@ -1049,6 +1049,11 @@ applies to its release and its check alone, as `--skip-check` with that
 justification would, and the import records it in `check_overrides`. A release that
 is ready before an override keeps its category, genres, and Replace choices; one
 that becomes ready gets the proposals. A command changes its jobs alone.
+Each check of a job in review has a re-run button, and the checks have Re-run all
+checks: the job reads its folder again, so that a file added or removed counts, and
+plans again, running that check, or every check, and each check that depends on it
+whatever is cached; it then returns to review. A folder's detail offers Queue and
+re-run all checks, which queues it with every check run again.
 
 Show all changes lists, for each file of a ready release, its library path and its
 tag changes, each row added, removed, or changed, with the changed characters

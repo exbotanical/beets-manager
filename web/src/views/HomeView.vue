@@ -146,8 +146,9 @@ async function sent(request: () => Promise<unknown>): Promise<void> {
     }
 }
 
-function enqueue(ids: string[]): Promise<void> {
-    return sent(() => postQueue({ body: { folders: ids }, throwOnError: true }))
+// `rerun` runs every check of each folder again, whatever is cached.
+function enqueue(ids: string[], rerun = false): Promise<void> {
+    return sent(() => postQueue({ body: { folders: ids, rerun }, throwOnError: true }))
 }
 
 function cancel(cancelled: TableRow[]): Promise<void> {
@@ -236,7 +237,7 @@ async function review(chosenRows: TableRow[]): Promise<void> {
                     :key="openedRow.id"
                     :row="openedRow"
                     :sources="queue?.sources ?? ''"
-                    @import="id => enqueue([id])"
+                    @import="(id, rerun) => enqueue([id], rerun)"
                     @previous="step(-1)"
                     @next="step(1)"
                     @close="close"

@@ -174,6 +174,24 @@ def test_rerun_computes_a_component_again_despite_a_fresh_result(
     }
 
 
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        ([], {"check", "match", "completeness", "notes"}),
+        (["check"], {"check", "match", "completeness"}),
+        (["match"], {"match", "completeness"}),
+        (["notes"], {"notes"}),
+        (["completeness", "notes"], {"completeness", "notes"}),
+    ],
+    ids=["none-names-all", "root", "middle", "leaf", "two"],
+)
+def test_with_dependents_adds_each_component_that_depends_at_any_depth(
+    tmp_path: Path, names: list[str], expected: set[str]
+) -> None:
+    runner = _runner(tmp_path, [*_chain(), Counting("notes")])
+    assert runner.with_dependents(names) == expected
+
+
 def test_a_result_that_is_not_durable_is_computed_again(tmp_path: Path) -> None:
     one = release(tmp_path / "one")
     first = _chain()

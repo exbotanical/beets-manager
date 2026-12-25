@@ -669,6 +669,12 @@
             ],
             "description": "A release ID or URL of the metadata sources, for one folder",
             "title": "Release Id"
+          },
+          "rerun": {
+            "default": false,
+            "description": "Run every check again, whatever is cached",
+            "title": "Rerun",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2344,6 +2350,25 @@
         "title": "ReplacementView",
         "type": "object"
       },
+      "RerunRequest": {
+        "additionalProperties": false,
+        "description": "The checks to run again, each with the checks that depend on it.",
+        "properties": {
+          "checks": {
+            "description": "The checks by name; none runs every check",
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "title": "RerunRequest",
+        "type": "object"
+      },
       "Section": {
         "enum": [
           "planning",
@@ -3242,6 +3267,50 @@
         "summary": "Post Override"
       }
     },
+    "/api/jobs/{job}/rerun": {
+      "post": {
+        "description": "Plan the job again from its folder as it is now.\n\nEach named check, every check when none is named, and each check that\ndepends on one runs again, whatever is cached.",
+        "operationId": "post_rerun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Job",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RerunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Rerun"
+      }
+    },
     "/api/queue": {
       "get": {
         "description": "Return every job of the queue, in the order in which each was queued.",
@@ -3261,7 +3330,7 @@
         "summary": "Get Queue"
       },
       "post": {
-        "description": "Queue a job for each release of web.folder that ``folders`` name.\n\nA folder whose job has not ended is refused, and nothing is queued. A\n``release_id`` matches the one folder that it is given with against that\nrelease, as ``import --identify`` does.",
+        "description": "Queue a job for each release of web.folder that ``folders`` name.\n\nA folder whose job has not ended is refused, and nothing is queued. A\n``release_id`` matches the one folder that it is given with against that\nrelease, as ``import --identify`` does; ``rerun`` runs every check again.",
         "operationId": "post_queue",
         "requestBody": {
           "content": {

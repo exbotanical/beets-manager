@@ -1,3 +1,6 @@
+import { rm } from 'node:fs/promises'
+import path from 'node:path'
+
 import {
     badge,
     expectLeft,
@@ -205,4 +208,34 @@ test('a click on a name after Apply replaces the bulk editor with its detail', a
     await expect(row(page, READY).getByRole('checkbox')).toBeChecked()
     await page.getByTestId('bulk-edit').click()
     await expect(editor).toBeVisible()
+})
+
+test('a re-run of the match after a file is removed matches the files that are left', async ({
+    page,
+    server,
+}) => {
+    await page.goto(server.url('/'))
+    await expect(row(page, READY)).toBeVisible()
+    await enqueue(page, [READY])
+    await expectPlanned(page, [READY])
+    const pane = await openDetail(page, READY)
+    const folder = await pane.getByTestId('detail-path').textContent()
+    await rm(path.join(folder ?? '', '02.flac'))
+    await pane.getByTestId('passed-checks').click()
+    await pane.getByRole('button', { name: 'Re-run Metadata match' }).click()
+    await expect(badge(page, READY)).toHaveText('failed', { timeout: PLANNING_MS })
+    await expect(pane.getByTestId('missing-tracks').locator('li')).toHaveText([
+        'disc 1, track 2: Part II',
+    ])
+})
+
+test('Queue and re-run all checks queues a folder from its detail', async ({
+    page,
+    server,
+}) => {
+    await page.goto(server.url('/'))
+    await row(page, WARNED).locator('button.link').click()
+    const pane = page.getByRole('complementary', { name: 'Folder detail' })
+    await pane.getByRole('button', { name: 'Queue and re-run all checks' }).click()
+    await expectPlanned(page, [WARNED])
 })

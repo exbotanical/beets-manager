@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from beets_manager.actions.import_.admission import (
@@ -35,18 +36,31 @@ if TYPE_CHECKING:
     from beets_manager.workflows.context import AppContext
 
 
+@dataclass(frozen=True, slots=True)
+class Replan:
+    """What a plan does apart from reading the cache.
+
+    ``release_id`` matches the release against that release alone. The components
+    that ``rerun`` names, every one when it is empty, and each that depends on them
+    run again, whatever is cached.
+    """
+
+    release_id: str | None = None
+    rerun: frozenset[str] | None = None
+
+
 def plan_release(
     context: AppContext,
     session: QueueSession,
     release: Release,
-    release_id: str | None,
+    replan: Replan,
     waiting: Callable[[], None],
 ) -> Plan | Unplanned:
     """Run the components of ``release``; the lookups hold the lookup lane.
 
-    ``release_id`` matches the release against that release alone; ``waiting``
-    hears each wait for the lane.
+    ``waiting`` hears each wait for the lane.
     """
+    release_id, rerun = replan.release_id, replan.rerun
     lookups = lookup_components(
         context, session.lookups.lookup, source_errors(context), release_id
     )
@@ -54,8 +68,10 @@ def plan_release(
         *check_components(context),
         *session.lookups.serialized(lookups, waiting),
     ]
-    rerun = (MATCH,) if release_id is not None else ()
-    return next(iter(component_runner(context, components).run([release], rerun)))
+    runner = component_runner(context, components)
+    forced = {MATCH} if release_id is not None else set[str]()
+    again = forced if rerun is None else {*forced, *runner.with_dependents(rerun)}
+    return next(iter(runner.run([release], again)))
 
 
 def judged(context: AppContext, planned: Plan | Unplanned) -> Verdict | Unplanned:

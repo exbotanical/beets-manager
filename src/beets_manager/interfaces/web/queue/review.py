@@ -4,7 +4,12 @@ from beets_manager.common.text import label
 from beets_manager.core.plan.plan import Skipped as Unplanned
 from beets_manager.core.plan.plan import judge
 from beets_manager.interfaces.web.queue.batch import UndoRecord, describe, merged
-from beets_manager.interfaces.web.queue.plan import choose_paths, plan_release, prepare
+from beets_manager.interfaces.web.queue.plan import (
+    Replan,
+    choose_paths,
+    plan_release,
+    prepare,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -40,7 +45,7 @@ def identify(
     if isinstance(planned, Unplanned):
         return
     release = planned.plan.release
-    replanned = plan_release(context, session, release, release_id, _no_wait)
+    replanned = plan_release(context, session, release, Replan(release_id), _no_wait)
     if isinstance(replanned, Unplanned):
         context.warn(f"{label(replanned.path)}: {replanned.reason}")
         return

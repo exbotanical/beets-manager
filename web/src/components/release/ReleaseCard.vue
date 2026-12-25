@@ -8,6 +8,7 @@ import {
     postGenres,
     postIdentify,
     postOverride,
+    postRerun,
     putChoice,
 } from '../../api/generated/sdk.gen'
 import { useFolderDetail } from '../../queries/folders'
@@ -109,6 +110,13 @@ function identify(releaseId: string): Promise<void> {
             body: { answer: releaseId },
             throwOnError: true,
         }),
+    )
+}
+
+// Plans the release again from its folder, running `checks` again, or every check.
+function rerun(checks: string[]): Promise<void> {
+    return sent(() =>
+        postRerun({ path: { job: props.job.id }, body: { checks }, throwOnError: true }),
     )
 }
 
@@ -277,6 +285,7 @@ function addGenre(genre: string): Promise<void> {
                     :components="release.components"
                     :editable="editable"
                     @override="override"
+                    @rerun="rerun"
                 />
                 <CollapsibleRoot v-if="release.preview" class="changes">
                     <CollapsibleTrigger class="btn btn-quiet" data-test="show-changes"
@@ -331,6 +340,7 @@ function addGenre(genre: string): Promise<void> {
                     :components="release.components"
                     :editable="editable"
                     @override="override"
+                    @rerun="rerun"
                 />
             </template>
             <p v-if="refused" class="error">{{ refused }}</p>

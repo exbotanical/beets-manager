@@ -438,6 +438,12 @@ export type EnqueueRequest = {
      * A release ID or URL of the metadata sources, for one folder
      */
     release_id?: string | null;
+    /**
+     * Rerun
+     *
+     * Run every check again, whatever is cached
+     */
+    rerun?: boolean;
 };
 
 export type FailureView = ({
@@ -1449,6 +1455,20 @@ export type ReplacementView = {
     moved_to: string | null;
 };
 
+/**
+ * RerunRequest
+ *
+ * The checks to run again, each with the checks that depend on it.
+ */
+export type RerunRequest = {
+    /**
+     * Checks
+     *
+     * The checks by name; none runs every check
+     */
+    checks: Array<string>;
+};
+
 export type Section = 'planning' | 'ready' | 'unidentified' | 'failed';
 
 /**
@@ -2011,6 +2031,36 @@ export type PostOverrideResponses = {
 };
 
 export type PostOverrideResponse = PostOverrideResponses[keyof PostOverrideResponses];
+
+export type PostRerunData = {
+    body: RerunRequest;
+    path: {
+        /**
+         * Job
+         */
+        job: string;
+    };
+    query?: never;
+    url: '/api/jobs/{job}/rerun';
+};
+
+export type PostRerunErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostRerunError = PostRerunErrors[keyof PostRerunErrors];
+
+export type PostRerunResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type PostRerunResponse = PostRerunResponses[keyof PostRerunResponses];
 
 export type GetQueueData = {
     body?: never;

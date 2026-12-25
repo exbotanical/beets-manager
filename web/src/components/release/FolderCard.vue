@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useFolderDetail } from '../../queries/folders'
 import ActionButton from '../common/ActionButton.vue'
 import CoverImage from '../common/CoverImage.vue'
+import IconButton from '../common/IconButton.vue'
 import NameLabel from '../common/NameLabel.vue'
 import TruncatedText from '../common/TruncatedText.vue'
 import { importable } from '../table/rows'
@@ -19,9 +20,15 @@ import ReasonList from './ReasonList.vue'
 import type { TableRow } from '../table/rows'
 
 // The detail of a folder without a live job: its state, its cached checks, its
-// cached match, and its files; an importable folder offers to queue its job.
+// cached match, and its files; an importable folder offers to queue its job, and to
+// queue it with every check run again, `rerun`, whatever is cached.
 const props = defineProps<{ row: TableRow; sources: string }>()
-const emit = defineEmits<{ import: [id: string]; previous: []; next: []; close: [] }>()
+const emit = defineEmits<{
+    import: [id: string, rerun: boolean]
+    previous: []
+    next: []
+    close: []
+}>()
 
 const folder = useFolderDetail(() => props.row.id)
 const detail = computed(() => folder.data.value ?? null)
@@ -70,10 +77,18 @@ const offered = computed(() => importable(props.row))
                     primary
                     :enabled="offered"
                     reason="It is not a release that can be queued."
-                    @act="emit('import', row.id)"
+                    @act="emit('import', row.id, false)"
                 >
                     Queue this folder
                 </ActionButton>
+                <IconButton
+                    test="import-folder-rerun"
+                    icon="replay"
+                    label="Queue and re-run all checks"
+                    :enabled="offered"
+                    reason="It is not a release that can be queued."
+                    @act="emit('import', row.id, true)"
+                />
             </div>
             <QueueByIdForm :folder="row.id" :sources="sources" :enabled="offered" />
             <template v-if="detail">

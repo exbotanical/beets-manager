@@ -209,8 +209,64 @@ def test_a_command_or_an_import_of_a_job_outside_its_review_is_a_conflict(
             client.post(
                 "/api/queue/batch", json={"jobs": [job], "replace": True}
             ).status_code,
+            client.post(f"/api/jobs/{job}/rerun", json={"checks": []}).status_code,
         ]
-    assert statuses == [409, 409, 409, 409]
+    assert statuses == [409, 409, 409, 409, 409]
+
+
+def test_a_rerun_of_an_unknown_check_is_refused(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+        response = client.post(f"/api/jobs/{job}/rerun", json={"checks": ["nosuch"]})
+    assert response.status_code == 422
+
+
+def test_a_rerun_looks_the_release_up_again_and_its_job_returns_to_review(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    with web.client(services) as client:
+        (job,) = _planned(client, services, folder)
+        ready = _job(client, job).state
+        # Only a lookup sees that the catalog no longer has the release.
+        web.env.write_releases(FakeCatalog())
+        status = client.post(
+            f"/api/jobs/{job}/rerun", json={"checks": ["match"]}
+        ).status_code
+        wait_for(lambda: services.queue.job(job).state not in PLANNING_STATES)
+        rerun = _job(client, job).state
+    assert (ready, status, rerun) == (JobState.READY, DONE, JobState.UNIDENTIFIED)
+
+
+@pytest.mark.parametrize(
+    ("rerun", "expected"),
+    [(False, JobState.READY), (True, JobState.UNIDENTIFIED)],
+    ids=["cached", "rerun"],
+)
+def test_a_folder_queued_to_rerun_ignores_its_cached_results(
+    web: WebHarness, *, rerun: bool, expected: JobState
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    with web.client(services) as client:
+        (first,) = _planned(client, services, folder)
+        _ = client.post("/api/queue/cancel", json={"jobs": [first]})
+        web.env.write_releases(FakeCatalog())
+        body = {"folders": [key(folder)], "rerun": rerun}
+        assert client.post("/api/queue", json=body).status_code == 201
+        job = _job_of(client, first)
+        wait_for(lambda: services.queue.job(job).state not in PLANNING_STATES)
+        state = _job(client, job).state
+    assert state == expected
+
+
+def _job_of(client: TestClient, other: str) -> str:
+    """Return the job of the queue that is not ``other``."""
+    view = QueueView.model_validate_json(client.get("/api/queue").content)
+    return next(job.id for job in view.jobs if job.id != other)
 
 
 def test_the_server_s_shutdown_cancels_the_jobs_in_review(web: WebHarness) -> None:

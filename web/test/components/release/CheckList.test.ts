@@ -131,4 +131,23 @@ describe('CheckList', () => {
             ['decode', true, 'decode: 51 damaged frames on 1 of 2 files'],
         ])
     })
+
+    it('asks to re-run one check from its row, or every check from the list', async () => {
+        const wrapper = list(true)
+        await wrapper.get('[data-test=rerun-decode]').trigger('click')
+        await wrapper.get('[data-test=passed-checks]').trigger('click')
+        await wrapper.get('[data-test=rerun-malware]').trigger('click')
+        await wrapper.get('[data-test=rerun-all]').trigger('click')
+        expect([
+            wrapper.get('[data-test=rerun-decode]').attributes('aria-label'),
+            wrapper.emitted('rerun'),
+        ]).toEqual([
+            `Re-run ${COMPONENTS[1]?.label ?? ''}`,
+            [[['decode']], [['malware']], [[]]],
+        ])
+    })
+
+    it('offers no re-run outside the review', () => {
+        expect(list(false).find('[data-test^=rerun]').exists()).toBe(false)
+    })
 })

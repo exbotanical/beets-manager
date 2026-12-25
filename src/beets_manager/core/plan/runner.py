@@ -68,6 +68,20 @@ class ComponentRunner:
     def specs(self) -> tuple[Spec, ...]:
         return tuple(component.spec for component in self._components)
 
+    def with_dependents(self, names: Collection[str]) -> frozenset[str]:
+        """Return ``names`` and each component that depends on them, at any depth.
+
+        Empty ``names`` name every component.
+        """
+        if not names:
+            return frozenset(spec.name for spec in self.specs)
+        found = set(names)
+        # Each spec follows its dependencies, so one pass finds every dependent.
+        for spec in self.specs:
+            if found.intersection(spec.dependencies):
+                found.add(spec.name)
+        return frozenset(found)
+
     def plans(self, releases: Iterable[Release]) -> Iterator[Plan | Skipped]:
         """Yield each release's plan from the cache alone, running nothing."""
         for release in releases:

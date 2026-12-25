@@ -27,6 +27,7 @@ from beets_manager.interfaces.web.models import (
     OverrideRequest,
     QueueView,
     ReleaseView,
+    RerunRequest,
 )
 from beets_manager.interfaces.web.queue.commands import (
     Batch,
@@ -79,7 +80,7 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
 
         A folder whose job has not ended is refused, and nothing is queued. A
         ``release_id`` matches the one folder that it is given with against that
-        release, as ``import --identify`` does.
+        release, as ``import --identify`` does; ``rerun`` runs every check again.
         """
         settings = services.settings.load()
         folder = web_folder(settings)
@@ -90,7 +91,8 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
                 raise HTTPException(409, str(error)) from None
         releases = _chosen(selection.releases, request.folders)
         release_id = _release_id(queue, request)
-        _ = _answered(lambda: queue.enqueue(releases, release_id))
+        rerun = frozenset[str]() if request.rerun else None
+        _ = _answered(lambda: queue.enqueue(releases, release_id, rerun))
         return queue.snapshot()
 
     @router.get("/api/queue/events", response_class=EventSourceResponse)
@@ -166,6 +168,22 @@ def _job_routes(router: APIRouter, services: Services) -> None:
             message = f"{answer} is no {sources.describe()} release ID"
             raise HTTPException(422, message)
         _answered(lambda: queue.identify(job, answer))
+
+    @router.post("/api/jobs/{job}/rerun", status_code=204)
+    def post_rerun(job: JobId, request: RerunRequest) -> None:
+        """Plan the job again from its folder as it is now.
+
+        Each named check, every check when none is named, and each check that
+        depends on one runs again, whatever is cached.
+        """
+        found = _job(queue, job)
+        checks = frozenset(request.checks)
+        known = {component.name for component in found.view.components}
+        # A job that plans has no checks yet, and the queue refuses it with 409.
+        unknown = sorted(checks - known) if known else []
+        if unknown:
+            raise HTTPException(422, f"no such check: {', '.join(unknown)}")
+        _answered(lambda: queue.rerun(job, checks))
 
     @router.get("/api/jobs/{job}/manual")
     def get_manual(job: JobId) -> ManualSheet:

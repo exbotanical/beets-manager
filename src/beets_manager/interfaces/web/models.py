@@ -731,6 +731,17 @@ class EnqueueRequest(Request):
             description="A release ID or URL of the metadata sources, for one folder"
         ),
     ] = None
+    rerun: Annotated[
+        bool, Field(description="Run every check again, whatever is cached")
+    ] = False
+
+
+class RerunRequest(Request):
+    """The checks to run again, each with the checks that depend on it."""
+
+    checks: Annotated[
+        list[str], Field(description="The checks by name; none runs every check")
+    ]
 
 
 class JobsRequest(Request):

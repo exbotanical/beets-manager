@@ -33,7 +33,12 @@ from beets_manager.interfaces.web.queue.import_ import import_album, kept_genres
 from beets_manager.interfaces.web.queue.io import ContextIO
 from beets_manager.interfaces.web.queue.log import QueueLog
 from beets_manager.interfaces.web.queue.lookups import LookupLane
-from beets_manager.interfaces.web.queue.plan import judged, plan_release, prepare
+from beets_manager.interfaces.web.queue.plan import (
+    Replan,
+    judged,
+    plan_release,
+    prepare,
+)
 from beets_manager.interfaces.web.queue.progress import JobProgress
 from beets_manager.interfaces.web.queue.reasons import Closing, JobError, Locked
 from beets_manager.interfaces.web.queue.session import QueueSession
@@ -44,6 +49,7 @@ from beets_manager.interfaces.web.queue.views import (
 )
 from beets_manager.interfaces.web.queue.vocabulary import picker_options
 from beets_manager.workflows.library import mutating
+from beets_manager.workflows.plan import release_scanner
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Sequence
@@ -93,6 +99,9 @@ class Job:
     reason: JobReason | None = None
     # The release that the job's match is forced to, as import --identify forces it.
     release_id: str | None = None
+    # The components that the job's next plan runs again, all of them when empty,
+    # after it reads the release's folder again.
+    rerun: frozenset[str] | None = None
 
     @property
     def state(self) -> JobState:
@@ -188,11 +197,15 @@ class ImportQueue:
             return any(job.state not in ENDED_STATES for job in self._jobs.values())
 
     def enqueue(
-        self, releases: Sequence[Release], release_id: str | None = None
+        self,
+        releases: Sequence[Release],
+        release_id: str | None = None,
+        rerun: frozenset[str] | None = None,
     ) -> list[Job]:
         """Queue a job for each release; refused while a release has a live job.
 
-        ``release_id`` forces each job's match to that release.
+        ``release_id`` forces each job's match to that release. Each job's plan runs
+        the components that ``rerun`` names again, every one when it is empty.
         """
         template = default_path_segments()
         with self._lock:
@@ -209,6 +222,7 @@ class ImportQueue:
                     release,
                     pending_view(release, template),
                     release_id=release_id,
+                    rerun=rerun,
                 )
                 for release in releases
             ]
@@ -230,6 +244,26 @@ class ImportQueue:
         with self._commanding(job_id) as (job, entry, context):
             review.identify(context, self.session(), entry, release_id)
             self._publish(job, entry)
+
+    def rerun(self, job_id: str, checks: frozenset[str]) -> None:
+        """Plan a job in review again, from its folder as it is now.
+
+        The components that ``checks`` names, every one when it is empty, and each
+        that depends on them run again, whatever is cached.
+        """
+        template = default_path_segments()
+        with self._review, self._lock:
+            job = self._found(job_id)
+            if job.state not in REVIEW_STATES:
+                message = f"not in review: {job.name}"
+                raise JobConflictError(message)
+            _ = job.progress.mark(JobState.QUEUED)
+            job.rerun = checks
+            job.entry, job.folder, job.reason = None, None, None
+            job.view = pending_view(job.release, template)
+            self._undo = None
+            self._version += 1
+        _ = self._planning.submit(self._plan, job)
 
     def choose(self, job_id: str, choice: Choice) -> None:
         with self._commanding(job_id) as (job, entry, _):
@@ -353,9 +387,15 @@ class ImportQueue:
             _ = job.progress.mark(JobState.LOOKING_UP)
 
         with self._context(job.shutdown, job.progress) as context:
-            planned = plan_release(
-                context, session, job.release, job.release_id, waiting
-            )
+            rerun, job.rerun = job.rerun, None
+            if rerun is not None:
+                release = release_scanner(context).rescan(job.release)
+                if release is None:
+                    self._end(job, JobState.CANCELLED, Gone())
+                    return None
+                job.release = release
+            replan = Replan(job.release_id, rerun)
+            planned = plan_release(context, session, job.release, replan, waiting)
             if job.shutdown.draining:
                 return None
             entry = Entry(judged(context, planned))

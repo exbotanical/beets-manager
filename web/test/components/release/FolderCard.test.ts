@@ -99,6 +99,10 @@ describe('FolderCard', () => {
     it('asks the page to import the folder', async () => {
         const wrapper = card(folderRow('a'), folderDetail('a'))
         await wrapper.get('[data-test=import-folder]').trigger('click')
-        expect(wrapper.emitted('import')).toEqual([['a']])
+        await wrapper.get('[data-test=import-folder-rerun]').trigger('click')
+        expect(wrapper.emitted('import')).toEqual([
+            ['a', false],
+            ['a', true],
+        ])
     })
 })

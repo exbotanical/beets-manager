@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
 import FormattedText from '../common/FormattedText.vue'
 import HintTooltip from '../common/HintTooltip.vue'
+import IconButton from '../common/IconButton.vue'
 
 import { SEVERITY_LABELS, STATUS_LABELS, statusDescription } from './checks'
 import { detailParts, trackText } from './outcomes'
@@ -14,7 +15,10 @@ import type { IconName } from '../common/AppIcon.vue'
 import type { CheckRow, CheckStatus } from './checks'
 
 const props = defineProps<{ row: CheckRow; editable: boolean }>()
-const emit = defineEmits<{ override: [enabled: boolean, justification: string] }>()
+const emit = defineEmits<{
+    override: [enabled: boolean, justification: string]
+    rerun: []
+}>()
 
 const ICONS: Readonly<Record<CheckStatus, IconName>> = {
     fail: 'close',
@@ -64,14 +68,24 @@ const justification = computed(() =>
             <span class="check-detail" data-test="check-detail"
                 ><FormattedText :parts="row.detail"
             /></span>
-            <CollapsibleTrigger
-                v-if="findings.length > 0"
-                class="check-toggle"
-                :data-test="`findings-${row.component.name}`"
-                :aria-label="findingsLabel"
-                ><span class="num">{{ findings.length }}</span
-                ><span class="group-chevron"><AppIcon name="chevron" /></span
-            ></CollapsibleTrigger>
+            <span class="check-actions">
+                <CollapsibleTrigger
+                    v-if="findings.length > 0"
+                    class="check-toggle"
+                    :data-test="`findings-${row.component.name}`"
+                    :aria-label="findingsLabel"
+                    ><span class="num">{{ findings.length }}</span
+                    ><span class="group-chevron"><AppIcon name="chevron" /></span
+                ></CollapsibleTrigger>
+                <IconButton
+                    v-if="editable"
+                    :test="`rerun-${row.component.name}`"
+                    icon="replay"
+                    :label="`Re-run ${row.component.label}`"
+                    quiet
+                    @act="emit('rerun')"
+                />
+            </span>
         </div>
         <ul v-if="missing.length > 0" class="missing-tracks" data-test="missing-tracks">
             <li v-for="track in missing" :key="track">{{ track }}</li>

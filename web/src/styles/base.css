@@ -556,6 +556,14 @@ kbd {
     font-weight: 500;
 }
 
+/* A button of one icon, whose label shows in its tooltip */
+.btn-icon {
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 4px;
+}
+
 /* Truncated text and its tooltip */
 .truncated {
     display: block;
@@ -1092,6 +1100,17 @@ progress.meter:indeterminate::-moz-progress-bar {
 }
 .checks-summary {
     font-weight: 400;
+}
+.checks-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.check-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
 }
 .check-list {
     display: flex;

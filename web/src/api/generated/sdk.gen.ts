@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetManualData, GetManualErrors, GetManualResponses, GetQueueData, GetQueueResponses, GetSettingsData, GetSettingsResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostClearData, PostClearErrors, PostClearResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostImportData, PostImportErrors, PostImportResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostQueueData, PostQueueErrors, PostQueueResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
+import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetManualData, GetManualErrors, GetManualResponses, GetQueueData, GetQueueResponses, GetSettingsData, GetSettingsResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostClearData, PostClearErrors, PostClearResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostImportData, PostImportErrors, PostImportResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostQueueData, PostQueueErrors, PostQueueResponses, PostRerunData, PostRerunErrors, PostRerunResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -99,6 +99,23 @@ export const postOverride = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 /**
+ * Post Rerun
+ *
+ * Plan the job again from its folder as it is now.
+ *
+ * Each named check, every check when none is named, and each check that
+ * depends on one runs again, whatever is cached.
+ */
+export const postRerun = <ThrowOnError extends boolean = false>(options: Options<PostRerunData, ThrowOnError>): RequestResult<PostRerunResponses, PostRerunErrors, ThrowOnError> => (options.client ?? client).post<PostRerunResponses, PostRerunErrors, ThrowOnError>({
+    url: '/api/jobs/{job}/rerun',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Get Queue
  *
  * Return every job of the queue, in the order in which each was queued.
@@ -112,7 +129,7 @@ export const getQueue = <ThrowOnError extends boolean = false>(options?: Options
  *
  * A folder whose job has not ended is refused, and nothing is queued. A
  * ``release_id`` matches the one folder that it is given with against that
- * release, as ``import --identify`` does.
+ * release, as ``import --identify`` does; ``rerun`` runs every check again.
  */
 export const postQueue = <ThrowOnError extends boolean = false>(options: Options<PostQueueData, ThrowOnError>): RequestResult<PostQueueResponses, PostQueueErrors, ThrowOnError> => (options.client ?? client).post<PostQueueResponses, PostQueueErrors, ThrowOnError>({
     url: '/api/queue',

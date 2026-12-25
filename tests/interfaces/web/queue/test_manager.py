@@ -18,6 +18,7 @@ from beets_manager.interfaces.web.models import (
     DetailView,
     DuplicateInLibraryView,
     ImagesView,
+    IncompleteView,
     JobState,
     LibraryAlbumView,
     ProposalView,
@@ -954,3 +955,47 @@ def test_closing_the_queue_while_jobs_plan_stops_each_thread_it_started(
     services.queue.close()
     alive = [thread.name for thread in set(threading.enumerate()) - before]
     assert (states(jobs), alive) == ([JobState.CANCELLED] * 3, [])
+
+
+def _missing(job: Job) -> list[str]:
+    """Return the titles of the tracks that the job's completeness check misses."""
+    failure = next(c for c in job.view.components if c.name == "completeness").failure
+    if not isinstance(failure, IncompleteView):
+        return []
+    return [track.title for track in failure.missing]
+
+
+def test_a_rerun_reads_the_folder_again_and_matches_the_files_left(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    ready = (job.state, _missing(job))
+    (folder / "02.flac").unlink()
+    services.queue.rerun(job.id, frozenset({"match"}))
+    wait_for(lambda: job.state not in PLANNING_STATES)
+    assert (ready, job.state, _missing(job)) == (
+        (JobState.READY, []),
+        JobState.FAILED,
+        ["Part II"],
+    )
+
+
+def test_a_rerun_of_a_job_whose_folder_is_gone_ends_it(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    shutil.rmtree(folder)
+    services.queue.rerun(job.id, frozenset())
+    wait_for(lambda: job.state not in PLANNING_STATES)
+    assert (job.state, job.reason) == (JobState.CANCELLED, Gone())
+
+
+def test_a_rerun_of_a_job_outside_its_review_is_a_conflict(web: WebHarness) -> None:
+    folder = web.folder("one", DRUMMING)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    services.queue.cancel([job.id])
+    with pytest.raises(JobConflictError):
+        services.queue.rerun(job.id, frozenset())
