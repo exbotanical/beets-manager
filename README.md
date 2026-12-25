@@ -983,10 +983,14 @@ placeholder, because the folder may have a job. A text filter narrows the table;
 shift-click that selects a range select rows, whatever their jobs do, and the
 header's checkbox selects every row that matches the filter, or clears them once all
 are selected; it is mixed while some of them are selected.
-Import selected and Import all add a job to the import queue for each chosen folder
-that has no job in it yet; a folder whose job has not ended is refused, and one
-whose job ended can be queued again. A click on a name of a folder without a live
-job opens the folder's detail, which reads the cache and runs nothing: its state,
+Queue selected and Queue all add a job to the import queue for each chosen folder
+that has no job in it yet, and stay disabled until the queue has loaded. A folder
+whose job has not ended is skipped, and one whose job ended can be queued again; the
+page counts the folders queued and skipped, and lists the skipped ones behind a
+disclosure. A command that the state of some jobs refuses, such as an import of a
+release that is not ready, counts those releases and lists them the same way. A
+click on a name of a folder without a live job opens the folder's detail, which
+reads the cache and runs nothing: its state,
 its cached checks with their findings, its cached match and library folder, and its
 files by disc folder with each one's kind and size; an importable folder offers
 Import this folder. A job's detail lists the same files. A rejected or skipped

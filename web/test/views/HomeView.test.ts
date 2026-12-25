@@ -16,7 +16,11 @@ import {
     readyRelease,
 } from '../support/views'
 
-import type { FolderList, QueueView } from '../../src/api/generated/types.gen'
+import type {
+    EnqueueResult,
+    FolderList,
+    QueueView,
+} from '../../src/api/generated/types.gen'
 
 const FOLDERS: FolderList = {
     folder: '/downloads',
@@ -50,7 +54,14 @@ function serving(queue: Promise<QueueView> | QueueView): void {
             return queue
         }
         return details.get(path) ?? folderDetail(path.split('/').at(-1) ?? '')
-    })
+    }, respond)
+}
+
+// The answer to a request to queue folders: one queued, and one skipped.
+function respond(path: string): EnqueueResult | undefined {
+    return path === '/api/queue'
+        ? { jobs: ['job-b'], skipped: [{ id: 'a', name: 'Steve Reich - Drumming' }] }
+        : undefined
 }
 
 async function home(queue: Promise<QueueView> | QueueView) {
@@ -110,6 +121,36 @@ describe('HomeView', () => {
         expect([loading, wrapper.get('[data-test=state-a]').text()]).toEqual([
             ['status', ''],
             'queued',
+        ])
+        wrapper.unmount()
+    })
+
+    it('says how many folders a request queued, and lists the skipped ones', async () => {
+        const wrapper = await home(REVIEWING)
+        await wrapper.get('[data-test=import-all]').trigger('click')
+        await flushPromises()
+        await wrapper.get('[data-test=skipped-names]').trigger('click')
+        expect([
+            wrapper.get('[data-test=enqueue-notice] p').text(),
+            wrapper.findAll('.names-list li').map(item => item.text()),
+        ]).toEqual(['Queued 1 folder; 1 was already queued', ['Steve Reich - Drumming']])
+        wrapper.unmount()
+    })
+
+    it('keeps the queue buttons disabled, and says why, until the queue loads', async () => {
+        const wrapper = await home(
+            new Promise<QueueView>(() => {
+                // The queue never answers.
+            }),
+        )
+        expect([
+            wrapper.get('[data-test=import-all]').attributes('disabled'),
+            wrapper.get('[data-test=import-all-reason]').text(),
+            wrapper.get('[data-test=import-selected-reason]').text(),
+        ]).toEqual([
+            '',
+            'The queue is loading; a folder can be queued once it has loaded.',
+            'The queue is loading; a folder can be queued once it has loaded.',
         ])
         wrapper.unmount()
     })

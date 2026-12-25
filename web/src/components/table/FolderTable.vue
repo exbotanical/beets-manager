@@ -38,10 +38,12 @@ const props = withDefaults(
     defineProps<{
         rows: TableRow[]
         loading?: boolean
+        // Whether the queue has loaded; until it has, no folder can be queued.
+        queueLoaded?: boolean
         // The row whose detail is open beside the table.
         opened?: null | string
     }>(),
-    { loading: false, opened: null },
+    { loading: false, queueLoaded: true, opened: null },
 )
 // Each event names folders by their IDs; the queue's events name the rows' jobs.
 const emit = defineEmits<{
@@ -58,6 +60,7 @@ const selected = defineModel<string[]>('selected', { default: () => [] })
 const order = defineModel<null | SortOrder>('order', { default: null })
 
 const SKELETON_ROWS = 6
+const QUEUE_LOADING = 'The queue is loading; a folder can be queued once it has loaded.'
 const PAGE_SIZE = 50
 // Enter on these activates them, so it opens no detail.
 const ACTIVATED_BY_ENTER = 'a, button, summary, [role=button]'
@@ -354,7 +357,11 @@ onUnmounted(() => {
                     shortcut="I"
                     :keys="['I']"
                     :enabled="canImportSelected"
-                    reason="Select a folder that has no job in the queue to queue it."
+                    :reason="
+                        queueLoaded
+                            ? 'Select a folder that has no job in the queue to queue it.'
+                            : QUEUE_LOADING
+                    "
                     @act="importSelected"
                 >
                     Queue selected
@@ -367,7 +374,11 @@ onUnmounted(() => {
                     shortcut="Shift+I"
                     :keys="['⇧I']"
                     :enabled="canImportAll"
-                    reason="Every folder that can be queued has a job in the queue."
+                    :reason="
+                        queueLoaded
+                            ? 'Every folder that can be queued has a job in the queue.'
+                            : QUEUE_LOADING
+                    "
                     @act="importAll"
                 />
             </div>

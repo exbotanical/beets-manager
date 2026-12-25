@@ -720,6 +720,41 @@ class QueueView(BaseModel):
     undo: str | None = None
 
 
+class FolderName(BaseModel):
+    """A folder of web.folder, by its ID and the name that the pages show."""
+
+    id: str
+    name: str
+
+
+class EnqueueResult(BaseModel):
+    """The jobs that a request queued, and the folders that it skipped.
+
+    A folder is skipped while its job has not ended.
+    """
+
+    jobs: list[str]
+    skipped: list[FolderName]
+
+
+# Why the queue refuses a command for some jobs: they are not ready to import, have
+# begun importing or ended, are not in review, or have no choice to change.
+type Refusal = Literal["not_ready", "not_cancellable", "not_in_review", "no_choice"]
+
+
+class RefusedJobsView(BaseModel):
+    """The jobs whose state refuses a command, by the names of their releases."""
+
+    kind: Refusal
+    names: list[str]
+
+
+class JobsRefused(BaseModel):
+    """The body of a refusal: why, and the jobs, or the text of another refusal."""
+
+    detail: RefusedJobsView | str
+
+
 class JobProgressView(BaseModel):
     """A job's state, its place, and its files done of its files in that state."""
 

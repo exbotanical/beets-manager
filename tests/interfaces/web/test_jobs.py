@@ -5,11 +5,16 @@ import pytest
 from beets_manager.interfaces.web.models import (
     PLANNING_STATES,
     ChoiceView,
+    EnqueueResult,
+    FolderName,
     JobDetail,
+    JobsRefused,
     JobState,
     QueueView,
+    RefusedJobsView,
 )
 from tests.interfaces.cli.albums import release
+from tests.interfaces.web.gates import Gates, gated_contexts
 from tests.interfaces.web.harness import WebHarness, key, wait_for
 from tests.plugins.fakesource import FakeCatalog
 from tests.workflows.test_identify import manual_sheet
@@ -40,8 +45,7 @@ def _queued(client: TestClient, *folders: Path) -> list[str]:
     """Queue ``folders`` and return their jobs' IDs."""
     response = client.post("/api/queue", json={"folders": [key(f) for f in folders]})
     assert response.status_code == 201
-    jobs = QueueView.model_validate_json(response.content).jobs
-    return [job.id for job in jobs[-len(folders) :]]
+    return EnqueueResult.model_validate_json(response.content).jobs
 
 
 def _planned(client: TestClient, services: Services, *folders: Path) -> list[str]:
@@ -70,24 +74,27 @@ def test_the_queue_is_empty_until_a_folder_is_queued(seeded: Environment) -> Non
     assert (view.jobs, view.sources, view.undo) == ([], "FakeSource", None)
 
 
-def test_a_folder_with_a_live_job_cannot_be_queued_until_it_ends(
+def test_a_folder_with_a_live_job_is_skipped_and_the_others_are_queued(
     web: WebHarness,
 ) -> None:
-    folder = web.folder("one", DRUMMING)
+    one = web.folder("one", DRUMMING)
+    two = web.folder("two", TRAINS)
     services = web.services()
-    body = {"folders": [key(folder)]}
     with web.client(services) as client:
-        (first,) = _planned(client, services, folder)
-        refused = client.post("/api/queue", json=body)
+        (first,) = _planned(client, services, one)
+        both = client.post("/api/queue", json={"folders": [key(one), key(two)]})
         cancelled = client.post("/api/queue/cancel", json={"jobs": [first]})
-        again = client.post("/api/queue", json=body)
-        jobs = QueueView.model_validate_json(again.content).jobs
+        again = client.post("/api/queue", json={"folders": [key(one)]})
+    queued = EnqueueResult.model_validate_json(both.content)
+    requeued = EnqueueResult.model_validate_json(again.content)
     assert (
-        refused.status_code,
+        both.status_code,
+        len(queued.jobs),
+        queued.skipped,
         cancelled.status_code,
-        again.status_code,
-        [job.state for job in jobs],
-    ) == (409, DONE, 201, [JobState.CANCELLED, JobState.QUEUED])
+        len(requeued.jobs),
+        requeued.skipped,
+    ) == (201, 1, [FolderName(id=key(one), name="one")], DONE, 1, [])
 
 
 def test_an_unknown_folder_cannot_be_queued(web: WebHarness) -> None:
@@ -132,9 +139,9 @@ def test_a_folder_queued_with_a_release_id_is_matched_to_that_release(
     body = {"folders": [key(folder)], "release_id": " rel-trains "}
     with web.client(services) as client:
         response = client.post("/api/queue", json=body)
-        (job,) = QueueView.model_validate_json(response.content).jobs
-        wait_for(lambda: services.queue.job(job.id).state not in PLANNING_STATES)
-        match = _release(client, job.id).match
+        (job,) = EnqueueResult.model_validate_json(response.content).jobs
+        wait_for(lambda: services.queue.job(job).state not in PLANNING_STATES)
+        match = _release(client, job).match
     assert (response.status_code, None if match is None else match.release_id) == (
         201,
         "rel-trains",
@@ -208,16 +215,27 @@ def test_a_command_or_an_import_of_a_job_outside_its_review_is_a_conflict(
         (job,) = _planned(client, services, folder)
         _ = client.post("/api/queue/cancel", json={"jobs": [job]})
         choice: dict[str, object] = {"category": "", "genres": [], "replace": False}
-        statuses = [
-            client.put(f"/api/jobs/{job}/choice", json=choice).status_code,
-            client.post("/api/queue/import", json={"jobs": [job]}).status_code,
-            client.post("/api/queue/cancel", json={"jobs": [job]}).status_code,
-            client.post(
-                "/api/queue/batch", json={"jobs": [job], "replace": True}
-            ).status_code,
-            client.post(f"/api/jobs/{job}/rerun", json={"checks": []}).status_code,
+        responses = [
+            client.put(f"/api/jobs/{job}/choice", json=choice),
+            client.post("/api/queue/import", json={"jobs": [job]}),
+            client.post("/api/queue/cancel", json={"jobs": [job]}),
+            client.post("/api/queue/batch", json={"jobs": [job], "replace": True}),
+            client.post(f"/api/jobs/{job}/rerun", json={"checks": []}),
         ]
-    assert statuses == [409, 409, 409, 409, 409]
+    refusals = [
+        (response.status_code, JobsRefused.model_validate_json(response.content).detail)
+        for response in responses
+    ]
+    assert refusals == [
+        (409, RefusedJobsView(kind=kind, names=["one"]))
+        for kind in (
+            "not_in_review",
+            "not_ready",
+            "not_cancellable",
+            "not_in_review",
+            "not_in_review",
+        )
+    ]
 
 
 def test_a_rerun_of_an_unknown_check_is_refused(web: WebHarness) -> None:
@@ -541,13 +559,16 @@ def test_a_queued_folder_lists_its_release_as_planning_with_pending_segments(
     seeded: Environment,
 ) -> None:
     web = seeded.web
-    services = web.services()
+    gates = Gates(lambda: False)
+    gates.set("hashing", closed=True)
+    services = web.services(gated_contexts(web.context, gates))
     folders = [seeded.folders.ready, seeded.folders.warned]
     with web.client(services) as client:
-        response = client.post(
+        _ = client.post(
             "/api/queue", json={"folders": [key(folder) for folder in folders]}
         )
-    view = QueueView.model_validate_json(response.content)
+        view = QueueView.model_validate_json(client.get("/api/queue").content)
+        gates.set("hashing", closed=False)
     assert [
         (job.section, [(s.text, s.pending) for s in job.destination])
         for job in view.jobs

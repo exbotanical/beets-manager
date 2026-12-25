@@ -12,7 +12,7 @@ from beets_manager.core.lookup.sources import MANUAL
 from beets_manager.interfaces.web.contexts import request_context
 from beets_manager.interfaces.web.events import QueueEvents, queue_events
 from beets_manager.interfaces.web.folders import web_folder
-from beets_manager.interfaces.web.labels import release_key
+from beets_manager.interfaces.web.labels import name_label, release_key
 from beets_manager.interfaces.web.models import (
     BatchOverride,
     BatchRequest,
@@ -20,13 +20,17 @@ from beets_manager.interfaces.web.models import (
     ChoiceRequest,
     Empty,
     EnqueueRequest,
+    EnqueueResult,
+    FolderName,
     GenreRequest,
     IdentifyRequest,
     JobDetail,
+    JobsRefused,
     JobsRequest,
     ManualSheet,
     OverrideRequest,
     QueueView,
+    RefusedJobsView,
     ReleaseView,
     RerunRequest,
 )
@@ -38,6 +42,7 @@ from beets_manager.interfaces.web.queue.commands import (
 from beets_manager.interfaces.web.queue.entries import Choice
 from beets_manager.interfaces.web.queue.manager import (
     JobConflictError,
+    JobsRefusedError,
     UnknownJobError,
 )
 from beets_manager.workflows.identify import names_release
@@ -52,6 +57,8 @@ if TYPE_CHECKING:
     from beets_manager.interfaces.web.services import Services
 
 NO_JOB = "the queue has no such job"
+# A command that the state of its jobs refuses answers 409 with a body of this model.
+REFUSED: dict[int | str, dict[str, type[JobsRefused]]] = {409: {"model": JobsRefused}}
 # The pattern of the ID by which the queue names a job.
 JOB_ID = r"^[0-9a-f]{32}$"
 
@@ -81,10 +88,10 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
         return _answered(lambda: queue.detail(job))
 
     @router.post("/api/queue", status_code=201)
-    def post_queue(request: EnqueueRequest) -> QueueView:
+    def post_queue(request: EnqueueRequest) -> EnqueueResult:
         """Queue a job for each release of web.folder that ``folders`` name.
 
-        A folder whose job has not ended is refused, and nothing is queued. A
+        A folder whose job has not ended is skipped, and the others are queued. A
         ``release_id`` matches the one folder that it is given with against that
         release, as ``import --identify`` does; ``rerun`` runs every check again.
         """
@@ -98,8 +105,11 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
         releases = _chosen(selection.releases, request.folders)
         release_id = _release_id(queue, request)
         rerun = frozenset[str]() if request.rerun else None
-        _ = _answered(lambda: queue.enqueue(releases, release_id, rerun))
-        return queue.snapshot()
+        enqueued = _answered(lambda: queue.enqueue(releases, release_id, rerun))
+        return EnqueueResult(
+            jobs=[job.id for job in enqueued.jobs],
+            skipped=[_folder_name(release) for release in enqueued.skipped],
+        )
 
     @router.get("/api/queue/events", response_class=EventSourceResponse)
     async def get_events(
@@ -118,12 +128,12 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
 def _lane_routes(router: APIRouter, services: Services) -> None:
     queue = services.queue
 
-    @router.post("/api/queue/import", status_code=204)
+    @router.post("/api/queue/import", status_code=204, responses=REFUSED)
     def post_import(request: JobsRequest) -> None:
         """Queue each ready job of ``jobs`` for import, after those queued before."""
         _answered(lambda: queue.submit(request.jobs))
 
-    @router.post("/api/queue/cancel", status_code=204)
+    @router.post("/api/queue/cancel", status_code=204, responses=REFUSED)
     def post_cancel(request: CancelRequest) -> None:
         """Cancel ``jobs``, or every job, that has not begun importing.
 
@@ -150,7 +160,7 @@ def _lane_routes(router: APIRouter, services: Services) -> None:
 def _job_routes(router: APIRouter, services: Services) -> None:
     queue = services.queue
 
-    @router.post("/api/jobs/{job}/overrides", status_code=204)
+    @router.post("/api/jobs/{job}/overrides", status_code=204, responses=REFUSED)
     def post_override(job: JobId, request: OverrideRequest) -> None:
         found = _job(queue, job)
         justification = _justification(
@@ -165,7 +175,7 @@ def _job_routes(router: APIRouter, services: Services) -> None:
             )
         )
 
-    @router.post("/api/jobs/{job}/identify", status_code=204)
+    @router.post("/api/jobs/{job}/identify", status_code=204, responses=REFUSED)
     def post_identify(job: JobId, request: IdentifyRequest) -> None:
         _ = _job(queue, job)
         sources = queue.session().sources
@@ -175,7 +185,7 @@ def _job_routes(router: APIRouter, services: Services) -> None:
             raise HTTPException(422, message)
         _answered(lambda: queue.identify(job, answer))
 
-    @router.post("/api/jobs/{job}/rerun", status_code=204)
+    @router.post("/api/jobs/{job}/rerun", status_code=204, responses=REFUSED)
     def post_rerun(job: JobId, request: RerunRequest) -> None:
         """Plan the job again from its folder as it is now.
 
@@ -196,7 +206,7 @@ def _job_routes(router: APIRouter, services: Services) -> None:
         sheets, audio = _manual(services, _job(queue, job).release)
         return ManualSheet(text=sheets.draft(sheets.release_id(audio), audio))
 
-    @router.post("/api/jobs/{job}/manual", status_code=204)
+    @router.post("/api/jobs/{job}/manual", status_code=204, responses=REFUSED)
     def post_manual(job: JobId, request: ManualSheet) -> None:
         sheets, audio = _manual(services, _job(queue, job).release)
         if problems := sheets.problems(request.text, len(audio)):
@@ -205,7 +215,7 @@ def _job_routes(router: APIRouter, services: Services) -> None:
         sheets.store(release_id, with_errors(request.text, ()))
         _answered(lambda: queue.identify(job, release_id))
 
-    @router.put("/api/jobs/{job}/choice", status_code=204)
+    @router.put("/api/jobs/{job}/choice", status_code=204, responses=REFUSED)
     def put_choice(job: JobId, request: ChoiceRequest) -> None:
         """Set how the job's album is imported; the genres apply in their order."""
         _ = _job(queue, job)
@@ -220,7 +230,7 @@ def _job_routes(router: APIRouter, services: Services) -> None:
 def _batch_routes(router: APIRouter, services: Services) -> None:
     queue = services.queue
 
-    @router.post("/api/queue/batch", status_code=204)
+    @router.post("/api/queue/batch", status_code=204, responses=REFUSED)
     def post_batch(request: BatchRequest) -> None:
         """Change each listed job: its override, then its choice, as one change.
 
@@ -256,6 +266,9 @@ def _answered[T](request: Callable[[], T]) -> T:
         return request()
     except UnknownJobError:
         raise HTTPException(404, NO_JOB) from None
+    except JobsRefusedError as error:
+        refused = RefusedJobsView(kind=error.kind, names=list(error.names))
+        raise HTTPException(409, refused.model_dump()) from None
     except JobConflictError as error:
         raise HTTPException(409, str(error)) from None
 
@@ -295,8 +308,8 @@ def _batch(queue: ImportQueue, request: BatchRequest) -> Batch:
         raise HTTPException(422, "the change changes nothing")
     unchosen = [view.name for _, view in listed if view.choice is None]
     if change != ChoiceChange() and unchosen:
-        message = f"no category or genres to change: {', '.join(unchosen)}"
-        raise HTTPException(422, message)
+        refused = RefusedJobsView(kind="no_choice", names=unchosen)
+        raise HTTPException(422, refused.model_dump())
     if change != ChoiceChange() and not listed:
         raise HTTPException(422, "a change of the choice names no job")
     return Batch(tuple(job for job, _ in listed), overrides, change)
@@ -348,6 +361,10 @@ def _batch_override(
 def _lines(texts: Sequence[str]) -> tuple[str, ...]:
     """Return each of ``texts`` on one line, in order, without the blank ones."""
     return tuple(line for text in texts if (line := single_line(text)))
+
+
+def _folder_name(release: Release) -> FolderName:
+    return FolderName(id=release_key(release.path), name=name_label(release.path).text)
 
 
 def _chosen(releases: Sequence[Release], ids: Sequence[str]) -> list[Release]:

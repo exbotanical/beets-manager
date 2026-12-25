@@ -1,20 +1,31 @@
 import { basePath } from './base'
 import { client } from './generated/client.gen'
+import { isRefusedJobs, refusalText } from './refusals'
 
-/** An HTTP error of the API, with the server's `detail` and the body it came in. */
+import type { RefusedJobsView } from './generated/types.gen'
+
+/**
+ * An HTTP error of the API, with the server's `detail`, the body it came in, and the
+ * jobs whose state refused the request, when it names them.
+ */
 export class ApiError extends Error {
     readonly status: number
     readonly body: unknown
+    readonly refusal: null | RefusedJobsView
 
     constructor(status: number, message: string, body: unknown) {
         super(message)
         this.name = 'ApiError'
         this.status = status
         this.body = body
+        this.refusal = refusalOf(body)
     }
 }
 
-/** Returns the `detail` of an error body: FastAPI's text, or its validation messages. */
+/**
+ * Returns the `detail` of an error body: FastAPI's text, its validation messages, or
+ * a sentence that counts the jobs that refused the request.
+ */
 export function detailOf(body: unknown, fallback: string): string {
     if (typeof body === 'string' && body) {
         return body
@@ -25,6 +36,9 @@ export function detailOf(body: unknown, fallback: string): string {
     const { detail } = body
     if (typeof detail === 'string') {
         return detail
+    }
+    if (isRefusedJobs(detail)) {
+        return refusalText(detail)
     }
     if (Array.isArray(detail)) {
         return detail.map((item: unknown) => messageOf(item)).join('\n')
@@ -43,6 +57,15 @@ export function configureClient(): void {
                 error,
             ),
     )
+}
+
+function refusalOf(body: unknown): null | RefusedJobsView {
+    return typeof body === 'object' &&
+        body !== null &&
+        'detail' in body &&
+        isRefusedJobs(body.detail)
+        ? body.detail
+        : null
 }
 
 function messageOf(item: unknown): string {

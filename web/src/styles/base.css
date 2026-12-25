@@ -98,6 +98,20 @@ ins {
     color: var(--danger);
     white-space: pre-line;
 }
+/* The names behind a refusal or a skip: a list that scrolls past twelve lines. */
+.names-list {
+    max-height: 18em;
+    overflow: auto;
+    padding: 4px 0 0 22px;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+}
+.request-error,
+.enqueue-notice {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
 
 :focus-visible {
     outline: 2px solid var(--focus);

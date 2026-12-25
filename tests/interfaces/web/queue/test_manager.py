@@ -473,13 +473,13 @@ def test_an_ended_job_cannot_be_cancelled_and_its_folder_can_be_queued_again(
     assert (job.state, again.id != job.id) == (state, True)
 
 
-def test_a_folder_with_a_live_job_cannot_be_queued_again(web: WebHarness) -> None:
+def test_a_folder_with_a_live_job_is_skipped(web: WebHarness) -> None:
     folder = web.folder("one", DRUMMING)
     services = web.services()
     _ = web.start(services, [folder])
-    with pytest.raises(JobConflictError):
-        _ = web.enqueue(services, [folder])
+    again = web.enqueue(services, [folder])
     services.queue.close()
+    assert again == []
 
 
 def test_clear_removes_the_ended_jobs_alone(web: WebHarness) -> None:

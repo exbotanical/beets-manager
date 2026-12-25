@@ -2,7 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.interfaces.web.models import PLANNING_STATES, QueueView
+from beets_manager.interfaces.web.models import PLANNING_STATES, EnqueueResult
 from tests.interfaces.cli.albums import release
 from tests.interfaces.web.harness import WebHarness, key, wait_for
 
@@ -27,7 +27,7 @@ def _path(web: WebHarness, services: Services, client: TestClient, name: str) ->
     """Return the path of the endpoint ``name`` once a queued release is planned."""
     folder = web.downloads / "one"
     response = client.post("/api/queue", json={"folders": [key(folder)]})
-    job = QueueView.model_validate_json(response.content).jobs[0].id
+    (job,) = EnqueueResult.model_validate_json(response.content).jobs
     wait_for(lambda: services.queue.job(job).state not in PLANNING_STATES)
     return {
         "folders": "/api/folders",

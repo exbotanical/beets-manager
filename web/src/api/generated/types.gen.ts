@@ -446,6 +446,24 @@ export type EnqueueRequest = {
     rerun?: boolean;
 };
 
+/**
+ * EnqueueResult
+ *
+ * The jobs that a request queued, and the folders that it skipped.
+ *
+ * A folder is skipped while its job has not ended.
+ */
+export type EnqueueResult = {
+    /**
+     * Jobs
+     */
+    jobs: Array<string>;
+    /**
+     * Skipped
+     */
+    skipped: Array<FolderName>;
+};
+
 export type FailureView = ({
     kind: 'check';
 } & CheckFailureView) | ({
@@ -617,6 +635,22 @@ export type FolderList = {
      * Rows
      */
     rows: Array<FolderRow>;
+};
+
+/**
+ * FolderName
+ *
+ * A folder of web.folder, by its ID and the name that the pages show.
+ */
+export type FolderName = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
 };
 
 /**
@@ -934,6 +968,18 @@ export type JobSummary = {
      * Total
      */
     total: number;
+};
+
+/**
+ * JobsRefused
+ *
+ * The body of a refusal: why, and the jobs, or the text of another refusal.
+ */
+export type JobsRefused = {
+    /**
+     * Detail
+     */
+    detail: RefusedJobsView | string;
 };
 
 /**
@@ -1342,6 +1388,21 @@ export type ReasonView = ({
 } & InterruptedView) | ({
     kind: 'error';
 } & JobErrorView);
+
+export type Refusal = 'not_ready' | 'not_cancellable' | 'not_in_review' | 'no_choice';
+
+/**
+ * RefusedJobsView
+ *
+ * The jobs whose state refuses a command, by the names of their releases.
+ */
+export type RefusedJobsView = {
+    kind: Refusal;
+    /**
+     * Names
+     */
+    names: Array<string>;
+};
 
 /**
  * Relation
@@ -1972,6 +2033,10 @@ export type PutChoiceData = {
 
 export type PutChoiceErrors = {
     /**
+     * Conflict
+     */
+    409: JobsRefused;
+    /**
      * Validation Error
      */
     422: HttpValidationError;
@@ -2001,6 +2066,10 @@ export type PostIdentifyData = {
 };
 
 export type PostIdentifyErrors = {
+    /**
+     * Conflict
+     */
+    409: JobsRefused;
     /**
      * Validation Error
      */
@@ -2062,6 +2131,10 @@ export type PostManualData = {
 
 export type PostManualErrors = {
     /**
+     * Conflict
+     */
+    409: JobsRefused;
+    /**
      * Validation Error
      */
     422: HttpValidationError;
@@ -2092,6 +2165,10 @@ export type PostOverrideData = {
 
 export type PostOverrideErrors = {
     /**
+     * Conflict
+     */
+    409: JobsRefused;
+    /**
      * Validation Error
      */
     422: HttpValidationError;
@@ -2121,6 +2198,10 @@ export type PostRerunData = {
 };
 
 export type PostRerunErrors = {
+    /**
+     * Conflict
+     */
+    409: JobsRefused;
     /**
      * Validation Error
      */
@@ -2174,7 +2255,7 @@ export type PostQueueResponses = {
     /**
      * Successful Response
      */
-    201: QueueView;
+    201: EnqueueResult;
 };
 
 export type PostQueueResponse = PostQueueResponses[keyof PostQueueResponses];
@@ -2187,6 +2268,10 @@ export type PostBatchData = {
 };
 
 export type PostBatchErrors = {
+    /**
+     * Conflict
+     */
+    409: JobsRefused;
     /**
      * Validation Error
      */
@@ -2212,6 +2297,10 @@ export type PostCancelData = {
 };
 
 export type PostCancelErrors = {
+    /**
+     * Conflict
+     */
+    409: JobsRefused;
     /**
      * Validation Error
      */
@@ -2316,6 +2405,10 @@ export type PostImportData = {
 };
 
 export type PostImportErrors = {
+    /**
+     * Conflict
+     */
+    409: JobsRefused;
     /**
      * Validation Error
      */

@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from beets_manager.core.releases.release import Release
-    from beets_manager.interfaces.web.models import GenreOption, ReleaseView
+    from beets_manager.interfaces.web.models import GenreOption, Refusal, ReleaseView
     from beets_manager.interfaces.web.queue.batch import UndoRecord
     from beets_manager.interfaces.web.queue.commands import Batch
     from beets_manager.interfaces.web.queue.entries import Choice
@@ -78,6 +78,15 @@ class UnknownJobError(LookupError):
 
 class JobConflictError(Exception):
     """A request that the state of a job, or of the queue, refuses."""
+
+
+class JobsRefusedError(JobConflictError):
+    """A command that the state of jobs refuses; ``names`` names their releases."""
+
+    def __init__(self, *, kind: Refusal, names: Sequence[str]) -> None:
+        super().__init__(f"{kind}: {', '.join(names)}")
+        self.kind: Refusal = kind
+        self.names: tuple[str, ...] = tuple(names)
 
 
 @dataclass(slots=True, eq=False)
@@ -113,6 +122,14 @@ class Job:
     @property
     def name(self) -> str:
         return name_label(self.release.path).text
+
+
+@dataclass(frozen=True, slots=True)
+class Enqueued:
+    """The jobs that a request queued, and the releases whose live jobs it skipped."""
+
+    jobs: list[Job]
+    skipped: list[Release]
 
 
 class ImportQueue:
@@ -210,8 +227,8 @@ class ImportQueue:
         releases: Sequence[Release],
         release_id: str | None = None,
         rerun: frozenset[str] | None = None,
-    ) -> list[Job]:
-        """Queue a job for each release; refused while a release has a live job.
+    ) -> Enqueued:
+        """Queue a job for each release that has no live job, and skip the others.
 
         ``release_id`` forces each job's match to that release. Each job's plan runs
         the components that ``rerun`` names again, every one when it is empty.
@@ -221,10 +238,7 @@ class ImportQueue:
             if self._closing:
                 raise JobConflictError(CLOSED)
             live = {job.release.path for job in self._live()}
-            if taken := [r for r in releases if r.path in live]:
-                names = ", ".join(name_label(r.path).text for r in taken)
-                message = f"already in the queue: {names}"
-                raise JobConflictError(message)
+            skipped = [release for release in releases if release.path in live]
             jobs = [
                 Job(
                     uuid.uuid4().hex,
@@ -234,6 +248,7 @@ class ImportQueue:
                     rerun=rerun,
                 )
                 for release in releases
+                if release.path not in live
             ]
             self._version += 1
             for job in jobs:
@@ -241,7 +256,7 @@ class ImportQueue:
             self._jobs.update((job.id, job) for job in jobs)
         for job in jobs:
             _ = self._planning.submit(self._plan, job)
-        return jobs
+        return Enqueued(jobs, skipped)
 
     def override(
         self, job_id: str, check: str, *, enabled: bool, justification: str
@@ -266,8 +281,7 @@ class ImportQueue:
         with self._review, self._lock:
             job = self._found(job_id)
             if job.state not in REVIEW_STATES:
-                message = f"not in review: {job.name}"
-                raise JobConflictError(message)
+                raise JobsRefusedError(kind="not_in_review", names=[job.name])
             _ = job.progress.mark(JobState.QUEUED)
             job.rerun = checks
             job.entry, job.folder, job.reason = None, None, None
@@ -319,8 +333,7 @@ class ImportQueue:
         with self._review, self._lock:
             jobs = [self._found(job_id) for job_id in dict.fromkeys(job_ids)]
             if refused := [job for job in jobs if job.state is not JobState.READY]:
-                message = f"not ready: {_names(refused)}"
-                raise JobConflictError(message)
+                raise JobsRefusedError(kind="not_ready", names=_names(refused))
             for job in jobs:
                 _ = job.progress.mark(JobState.IMPORT_QUEUED)
                 job.reason = None
@@ -334,8 +347,7 @@ class ImportQueue:
         with self._lock:
             jobs = [self._found(job_id) for job_id in dict.fromkeys(job_ids)]
             if refused := [job for job in jobs if not _cancellable(job)]:
-                message = f"importing or ended: {_names(refused)}"
-                raise JobConflictError(message)
+                raise JobsRefusedError(kind="not_cancellable", names=_names(refused))
             self._cancel(jobs)
 
     def cancel_all(self) -> None:
@@ -434,8 +446,7 @@ class ImportQueue:
         with self._lock:
             jobs = [self._found(job_id) for job_id in dict.fromkeys(job_ids)]
         if refused := [job for job in jobs if job.state not in REVIEW_STATES]:
-            message = f"not in review: {_names(refused)}"
-            raise JobConflictError(message)
+            raise JobsRefusedError(kind="not_in_review", names=_names(refused))
         return jobs
 
     def _found(self, job_id: str) -> Job:
@@ -660,8 +671,8 @@ def _entries(jobs: Iterable[Job]) -> dict[str, Entry]:
     return {job.id: _entry(job) for job in jobs}
 
 
-def _names(jobs: Sequence[Job]) -> str:
-    return ", ".join(job.name for job in jobs)
+def _names(jobs: Sequence[Job]) -> list[str]:
+    return [job.name for job in jobs]
 
 
 def _shared(jobs: Iterable[Job]) -> dict[Path, list[str]]:

@@ -2,9 +2,9 @@ from typing import TYPE_CHECKING
 
 from beets_manager.interfaces.web.models import (
     REVIEW_STATES,
+    EnqueueResult,
     FolderList,
     JobDetail,
-    QueueView,
 )
 from tests.interfaces.web.harness import key, wait_for
 
@@ -33,9 +33,9 @@ def test_a_release_whose_name_is_not_utf_8_is_ready(seeded: Environment) -> None
     services = web.services()
     with web.client(services) as client:
         started = client.post("/api/queue", json={"folders": [key(folder)]})
-        (job,) = QueueView.model_validate_json(started.content).jobs
-        wait_for(lambda: services.queue.job(job.id).state in REVIEW_STATES)
-        response = client.get(f"/api/jobs/{job.id}")
+        (job,) = EnqueueResult.model_validate_json(started.content).jobs
+        wait_for(lambda: services.queue.job(job).state in REVIEW_STATES)
+        response = client.get(f"/api/jobs/{job}")
     view = JobDetail.model_validate_json(response.content).release
     assert (started.status_code, response.status_code, view.section, view.name) == (
         201,

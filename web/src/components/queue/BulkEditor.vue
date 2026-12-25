@@ -6,6 +6,7 @@ import { ApiError } from '../../api/client'
 import { postBatch, postUndo } from '../../api/generated/sdk.gen'
 import AppCheckbox from '../common/AppCheckbox.vue'
 import AppIcon from '../common/AppIcon.vue'
+import RequestError from '../common/RequestError.vue'
 import CategoryPicker from '../pickers/CategoryPicker.vue'
 import GenrePicker from '../pickers/GenrePicker.vue'
 
@@ -35,7 +36,7 @@ const props = defineProps<{ jobs: JobDetail[]; queue: QueueView }>()
 const edits = ref<BulkEdits>(NO_EDITS)
 // The justification of each check's override, until it is sent.
 const justifications = ref<Record<string, string>>({})
-const refused = ref<null | string>(null)
+const refused = ref<ApiError | null>(null)
 
 const chosen = computed(() => chosenJobs(props.jobs))
 const category = computed(() => categorySummary(props.jobs))
@@ -103,7 +104,7 @@ async function sent(request: () => Promise<unknown>): Promise<boolean> {
         if (!(error instanceof ApiError)) {
             throw error
         }
-        refused.value = error.message
+        refused.value = error
         return false
     }
 }
@@ -278,7 +279,7 @@ async function undo(): Promise<void> {
                         {{ queue.undo ? `Undo: ${queue.undo}` : 'Undo' }}
                     </button>
                 </div>
-                <p v-if="refused" class="error" role="alert">{{ refused }}</p>
+                <RequestError v-if="refused" :error="refused" />
             </section>
         </div>
     </article>

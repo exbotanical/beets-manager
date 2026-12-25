@@ -216,7 +216,7 @@ class WebHarness:
         settings = services.settings.load()
         with self.context(_quiet_io(settings)) as context:
             releases = select_releases(context, folders, ()).releases
-        return services.queue.enqueue(releases)
+        return services.queue.enqueue(releases).jobs
 
     def start(self, services: Services, folders: Sequence[Path]) -> list[Job]:
         """Queue a job for each release of ``folders``; wait until each is planned."""

@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx2
 from pydantic import TypeAdapter
 
-from beets_manager.interfaces.web.models import FolderList, QueueView
+from beets_manager.interfaces.web.models import EnqueueResult, FolderList
 
 ROOT = Path(__file__).parents[3]
 STOP_SECONDS = 60
@@ -24,7 +24,9 @@ def _queue_pending(origin: str) -> int:
         rows = FolderList.model_validate_json(listed.content).rows
         folders = [row.id for row in rows if row.state == "pending"]
         queued = client.post("/api/queue", json={"folders": folders})
-    return len(QueueView.model_validate_json(queued.raise_for_status().content).jobs)
+    return len(
+        EnqueueResult.model_validate_json(queued.raise_for_status().content).jobs
+    )
 
 
 async def _stopped_while_planning(static: Path) -> tuple[int, int | None]:

@@ -134,7 +134,7 @@ export const getQueue = <ThrowOnError extends boolean = false>(options?: Options
  *
  * Queue a job for each release of web.folder that ``folders`` name.
  *
- * A folder whose job has not ended is refused, and nothing is queued. A
+ * A folder whose job has not ended is skipped, and the others are queued. A
  * ``release_id`` matches the one folder that it is given with against that
  * release, as ``import --identify`` does; ``rerun`` runs every check again.
  */

@@ -33,6 +33,11 @@ const emit = defineEmits<{
 const folder = useFolderDetail(() => props.row.id)
 const detail = computed(() => folder.data.value ?? null)
 const offered = computed(() => importable(props.row))
+const refusal = computed(() =>
+    props.row.queueKnown
+        ? 'It is not a release that can be queued.'
+        : 'The queue is loading; the folder can be queued once it has loaded.',
+)
 </script>
 
 <template>
@@ -76,7 +81,7 @@ const offered = computed(() => importable(props.row))
                     test="import-folder"
                     primary
                     :enabled="offered"
-                    reason="It is not a release that can be queued."
+                    :reason="refusal"
                     @act="emit('import', row.id, false)"
                 >
                     Queue this folder
@@ -86,7 +91,7 @@ const offered = computed(() => importable(props.row))
                     icon="rerun"
                     label="Queue and re-run all checks"
                     :enabled="offered"
-                    reason="It is not a release that can be queued."
+                    :reason="refusal"
                     @act="emit('import', row.id, true)"
                 />
             </div>

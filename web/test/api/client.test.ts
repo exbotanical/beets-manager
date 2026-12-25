@@ -64,4 +64,31 @@ describe('the API client', () => {
         )
         expect(failed instanceof ApiError ? failed.status : failed).toBe(409)
     })
+
+    it.each([
+        ['not_ready', ['Drumming'], '1 release is not ready to import'],
+        ['not_ready', ['Drumming', 'In C'], '2 releases are not ready to import'],
+        ['not_cancellable', ['Drumming'], '1 release has begun importing or ended'],
+        ['not_in_review', ['Drumming', 'In C'], '2 releases are not in review'],
+        ['no_choice', ['Drumming'], '1 release has no category or genres to change'],
+    ])(
+        'counts the releases of a %s refusal, and keeps their names',
+        async (kind, names, message) => {
+            respond(409, { detail: { kind, names } })
+            const failed = await postClear({ body: {}, throwOnError: true }).catch(
+                (error: unknown) => error,
+            )
+            expect(
+                failed instanceof ApiError ? [failed.message, failed.refusal] : failed,
+            ).toEqual([message, { kind, names }])
+        },
+    )
+
+    it('keeps no refusal of a body of another shape', async () => {
+        respond(409, { detail: { kind: 'unknown', names: ['Drumming'] } })
+        const failed = await postClear({ body: {}, throwOnError: true }).catch(
+            (error: unknown) => error,
+        )
+        expect(failed instanceof ApiError ? failed.refusal : failed).toBeNull()
+    })
 })

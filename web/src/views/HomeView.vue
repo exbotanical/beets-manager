@@ -4,9 +4,11 @@ import { RouterLink, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { postCancel, postClear, postQueue } from '../api/generated/sdk.gen'
+import RequestError from '../components/common/RequestError.vue'
 import SidePane from '../components/common/SidePane.vue'
 import BulkActions from '../components/queue/BulkActions.vue'
 import BulkEditor from '../components/queue/BulkEditor.vue'
+import EnqueueNotice from '../components/queue/EnqueueNotice.vue'
 import QueueLog from '../components/queue/QueueLog.vue'
 import FolderCard from '../components/release/FolderCard.vue'
 import ReleaseCard from '../components/release/ReleaseCard.vue'
@@ -25,14 +27,16 @@ import { useFolders } from '../queries/folders'
 import { useJobDetails } from '../queries/jobs'
 import { useQueueStore } from '../stores/queue'
 
-import type { JobSummary } from '../api/generated/types.gen'
+import type { EnqueueResult, JobSummary } from '../api/generated/types.gen'
 import type { SortOrder } from '../components/table/order'
 import type { TableRow } from '../components/table/rows'
 
 const folders = useFolders()
 const store = useQueueStore()
 const router = useRouter()
-const refused = ref<null | string>(null)
+const refused = ref<ApiError | null>(null)
+// What the last request to queue folders queued and skipped.
+const enqueued = ref<EnqueueResult | null>(null)
 const selected = ref<string[]>([])
 const opened = ref<null | string>(null)
 // Whether a detail was opened since the selection last changed; it keeps the pane.
@@ -138,6 +142,7 @@ function step(delta: number): void {
 
 async function sent(request: () => Promise<unknown>): Promise<void> {
     refused.value = null
+    enqueued.value = null
     try {
         await request()
         await store.refetch()
@@ -145,13 +150,19 @@ async function sent(request: () => Promise<unknown>): Promise<void> {
         if (!(error instanceof ApiError)) {
             throw error
         }
-        refused.value = error.message
+        refused.value = error
     }
 }
 
 // `rerun` runs every check of each folder again, whatever is cached.
 function enqueue(ids: string[], rerun = false): Promise<void> {
-    return sent(() => postQueue({ body: { folders: ids, rerun }, throwOnError: true }))
+    return sent(async () => {
+        const response = await postQueue({
+            body: { folders: ids, rerun },
+            throwOnError: true,
+        })
+        enqueued.value = response.data
+    })
 }
 
 function cancel(cancelled: TableRow[]): Promise<void> {
@@ -181,8 +192,9 @@ async function review(chosenRows: TableRow[]): Promise<void> {
                 <span class="mono">{{ folders.data.value.folder }}</span>
             </p>
         </div>
-        <div v-if="refused || store.error" class="panel-body">
-            <p v-if="refused" class="error">{{ refused }}.</p>
+        <div v-if="refused || enqueued || store.error" class="panel-body">
+            <RequestError v-if="refused" :error="refused" />
+            <EnqueueNotice v-if="enqueued" :result="enqueued" />
             <p v-if="store.error" class="error">{{ store.error.message }}</p>
         </div>
         <BulkActions
@@ -206,6 +218,7 @@ async function review(chosenRows: TableRow[]): Promise<void> {
                     v-model:order="order"
                     :rows="shown"
                     :loading="folders.data.value === undefined"
+                    :queue-loaded="queue !== null"
                     :opened="openedRow === undefined ? null : opened"
                     @import="enqueue"
                     @review="review"

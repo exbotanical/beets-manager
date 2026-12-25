@@ -17,6 +17,7 @@ import AppIcon from '../common/AppIcon.vue'
 import CoverImage from '../common/CoverImage.vue'
 import NameLabel from '../common/NameLabel.vue'
 import PathSegments from '../common/PathSegments.vue'
+import RequestError from '../common/RequestError.vue'
 import TruncatedText from '../common/TruncatedText.vue'
 import CategoryPicker from '../pickers/CategoryPicker.vue'
 import GenrePicker from '../pickers/GenrePicker.vue'
@@ -53,7 +54,7 @@ const JOB_TONES: Readonly<Partial<Record<JobSummary['state'], 'danger' | 'warn'>
     error: 'danger',
 }
 
-const refused = ref<null | string>(null)
+const refused = ref<ApiError | null>(null)
 const describing = ref(false)
 const queryCache = useQueryCache()
 
@@ -91,7 +92,7 @@ async function sent(request: () => Promise<unknown>): Promise<boolean> {
         if (!(error instanceof ApiError)) {
             throw error
         }
-        refused.value = error.message
+        refused.value = error
         return false
     }
 }
@@ -386,7 +387,7 @@ function addGenre(genre: string): Promise<boolean> {
                     @rerun="rerun"
                 />
             </template>
-            <p v-if="refused" class="error">{{ refused }}</p>
+            <RequestError v-if="refused" :error="refused" />
             <FolderFiles
                 v-if="folder.data.value"
                 :files="folder.data.value.files"

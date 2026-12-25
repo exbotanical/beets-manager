@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { postImport } from '../api/generated/sdk.gen'
 import ActionButton from '../components/common/ActionButton.vue'
 import NameLabel from '../components/common/NameLabel.vue'
+import RequestError from '../components/common/RequestError.vue'
 import { replacedName } from '../components/release/outcomes'
 import { useJobDetails } from '../queries/jobs'
 import { useQueueStore } from '../stores/queue'
@@ -17,7 +18,7 @@ import type { ComponentView, JobDetail } from '../api/generated/types.gen'
 const store = useQueueStore()
 const route = useRoute()
 const router = useRouter()
-const refused = ref<null | string>(null)
+const refused = ref<ApiError | null>(null)
 
 const named = computed(() => {
     const { jobs } = route.query
@@ -49,7 +50,7 @@ async function submit(): Promise<void> {
         if (!(error instanceof ApiError)) {
             throw error
         }
-        refused.value = error.message
+        refused.value = error
         return
     }
     await router.push('/')
@@ -147,7 +148,7 @@ async function submit(): Promise<void> {
                     </li>
                 </ul>
             </template>
-            <p v-if="refused" class="error" role="alert">{{ refused }}</p>
+            <RequestError v-if="refused" :error="refused" />
             <div class="form-actions">
                 <ActionButton
                     test="import-ready"
