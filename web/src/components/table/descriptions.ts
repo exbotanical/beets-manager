@@ -1,6 +1,11 @@
 import { plainText } from '../common/parts'
 import { pathText } from '../common/path'
-import { failureParts, reasonLines, replacedName } from '../release/outcomes'
+import {
+    failureParts,
+    reasonLines,
+    reasonLineText,
+    replacedName,
+} from '../release/outcomes'
 
 import { jobState, REVIEW_STATES } from './rows'
 
@@ -99,15 +104,7 @@ function failedDescription(release: ReleaseView): string {
 
 /** Returns a reason as one line of text: each line's label and facts, joined. */
 export function reasonText(reason: null | ReasonView): string {
-    return reason === null
-        ? ''
-        : reasonLines(reason)
-              .map(
-                  line =>
-                      (line.label === null ? '' : `${line.label}: `) +
-                      plainText(line.parts),
-              )
-              .join('; ')
+    return reason === null ? '' : reasonLines(reason).map(reasonLineText).join('; ')
 }
 
 function withReason(text: string, reason: string): string {

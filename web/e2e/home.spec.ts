@@ -4,6 +4,7 @@ import {
     IMPORTABLE,
     NOT_IMPORTABLE,
     READY,
+    SKIPPED,
     UNDECODABLE,
     UNIDENTIFIED,
     UNIDENTIFIED_ID,
@@ -124,6 +125,22 @@ test('the Not importable group is collapsed and lists each refused folder with i
         await expect(checkbox(page, name)).toBeDisabled()
         await expect(row(page, name).locator('.release-reason')).toHaveText(/.+/)
     }
+})
+
+test('a cut reason shows in full in a tooltip on hover and on focus', async ({
+    page,
+}) => {
+    await page.getByTestId('not-importable').click()
+    const reason = row(page, SKIPPED).locator('.release-reason .reason-text')
+    const full = /^Its cache file .+ cannot be read; delete it to plan the release again$/
+    await expect(reason).toHaveAttribute('tabindex', '0')
+    await reason.hover()
+    const tooltip = page.getByRole('tooltip')
+    await expect(tooltip).toHaveText(full)
+    await page.mouse.move(0, 0)
+    await expect(tooltip).toBeHidden()
+    await reason.focus()
+    await expect(tooltip).toHaveText(full)
 })
 
 test('a name that is not UTF-8 shows its cp1252 reading, a badge, and its bytes', async ({

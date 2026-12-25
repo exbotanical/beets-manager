@@ -552,11 +552,6 @@ kbd {
 .reason-list[data-compact] {
     gap: 0;
 }
-.reason-list[data-compact] .reason-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 .reason-list[data-compact] .reason-label {
     font-weight: 500;
 }

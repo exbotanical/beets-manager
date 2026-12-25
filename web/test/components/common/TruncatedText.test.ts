@@ -2,26 +2,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import TruncatedText from '../../../src/components/common/TruncatedText.vue'
+import { tooltips, widths } from '../../support/tooltips'
 
 const TEXT = 'Steve Reich/Music for 18 Musicians'
-
-// Gives the text box the widths that a layout would; happy-dom lays out nothing.
-function widths(element: Element, scrollWidth: number, clientWidth: number): void {
-    Object.defineProperty(element, 'scrollWidth', {
-        configurable: true,
-        value: scrollWidth,
-    })
-    Object.defineProperty(element, 'clientWidth', {
-        configurable: true,
-        value: clientWidth,
-    })
-}
-
-function tooltips(): string[] {
-    return [...document.body.querySelectorAll('[role=tooltip]')].map(
-        tooltip => tooltip.textContent?.trim() ?? '',
-    )
-}
 
 afterEach(() => {
     document.body.innerHTML = ''

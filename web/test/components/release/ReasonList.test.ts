@@ -1,7 +1,8 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import ReasonList from '../../../src/components/release/ReasonList.vue'
+import { tooltips, widths } from '../../support/tooltips'
 import { damaged, stopped } from '../../support/views'
 
 import type { ReasonView } from '../../../src/api/generated/types.gen'
@@ -9,6 +10,10 @@ import type { ReasonView } from '../../../src/api/generated/types.gen'
 function list(reason: ReasonView, compact = false) {
     return mount(ReasonList, { props: { reason, compact } })
 }
+
+afterEach(() => {
+    document.body.innerHTML = ''
+})
 
 describe('ReasonList', () => {
     it('shows each stopping check with its icon, its label, and its facts', () => {
@@ -36,4 +41,26 @@ describe('ReasonList', () => {
             'The folder no longer exists',
         ])
     })
+
+    it.each([
+        ['a cut line', 300, 120, ['Audio decoding: 51 damaged frames in 01.flac'], '0'],
+        ['a line that fits', 120, 120, [], undefined],
+    ])(
+        'shows %s of a compact list in a tooltip on focus',
+        async (_name, scroll, client, shown, tabindex) => {
+            const reason = stopped('decode', 'Audio decoding', damaged('01.flac', 51))
+            const wrapper = mount(ReasonList, {
+                props: { reason, compact: true },
+                attachTo: document.body,
+            })
+            widths(wrapper.get('.truncate').element, scroll, client)
+            await wrapper.get('.reason-text').trigger('focus')
+            await flushPromises()
+            expect([
+                tooltips(),
+                wrapper.get('.reason-text').attributes('tabindex'),
+            ]).toEqual([shown, tabindex])
+            wrapper.unmount()
+        },
+    )
 })

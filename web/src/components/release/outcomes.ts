@@ -1,3 +1,5 @@
+import { plainText } from '../common/parts'
+
 import type {
     DetailView,
     FailureView,
@@ -91,6 +93,11 @@ export function reasonLines(reason: ReasonView): ReasonLine[] {
     return reason.kind === 'not_accepted'
         ? reason.stoppers.map(stopper => stopperLine(stopper, reason.stoppers))
         : [{ label: null, outcome: null, parts: releaseParts(reason) }]
+}
+
+/** Returns a line of a reason as text: its label, if any, and its facts. */
+export function reasonLineText(line: ReasonLine): string {
+    return (line.label === null ? '' : `${line.label}: `) + plainText(line.parts)
 }
 
 /** Returns a track as the missing tracks list it: "disc 1, track 3: Reprise". */

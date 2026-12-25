@@ -8,6 +8,8 @@ export const UNIDENTIFIED = 'Kraftwerk - Ralf und Florian'
 export const OVERRIDABLE = 'Tangerine Dream - Phaedra'
 export const INFECTED = 'Cluster - Zuckerzeit'
 export const UNDECODABLE = 'Café Tacvba - Re'
+// A folder whose lookup cache file cannot be read.
+export const SKIPPED = 'Popol Vuh - Hosianna Mantra'
 
 // The importable folders in table order: the server sorts the names' bytes.
 export const IMPORTABLE = [
@@ -20,11 +22,7 @@ export const IMPORTABLE = [
     OVERRIDABLE,
     INCOMPLETE,
 ]
-export const NOT_IMPORTABLE = [
-    'Café Tacvba - Re (scans)',
-    'Popol Vuh - Hosianna Mantra',
-    'Untitled',
-]
+export const NOT_IMPORTABLE = ['Café Tacvba - Re (scans)', SKIPPED, 'Untitled']
 
 export const READY_RELEASES = [UNDECODABLE, REPLACING, READY, WARNED]
 export const UNIDENTIFIED_RELEASES = [UNIDENTIFIED]
