@@ -642,24 +642,17 @@ def test_ready_jobs_that_preview_one_folder_name_each_other(web: WebHarness) -> 
 def test_a_job_is_ready_while_a_later_one_still_looks_up(web: WebHarness) -> None:
     one = web.folder("one", DRUMMING)
     two = web.folder("two", EIGHTEEN)
-    web.env.write_releases(FakeCatalog(releases=web.releases, lookup_seconds=0.5))
-    services = web.services()
-    jobs = web.enqueue(services, [one, two])
-    seen: list[list[tuple[str, list[tuple[str, bool]]]]] = []
-
-    def one_planned() -> bool:
-        views = [job.release for job in services.queue.snapshot().jobs]
-        rows = [(view.section, _segments(view.destination)) for view in views]
-        if [section for section, _ in rows].count("ready") == 1:
-            seen.append(rows)
-            return True
-        return False
-
-    wait_for(one_planned)
-    wait_for(lambda: not _planning(jobs))
+    services, gates = _gated(web)
+    (ready,) = web.start(services, [one])
+    gates.set(LOOKING_UP, closed=True)
+    (looking,) = web.enqueue(services, [two])
+    wait_for(lambda: looking.state is JobState.LOOKING_UP)
+    views = [job.release for job in services.queue.snapshot().jobs]
+    rows = sorted((view.section, _segments(view.destination)[0]) for view in views)
+    gates.set(LOOKING_UP, closed=False)
+    wait_for(lambda: not _planning([ready, looking]))
     services.queue.close()
-    rows = sorted(seen[0])
-    assert [(section, segments[0]) for section, segments in rows] == [
+    assert rows == [
         ("planning", ("$albumartist", True)),
         ("ready", ("Steve Reich", False)),
     ]
