@@ -27,13 +27,13 @@ test.beforeEach(async ({ page, server }) => {
     await expect(row(page, READY)).toBeVisible()
 })
 
-test('the table lists each importable folder as pending, in name order', async ({
+test('the table lists each importable folder as not checked, in name order', async ({
     page,
 }) => {
     const names = page.locator('table.ftable:not(.ftable-blocked) tbody .name')
     await expect(names).toHaveText(IMPORTABLE)
     for (const name of IMPORTABLE) {
-        await expect(badge(page, name)).toHaveText('pending')
+        await expect(badge(page, name)).toHaveText('not checked')
     }
 })
 
@@ -77,7 +77,7 @@ test('a shift-click selects the range and Queue selected queues only those relea
     await expectPlanned(page, chosen)
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(
-            chosen.includes(name) ? SECTION : 'pending',
+            chosen.includes(name) ? SECTION : 'not checked',
         )
     }
 })
@@ -99,7 +99,9 @@ test('a click on a name opens its folder detail, and Queue this folder queues it
     await pane.getByTestId('import-folder').click()
     await expectPlanned(page, [READY])
     for (const name of IMPORTABLE) {
-        await expect(badge(page, name)).toHaveText(name === READY ? 'ready' : 'pending')
+        await expect(badge(page, name)).toHaveText(
+            name === READY ? 'ready' : 'not checked',
+        )
     }
 })
 
@@ -198,7 +200,7 @@ test('Shift+A selects the matching rows and i imports them', async ({ page }) =>
     await expectPlanned(page, REICH)
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(
-            REICH.includes(name) ? SECTION : 'pending',
+            REICH.includes(name) ? SECTION : 'not checked',
         )
     }
 })
@@ -254,4 +256,26 @@ test('each icon button of the toolbar is a target of at least 24 by 24 px', asyn
         )) {
         expect([box.width >= 24, box.height >= 24]).toEqual([true, true])
     }
+})
+
+test("a reload shows a placeholder, not the folder's state, until the queue gives the job's", async ({
+    page,
+}) => {
+    await checkbox(page, READY).check()
+    await page.getByTestId('import-selected').click()
+    await expectPlanned(page, [READY])
+    const gate: { open?: () => void } = {}
+    const held = new Promise<void>(done => {
+        gate.open = done
+    })
+    await page.route('**/api/queue', async route => {
+        await held
+        await route.continue()
+    })
+    await page.reload()
+    const state = row(page, READY).locator('[data-test^=state-]')
+    await expect(state).toHaveAttribute('role', 'status')
+    await expect(state).toHaveText('')
+    gate.open?.()
+    await expect(badge(page, READY)).toHaveText('ready')
 })

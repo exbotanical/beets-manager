@@ -60,7 +60,7 @@ describe('stateDescription', () => {
         [
             'accepted',
             folder('accepted'),
-            'Its cached plan passes every check, so once queued it is ready to review.',
+            'Its cached checks pass; queue it to review it.',
         ],
         [
             'failed',

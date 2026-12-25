@@ -43,7 +43,7 @@ const narrow = useMediaQuery(`(max-width: ${String(SHEET_MAX_WIDTH)}px)`)
 
 const queue = computed(() => store.view)
 const rows = computed(() =>
-    tableRows(folders.data.value?.rows ?? [], queue.value?.jobs ?? [], store.progress),
+    tableRows(folders.data.value?.rows ?? [], queue.value?.jobs ?? null, store.progress),
 )
 // An imported release leaves the table; its folder has moved into the library.
 const shown = computed(() => rows.value.filter(row => jobState(row) !== 'imported'))

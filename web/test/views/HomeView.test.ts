@@ -38,11 +38,11 @@ const REVIEWING: QueueView = queueView({
 })
 
 /** Answers the folders, the queue, each job's detail, and each folder's detail. */
-function serving(queue: QueueView): void {
+function serving(queue: Promise<QueueView> | QueueView): void {
     const details = new Map(
         RELEASES.map(release => [`/api/jobs/job-${release.id}`, jobDetail(release)]),
     )
-    serveApi(path => {
+    serveApi(async path => {
         if (path === '/api/folders') {
             return FOLDERS
         }
@@ -53,7 +53,7 @@ function serving(queue: QueueView): void {
     })
 }
 
-async function home(queue: QueueView) {
+async function home(queue: Promise<QueueView> | QueueView) {
     serving(queue)
     const router = createRouter({
         history: createMemoryHistory(),
@@ -91,7 +91,26 @@ describe('HomeView', () => {
             wrapper.get('[data-test=state-a]').text(),
             wrapper.get('[data-test=place-a]').text(),
             wrapper.get('[data-test=state-b]').text(),
-        ]).toEqual(['queued', '#2', 'accepted'])
+        ]).toEqual(['queued', '#2', 'checked'])
+        wrapper.unmount()
+    })
+
+    it("shows no folder state in place of a job's until the queue loads", async () => {
+        const gate: { open?: (queue: QueueView) => void } = {}
+        const promise = new Promise<QueueView>(done => {
+            gate.open = done
+        })
+        const wrapper = await home(promise)
+        const loading = [
+            wrapper.get('[data-test=state-a]').attributes('role'),
+            wrapper.get('[data-test=state-b]').text(),
+        ]
+        gate.open?.(PLANNING)
+        await flushPromises()
+        expect([loading, wrapper.get('[data-test=state-a]').text()]).toEqual([
+            ['status', ''],
+            'queued',
+        ])
         wrapper.unmount()
     })
 

@@ -972,9 +972,13 @@ leaves undefined, 0x81, 0x8D, 0x8F, 0x90, and 0x9D, as U+FFFD; a not UTF-8 badge
 beside it shows the name's bytes on hover. The app names each release by the
 SHA-256 of its path.
 
-The home view is one table of the folders of `web.folder`, with the state of each
-cached plan as `status` prints it; listing them runs nothing, and `paths.ignore`
-leaves folders out. A text filter narrows the table; the checkboxes and a
+The home view is one table of the folders of `web.folder`; listing them runs
+nothing, and `paths.ignore` leaves folders out. A folder with a job shows the job's
+state. A folder without one shows the state of its cached plan, which `status`
+prints as accepted, pending, stale, or failed and the table labels checked, not
+checked, changed, or check failed; a rejected or skipped folder keeps its label.
+Until the queue has loaded, the state of a folder that can be queued shows as a
+placeholder, because the folder may have a job. A text filter narrows the table; the checkboxes and a
 shift-click that selects a range select rows, whatever their jobs do, and the
 header's checkbox selects every row that matches the filter, or clears them once all
 are selected; it is mixed while some of them are selected.

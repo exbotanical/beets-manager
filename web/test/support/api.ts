@@ -3,11 +3,13 @@ import { client } from '../../src/api/generated/client.gen'
 const JSON_HEADERS = { 'content-type': 'application/json' }
 
 /**
- * Answers each GET with the JSON that `answer` returns for its path, or 404 when it
- * returns undefined; records each other request's path and body, and answers it with
+ * Answers each GET with the JSON that `answer` returns or resolves to for its path, or
+ * 404 when that is undefined; records each other request's path and body, and answers it with
  * 204.
  */
-export function serveApi(answer: (path: string) => unknown): [string, unknown][] {
+export function serveApi(
+    answer: (path: string) => Promise<unknown> | unknown,
+): [string, unknown][] {
     const sent: [string, unknown][] = []
     client.setConfig({
         baseUrl: 'http://127.0.0.1:8338',
@@ -19,7 +21,7 @@ export function serveApi(answer: (path: string) => unknown): [string, unknown][]
                 sent.push([path, body])
                 return new Response(null, { status: 204 })
             }
-            const body = answer(path)
+            const body: unknown = await answer(path)
             return body === undefined
                 ? new Response(null, { status: 404 })
                 : new Response(JSON.stringify(body), { headers: JSON_HEADERS })

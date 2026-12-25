@@ -17,7 +17,7 @@ import type { TableRow } from './rows'
 const REASON_LENGTH = 160
 
 const FOLDER_STATES: Readonly<Record<FolderRow['state'], string>> = {
-    accepted: 'Its cached plan passes every check, so once queued it is ready to review.',
+    accepted: 'Its cached checks pass; queue it to review it.',
     pending: 'A check of its cached plan has not run; queueing the folder runs it.',
     stale: 'Its files changed since its cached plan, so queueing the folder runs every check again.',
     failed: 'A check of its cached plan failed, so its review shows the failure',

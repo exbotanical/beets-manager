@@ -33,7 +33,7 @@ function rowOf(
 }
 
 function status(label: string, percent: null | number = null): RowStatus {
-    return { label, percent, indeterminate: false, place: null }
+    return { label, percent, indeterminate: false, place: null, unknown: false }
 }
 
 describe('rowStatus', () => {
@@ -65,9 +65,26 @@ describe('rowStatus', () => {
         expect(row && rowStatus(row).label).toBe('failed')
     })
 
-    it('a folder without a job shows its state', () => {
-        const [row] = tableRows([folderRow('a', { state: 'stale' })], [], NO_PROGRESS)
-        expect(row && rowStatus(row)).toEqual(status('stale'))
+    it.each<[FolderState, string]>([
+        ['accepted', 'checked'],
+        ['pending', 'not checked'],
+        ['stale', 'changed'],
+        ['failed', 'check failed'],
+        ['rejected', 'rejected'],
+        ['skipped', 'skipped'],
+    ])('a %s folder without a job shows the label %s', (state, label) => {
+        const [row] = tableRows([folderRow('a', { state })], [], NO_PROGRESS)
+        expect(row && rowStatus(row)).toEqual(status(label))
+    })
+
+    it.each<[FolderState, boolean]>([
+        ['accepted', true],
+        ['failed', true],
+        ['rejected', false],
+        ['skipped', false],
+    ])("before the queue loads, a %s folder's state is unknown: %s", (state, unknown) => {
+        const [row] = tableRows([folderRow('a', { state })], null, NO_PROGRESS)
+        expect(row && [rowStatus(row).unknown, importable(row)]).toEqual([unknown, false])
     })
 })
 

@@ -56,7 +56,7 @@ test.beforeEach(async ({ page, server }) => {
 async function expectFolderStates(page: Page): Promise<void> {
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(
-            READY_RELEASES.includes(name) ? 'accepted' : 'failed',
+            READY_RELEASES.includes(name) ? 'checked' : 'check failed',
         )
     }
 }

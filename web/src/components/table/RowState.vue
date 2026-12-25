@@ -17,7 +17,14 @@ const description = computed(() => stateDescription(props.row))
 </script>
 
 <template>
-    <span class="state">
+    <span
+        v-if="status.unknown"
+        class="skeleton"
+        role="status"
+        aria-label="Loading the queue"
+        :data-test="`state-${row.id}`"
+    />
+    <span v-else class="state">
         <HintTooltip
             :text="description"
             :data-test="`state-${row.id}`"

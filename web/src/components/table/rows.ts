@@ -11,17 +11,20 @@ export interface TableRow {
     reason: null | ReasonView
     job: JobSummary | null
     progress: JobProgress | null
+    // Whether the queue has loaded, so that `job` is the folder's latest job.
+    queueKnown: boolean
 }
 
 /**
  * What a row's state column shows: a label, a percent or an indeterminate bar, and
- * the job's place in its lane.
+ * the job's place in its lane; or, while the queue loads, that the state is unknown.
  */
 export interface RowStatus {
     label: string
     percent: null | number
     indeterminate: boolean
     place: null | number
+    unknown: boolean
 }
 
 const IMPORTABLE: ReadonlySet<string> = new Set([
@@ -48,6 +51,15 @@ const COUNTED: ReadonlySet<JobState> = new Set([
     'scanning',
     'importing',
 ])
+// The label of each state of a folder without a job; the API names them otherwise.
+export const FOLDER_LABELS: Readonly<Record<FolderRow['state'], string>> = {
+    accepted: 'checked',
+    pending: 'not checked',
+    stale: 'changed',
+    failed: 'check failed',
+    rejected: 'rejected',
+    skipped: 'skipped',
+}
 export const STATE_LABELS: Readonly<Record<JobState, string>> = {
     queued: 'queued',
     hashing: 'hashing',
@@ -69,13 +81,14 @@ export const STATE_LABELS: Readonly<Record<JobState, string>> = {
 /**
  * Returns the folder rows in the server's order, each with its latest job and that
  * job's progress, then the rows of the jobs whose folder the list no longer has.
+ * `jobs` is null until the queue loads.
  */
 export function tableRows(
     folders: FolderRow[],
-    jobs: JobSummary[],
+    jobs: JobSummary[] | null,
     progress: ReadonlyMap<string, JobProgress>,
 ): TableRow[] {
-    const latest = new Map(jobs.map(job => [job.folder, job]))
+    const latest = new Map((jobs ?? []).map(job => [job.folder, job]))
     const listed = new Set(folders.map(folder => folder.id))
     const rows: TableRow[] = folders.map(folder => {
         const job = latest.get(folder.id) ?? null
@@ -88,6 +101,7 @@ export function tableRows(
             reason: job === null ? folder.reason : jobReason(job),
             job,
             progress: job === null ? null : (progress.get(job.id) ?? null),
+            queueKnown: jobs !== null,
         }
     })
     // A job whose folder is gone keeps its row only while it is live.
@@ -111,6 +125,7 @@ export function jobRow(job: JobSummary, progress: JobProgress | null): TableRow 
         reason: jobReason(job),
         job,
         progress,
+        queueKnown: true,
     }
 }
 
@@ -125,9 +140,17 @@ export function live(row: TableRow): boolean {
     return state !== null && !ENDED_STATES.has(state)
 }
 
-/** Returns whether the row's folder can be queued: listed as importable, no live job. */
+/**
+ * Returns whether the row's folder can be queued: listed as importable, with no live
+ * job once the queue has loaded.
+ */
 export function importable(row: TableRow): boolean {
-    return row.folderState !== null && IMPORTABLE.has(row.folderState) && !live(row)
+    return row.queueKnown && awaitsJob(row) && !live(row)
+}
+
+/** Returns whether the row's folder is listed as one that can have a job. */
+function awaitsJob(row: TableRow): boolean {
+    return row.folderState !== null && IMPORTABLE.has(row.folderState)
 }
 
 export function notImportable(row: TableRow): boolean {
@@ -156,15 +179,19 @@ export function ended(row: TableRow): boolean {
     return state !== null && ENDED_STATES.has(state)
 }
 
-/** Returns the row's state: its job's, with its progress or place, or its folder's. */
+/**
+ * Returns the row's state: its job's, with its progress or place, or its folder's.
+ * A folder that can have a job has an unknown state until the queue loads.
+ */
 export function rowStatus(row: TableRow): RowStatus {
     const state = jobState(row)
     if (state === null) {
         return {
-            label: row.folderState ?? '',
+            label: row.folderState === null ? '' : FOLDER_LABELS[row.folderState],
             percent: null,
             indeterminate: false,
             place: null,
+            unknown: !row.queueKnown && awaitsJob(row),
         }
     }
     const done = row.progress?.done ?? row.job?.done ?? 0
@@ -176,6 +203,7 @@ export function rowStatus(row: TableRow): RowStatus {
             COUNTED.has(state) && total > 0 ? Math.round((100 * done) / total) : null,
         indeterminate: state === 'looking_up',
         place,
+        unknown: false,
     }
 }
 

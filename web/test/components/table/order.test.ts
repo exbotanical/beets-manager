@@ -17,6 +17,7 @@ function row(name: string, fields: Partial<TableRow> = {}): TableRow {
         reason: null,
         job: null,
         progress: null,
+        queueKnown: true,
         ...fields,
     }
 }
