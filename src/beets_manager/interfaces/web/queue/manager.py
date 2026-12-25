@@ -16,6 +16,7 @@ from beets_manager.adapters.beets.paths import default_path_segments
 from beets_manager.common.dirs import APP_NAME
 from beets_manager.core.albums.vocabulary import genre_key
 from beets_manager.core.lookup.sources import MANUAL, Sources
+from beets_manager.core.plan.component import Gone
 from beets_manager.interfaces.web.labels import name_label
 from beets_manager.interfaces.web.models import (
     ENDED_STATES,
@@ -146,6 +147,7 @@ class ImportQueue:
         session = self.session()
         genres, categories = self._picker(session)
         with self._lock:
+            self._end_gone()
             places = self._places()
             shared = _shared(self._jobs.values())
             return QueueView(
@@ -165,6 +167,7 @@ class ImportQueue:
     def progress(self) -> tuple[int, list[JobProgressView]]:
         """Return the queue's version, and each job's state and progress."""
         with self._lock:
+            self._end_gone()
             places = self._places()
             return self._version, [
                 _progress_view(job, places.get(job.id)) for job in self._jobs.values()
@@ -419,6 +422,24 @@ class ImportQueue:
         self._version += 1
         self._changed.notify_all()
 
+    def _end_gone(self) -> None:
+        """End each job whose folder is gone; the caller holds the lock.
+
+        The import lane checks the folder of a job that waits for import or imports.
+        """
+        for job in self._jobs.values():
+            if (
+                job.state not in ENDED_STATES
+                and job.state not in _IMPORT_LANE
+                and not job.release.path.exists()
+                and job.progress.mark(JobState.CANCELLED)
+            ):
+                job.reason = Gone()
+                job.shutdown.receive(signal.SIGINT)
+                _ = self.log.write(f"{APP_NAME}: {job.name} is gone\n")
+                self._version += 1
+                self._changed.notify_all()
+
     def _live(self) -> list[Job]:
         return [job for job in self._jobs.values() if job.state not in ENDED_STATES]
 
@@ -563,6 +584,9 @@ class ImportQueue:
 
 def _ignore(notice: str) -> None:
     del notice
+
+
+_IMPORT_LANE = frozenset({JobState.IMPORT_QUEUED, JobState.IMPORTING})
 
 
 def _cancellable(job: Job) -> bool:

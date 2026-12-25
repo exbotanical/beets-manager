@@ -72,19 +72,23 @@ describe('rowStatus', () => {
 })
 
 describe('tableRows', () => {
-    it('pairs each folder with its latest job, and adds the jobs of gone folders', () => {
+    it('pairs each folder with its latest job, and adds the live jobs of gone folders', () => {
         const earlier = jobView(readyRelease('b'), { id: 'old', state: 'cancelled' })
         const later = jobView(readyRelease('b'), { id: 'new' })
-        const gone = jobView(readyRelease('z'), { state: 'imported' })
+        const importing = jobView(readyRelease('y'), { state: 'importing' })
+        const ended = [
+            jobView(readyRelease('x'), { state: 'cancelled' }),
+            jobView(readyRelease('z'), { state: 'imported' }),
+        ]
         const rows = tableRows(
             [folderRow('a'), folderRow('b')],
-            [earlier, later, gone],
+            [earlier, later, importing, ...ended],
             NO_PROGRESS,
         )
         expect(rows.map(row => [row.id, row.folderState, row.job?.id ?? null])).toEqual([
             ['a', 'pending', null],
             ['b', 'pending', 'new'],
-            ['z', null, gone.id],
+            ['y', null, importing.id],
         ])
     })
 

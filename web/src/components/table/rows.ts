@@ -90,9 +90,11 @@ export function tableRows(
             progress: job === null ? null : (progress.get(job.id) ?? null),
         }
     })
+    // A job whose folder is gone keeps its row only while it is live.
     for (const job of latest.values()) {
-        if (!listed.has(job.release.id)) {
-            rows.push(jobRow(job, progress.get(job.id) ?? null))
+        const row = jobRow(job, progress.get(job.id) ?? null)
+        if (!listed.has(job.release.id) && live(row)) {
+            rows.push(row)
         }
     }
     return rows

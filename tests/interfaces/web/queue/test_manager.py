@@ -342,6 +342,28 @@ def test_each_queued_job_has_its_place_and_a_later_enqueue_follows(
     assert places == [None, 1, 2]
 
 
+def test_a_job_whose_folder_is_gone_ends_before_its_import(web: WebHarness) -> None:
+    reviewed = web.folder("one", DRUMMING)
+    planning = web.folder("two", EIGHTEEN)
+    kept = web.folder("three", TRAINS)
+    services, gates = _gated(web)
+    ready, still = web.start(services, [reviewed, kept])
+    gates.set(HASHING, closed=True)
+    (held,) = web.enqueue(services, [planning])
+    wait_for(lambda: held.state is JobState.HASHING)
+    shutil.rmtree(reviewed)
+    shutil.rmtree(planning)
+    _ = services.queue.progress()
+    ended = [(job.state, job.reason) for job in (ready, held, still)]
+    gates.set(HASHING, closed=False)
+    services.queue.close()
+    assert ended == [
+        (JobState.CANCELLED, Gone()),
+        (JobState.CANCELLED, Gone()),
+        (JobState.READY, None),
+    ]
+
+
 def test_a_ready_job_imports_while_another_still_plans(web: WebHarness) -> None:
     first = web.folder("one", DRUMMING)
     second = web.folder("two", EIGHTEEN)
