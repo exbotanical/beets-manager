@@ -351,6 +351,7 @@
       },
       "EnqueueRequest": {
         "additionalProperties": false,
+        "description": "The folders to queue; ``release_id`` matches the one folder to that release.",
         "properties": {
           "folders": {
             "items": {
@@ -359,6 +360,18 @@
             "minItems": 1,
             "title": "Folders",
             "type": "array"
+          },
+          "release_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A release ID or URL of the metadata sources, for one folder",
+            "title": "Release Id"
           }
         },
         "required": [
@@ -1877,7 +1890,7 @@
         "summary": "Get Queue"
       },
       "post": {
-        "description": "Queue a job for each release of web.folder that ``folders`` name.\n\nA folder whose job has not ended is refused, and nothing is queued.",
+        "description": "Queue a job for each release of web.folder that ``folders`` name.\n\nA folder whose job has not ended is refused, and nothing is queued. A\n``release_id`` matches the one folder that it is given with against that\nrelease, as ``import --identify`` does.",
         "operationId": "post_queue",
         "requestBody": {
           "content": {

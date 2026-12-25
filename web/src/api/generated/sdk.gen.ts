@@ -110,7 +110,9 @@ export const getQueue = <ThrowOnError extends boolean = false>(options?: Options
  *
  * Queue a job for each release of web.folder that ``folders`` name.
  *
- * A folder whose job has not ended is refused, and nothing is queued.
+ * A folder whose job has not ended is refused, and nothing is queued. A
+ * ``release_id`` matches the one folder that it is given with against that
+ * release, as ``import --identify`` does.
  */
 export const postQueue = <ThrowOnError extends boolean = false>(options: Options<PostQueueData, ThrowOnError>): RequestResult<PostQueueResponses, PostQueueErrors, ThrowOnError> => (options.client ?? client).post<PostQueueResponses, PostQueueErrors, ThrowOnError>({
     url: '/api/queue',

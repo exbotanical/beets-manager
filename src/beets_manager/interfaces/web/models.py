@@ -324,7 +324,15 @@ class LogLines(BaseModel):
 
 
 class EnqueueRequest(Request):
+    """The folders to queue; ``release_id`` matches the one folder to that release."""
+
     folders: Annotated[list[str], Field(min_length=1)]
+    release_id: Annotated[
+        str | None,
+        Field(
+            description="A release ID or URL of the metadata sources, for one folder"
+        ),
+    ] = None
 
 
 class JobsRequest(Request):

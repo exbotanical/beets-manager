@@ -13,12 +13,13 @@ import CandidateText from './CandidateText.vue'
 import CheckList from './CheckList.vue'
 import DetailNav from './DetailNav.vue'
 import FolderFiles from './FolderFiles.vue'
+import QueueByIdForm from './QueueByIdForm.vue'
 
 import type { TableRow } from '../table/rows'
 
 // The detail of a folder without a live job: its state, its cached checks, its
 // cached match, and its files; an importable folder offers to queue its job.
-const props = defineProps<{ row: TableRow }>()
+const props = defineProps<{ row: TableRow; sources: string }>()
 const emit = defineEmits<{ import: [id: string]; previous: []; next: []; close: [] }>()
 
 const folder = useFolderDetail(() => props.row.id)
@@ -73,6 +74,7 @@ const offered = computed(() => importable(props.row))
                     Queue this folder
                 </ActionButton>
             </div>
+            <QueueByIdForm :folder="row.id" :sources="sources" :enabled="offered" />
             <template v-if="detail">
                 <dl v-if="detail.match" class="facts">
                     <div class="fact fact-wide">

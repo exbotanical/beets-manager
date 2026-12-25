@@ -28,7 +28,7 @@ function card(row: FolderRow, detail: FolderDetail) {
         throw new Error('a row was expected')
     }
     return mount(FolderCard, {
-        props: { row: tableRow },
+        props: { row: tableRow, sources: 'MusicBrainz' },
         global: { plugins: [createPinia(), PiniaColada] },
     })
 }

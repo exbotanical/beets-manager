@@ -114,6 +114,44 @@ def test_malware_takes_no_override(web: WebHarness) -> None:
     assert response.status_code == 422
 
 
+TRAINS = release("rel-trains", "Steve Reich", "Different Trains", ["America"])
+
+
+def test_a_folder_queued_with_a_release_id_is_matched_to_that_release(
+    web: WebHarness,
+) -> None:
+    folder = web.folder("one", DRUMMING)
+    _ = web.folder("two", TRAINS)
+    services = web.services()
+    body = {"folders": [key(folder)], "release_id": " rel-trains "}
+    with web.client(services) as client:
+        response = client.post("/api/queue", json=body)
+        (job,) = QueueView.model_validate_json(response.content).jobs
+        wait_for(lambda: services.queue.job(job.id).state not in PLANNING_STATES)
+        match = _job(client, job.id).release.match
+    assert (response.status_code, None if match is None else match.release_id) == (
+        201,
+        "rel-trains",
+    )
+
+
+@pytest.mark.parametrize(
+    ("folders", "release_id"),
+    [(("one", "two"), "rel-trains"), (("one",), "  ")],
+    ids=["several-folders", "blank-id"],
+)
+def test_a_release_id_for_several_folders_or_naming_nothing_queues_nothing(
+    web: WebHarness, folders: Sequence[str], release_id: str
+) -> None:
+    paths = {"one": web.folder("one", DRUMMING), "two": web.folder("two", TRAINS)}
+    services = web.services()
+    body = {"folders": [key(paths[name]) for name in folders], "release_id": release_id}
+    with web.client(services) as client:
+        response = client.post("/api/queue", json=body)
+        jobs = QueueView.model_validate_json(client.get("/api/queue").content).jobs
+    assert (response.status_code, jobs) == (422, [])
+
+
 def test_text_that_names_no_release_is_refused(web: WebHarness) -> None:
     folder = web.folder("one", DRUMMING)
     web.env.write_releases(FakeCatalog())

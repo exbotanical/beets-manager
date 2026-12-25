@@ -88,6 +88,8 @@ class Job:
     entry: Entry | None = None
     folder: Path | None = None
     reason: str = ""
+    # The release that the job's match is forced to, as import --identify forces it.
+    release_id: str | None = None
 
     @property
     def state(self) -> JobState:
@@ -178,8 +180,13 @@ class ImportQueue:
         with self._lock:
             return any(job.state not in ENDED_STATES for job in self._jobs.values())
 
-    def enqueue(self, releases: Sequence[Release]) -> list[Job]:
-        """Queue a job for each release; refused while a release has a live job."""
+    def enqueue(
+        self, releases: Sequence[Release], release_id: str | None = None
+    ) -> list[Job]:
+        """Queue a job for each release; refused while a release has a live job.
+
+        ``release_id`` forces each job's match to that release.
+        """
         template = default_path_segments()
         with self._lock:
             if self._closing:
@@ -190,7 +197,12 @@ class ImportQueue:
                 message = f"already in the queue: {names}"
                 raise JobConflictError(message)
             jobs = [
-                Job(uuid.uuid4().hex, release, pending_view(release, template))
+                Job(
+                    uuid.uuid4().hex,
+                    release,
+                    pending_view(release, template),
+                    release_id=release_id,
+                )
                 for release in releases
             ]
             self._jobs.update((job.id, job) for job in jobs)
@@ -333,7 +345,9 @@ class ImportQueue:
             _ = job.progress.mark(JobState.LOOKING_UP)
 
         with self._context(job.shutdown, job.progress) as context:
-            planned = plan_release(context, session, job.release, None, waiting)
+            planned = plan_release(
+                context, session, job.release, job.release_id, waiting
+            )
             if job.shutdown.draining:
                 return None
             entry = Entry(judged(context, planned))

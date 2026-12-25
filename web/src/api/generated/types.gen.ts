@@ -223,12 +223,20 @@ export type Empty = {
 
 /**
  * EnqueueRequest
+ *
+ * The folders to queue; ``release_id`` matches the one folder to that release.
  */
 export type EnqueueRequest = {
     /**
      * Folders
      */
     folders: Array<string>;
+    /**
+     * Release Id
+     *
+     * A release ID or URL of the metadata sources, for one folder
+     */
+    release_id?: string | null;
 };
 
 export type FileKind = 'audio' | 'image' | 'note' | 'other';

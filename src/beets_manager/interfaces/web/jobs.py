@@ -77,7 +77,9 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
     def post_queue(request: EnqueueRequest) -> QueueView:
         """Queue a job for each release of web.folder that ``folders`` name.
 
-        A folder whose job has not ended is refused, and nothing is queued.
+        A folder whose job has not ended is refused, and nothing is queued. A
+        ``release_id`` matches the one folder that it is given with against that
+        release, as ``import --identify`` does.
         """
         settings = services.settings.load()
         folder = web_folder(settings)
@@ -87,7 +89,8 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
             except UsageError as error:
                 raise HTTPException(409, str(error)) from None
         releases = _chosen(selection.releases, request.folders)
-        _ = _answered(lambda: queue.enqueue(releases))
+        release_id = _release_id(queue, request)
+        _ = _answered(lambda: queue.enqueue(releases, release_id))
         return queue.snapshot()
 
     @router.get("/api/queue/events", response_class=EventSourceResponse)
@@ -207,6 +210,20 @@ def _batch_routes(router: APIRouter, services: Services) -> None:
         """Restore each job of the last batch as it was before it."""
         del request
         _answered(queue.undo)
+
+
+def _release_id(queue: ImportQueue, request: EnqueueRequest) -> str | None:
+    """Return the request's release ID or URL; 422 for several folders or no ID."""
+    if request.release_id is None:
+        return None
+    if len(request.folders) != 1:
+        raise HTTPException(422, "a release ID matches one folder")
+    sources = queue.session().sources
+    answer = request.release_id.strip()
+    if not names_release(sources, answer):
+        message = f"{answer} is no {sources.describe()} release ID"
+        raise HTTPException(422, message)
+    return answer
 
 
 def _answered[T](request: Callable[[], T]) -> T:

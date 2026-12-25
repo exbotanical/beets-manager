@@ -235,6 +235,7 @@ async function review(chosenRows: TableRow[]): Promise<void> {
                     v-else-if="openedRow"
                     :key="openedRow.id"
                     :row="openedRow"
+                    :sources="queue?.sources ?? ''"
                     @import="id => enqueue([id])"
                     @previous="step(-1)"
                     @next="step(1)"

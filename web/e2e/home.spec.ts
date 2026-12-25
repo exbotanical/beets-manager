@@ -1,6 +1,13 @@
 import { badge, expectPlanned, row, SECTION } from './app.ts'
 import { expect, test } from './fixtures.ts'
-import { IMPORTABLE, NOT_IMPORTABLE, READY, UNDECODABLE } from './names.ts'
+import {
+    IMPORTABLE,
+    NOT_IMPORTABLE,
+    READY,
+    UNDECODABLE,
+    UNIDENTIFIED,
+    UNIDENTIFIED_ID,
+} from './names.ts'
 
 import type { Locator, Page } from '@playwright/test'
 
@@ -80,6 +87,14 @@ test('a click on a name opens its folder detail, and Queue this folder queues it
     for (const name of IMPORTABLE) {
         await expect(badge(page, name)).toHaveText(name === READY ? 'ready' : 'pending')
     }
+})
+
+test('a folder queued with a release ID is matched to that release', async ({ page }) => {
+    await row(page, UNIDENTIFIED).locator('button.link').click()
+    const pane = folderDetail(page)
+    await pane.getByTestId('queue-by-id-answer').fill(UNIDENTIFIED_ID)
+    await pane.getByTestId('queue-by-id-submit').click()
+    await expect(badge(page, UNIDENTIFIED)).toHaveText('ready', { timeout: 60_000 })
 })
 
 test('a rejected and a skipped folder open their detail with their reason and files', async ({
