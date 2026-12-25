@@ -9,7 +9,7 @@ import {
     rowStatus,
     tableRows,
 } from '../../../src/components/table/rows'
-import { folderRow, jobView, readyRelease } from '../../support/views'
+import { folderRow, jobSummary, readyRelease } from '../../support/views'
 
 import type { JobProgress, JobState } from '../../../src/api/events'
 import type { FolderState } from '../../../src/api/generated/types.gen'
@@ -23,7 +23,7 @@ function rowOf(
     total = 0,
     place: null | number = null,
 ): TableRow {
-    const job = jobView(readyRelease('a'))
+    const job = jobSummary(readyRelease('a'))
     const progress = new Map([[job.id, { id: job.id, state, place, done, total }]])
     const [row] = tableRows([folderRow('a')], [job], progress)
     if (!row) {
@@ -60,7 +60,7 @@ describe('rowStatus', () => {
     })
 
     it('a job without progress shows the state of the queue view', () => {
-        const job = jobView(readyRelease('a', { section: 'failed' }))
+        const job = jobSummary(readyRelease('a', { section: 'failed' }))
         const [row] = tableRows([folderRow('a')], [job], NO_PROGRESS)
         expect(row && rowStatus(row).label).toBe('failed')
     })
@@ -73,12 +73,12 @@ describe('rowStatus', () => {
 
 describe('tableRows', () => {
     it('pairs each folder with its latest job, and adds the live jobs of gone folders', () => {
-        const earlier = jobView(readyRelease('b'), { id: 'old', state: 'cancelled' })
-        const later = jobView(readyRelease('b'), { id: 'new' })
-        const importing = jobView(readyRelease('y'), { state: 'importing' })
+        const earlier = jobSummary(readyRelease('b'), { id: 'old', state: 'cancelled' })
+        const later = jobSummary(readyRelease('b'), { id: 'new' })
+        const importing = jobSummary(readyRelease('y'), { state: 'importing' })
         const ended = [
-            jobView(readyRelease('x'), { state: 'cancelled' }),
-            jobView(readyRelease('z'), { state: 'imported' }),
+            jobSummary(readyRelease('x'), { state: 'cancelled' }),
+            jobSummary(readyRelease('z'), { state: 'imported' }),
         ]
         const rows = tableRows(
             [folderRow('a'), folderRow('b')],

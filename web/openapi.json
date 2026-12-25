@@ -1303,6 +1303,29 @@
         "title": "InterruptedView",
         "type": "object"
       },
+      "JobDetail": {
+        "description": "A job's release, with its checks, its match, its changes, and its choice.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "release": {
+            "$ref": "#/components/schemas/ReleaseView"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "release"
+        ],
+        "title": "JobDetail",
+        "type": "object"
+      },
       "JobErrorView": {
         "description": "Planning or importing raised ``message``.",
         "properties": {
@@ -1345,16 +1368,45 @@
         "title": "JobState",
         "type": "string"
       },
-      "JobView": {
-        "description": "A job of the import queue: one release folder, its state, and its review.\n\n``place`` is the job's place among the queued jobs, or in the import lane, from\n1; ``done`` and ``total`` count the files of its stage. ``reason`` says why the\njob ended as it did, or why it waits.",
+      "JobSummary": {
+        "description": "A job of the import queue, as the home table lists it.\n\n``folder`` is the ID of the job's release folder. ``place`` is the job's place\namong the queued jobs, or in the import lane, from 1; ``done`` and ``total``\ncount the files of its stage. ``reason`` says why the job ended as it did, or\nwhy it waits; ``release_reason`` says why its release is not ready.\n``revision`` grows with each change of the release that ``GET /api/jobs/{job}``\nreturns. ``replacement`` is the album that the import replaces, while the\njob's choice replaces it; ``shared_with`` names the other ready releases of the\nqueue that share its album folder, whose names the import settles.",
         "properties": {
+          "destination": {
+            "items": {
+              "$ref": "#/components/schemas/PathSegmentView"
+            },
+            "title": "Destination",
+            "type": "array"
+          },
           "done": {
             "title": "Done",
             "type": "integer"
           },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_utf8": {
+            "title": "Not Utf8",
+            "type": "boolean"
           },
           "place": {
             "anyOf": [
@@ -1367,6 +1419,17 @@
             ],
             "title": "Place"
           },
+          "raw_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Name"
+          },
           "reason": {
             "anyOf": [
               {
@@ -1377,8 +1440,39 @@
               }
             ]
           },
-          "release": {
-            "$ref": "#/components/schemas/ReleaseView"
+          "release_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplacementView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "section": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "shared_with": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared With",
+            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/JobState"
@@ -1390,14 +1484,24 @@
         },
         "required": [
           "id",
+          "folder",
+          "name",
+          "not_utf8",
+          "raw_name",
           "state",
           "place",
           "done",
           "total",
           "reason",
-          "release"
+          "revision",
+          "section",
+          "release_reason",
+          "match",
+          "destination",
+          "replacement",
+          "shared_with"
         ],
-        "title": "JobView",
+        "title": "JobSummary",
         "type": "object"
       },
       "JobsRequest": {
@@ -1810,7 +1914,7 @@
         "type": "object"
       },
       "PreviewView": {
-        "description": "Every change that importing a ready release makes.\n\n``shared_with`` names the other ready releases of the queue that share its album\nfolder, whose names the import settles.",
+        "description": "Every change that importing a ready release makes.",
         "properties": {
           "fields": {
             "items": {
@@ -1838,21 +1942,13 @@
                 "type": "null"
               }
             ]
-          },
-          "shared_with": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Shared With",
-            "type": "array"
           }
         },
         "required": [
           "files",
           "fields",
           "images",
-          "replacement",
-          "shared_with"
+          "replacement"
         ],
         "title": "PreviewView",
         "type": "object"
@@ -1916,7 +2012,7 @@
           },
           "jobs": {
             "items": {
-              "$ref": "#/components/schemas/JobView"
+              "$ref": "#/components/schemas/JobSummary"
             },
             "title": "Jobs",
             "type": "array"
@@ -3054,6 +3150,47 @@
           }
         },
         "summary": "Get Folder"
+      }
+    },
+    "/api/jobs/{job}": {
+      "get": {
+        "description": "Return the job's release: its checks, match, changes, and choice.",
+        "operationId": "get_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Job",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job"
       }
     },
     "/api/jobs/{job}/choice": {

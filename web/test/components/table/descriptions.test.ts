@@ -6,7 +6,7 @@ import {
     component,
     damaged,
     folderRow,
-    jobView,
+    jobSummary,
     readyRelease,
     stopped,
 } from '../../support/views'
@@ -34,11 +34,11 @@ function staged(
     release: ReleaseView,
     reason: null | ReasonView = null,
 ): TableRow {
-    return jobRow(jobView(release, { state, reason }), null)
+    return jobRow(jobSummary(release, { state, reason }), null)
 }
 
 function reviewed(release: ReleaseView): TableRow {
-    return jobRow(jobView(release), null)
+    return jobRow(jobSummary(release), null)
 }
 
 const DECODE = component('decode', 'justify', {
@@ -46,7 +46,11 @@ const DECODE = component('decode', 'justify', {
     outcome: 'fail',
     failure: damaged('01.flac', 51, 1),
 })
-const FAILED = readyRelease('a', { section: 'failed', components: [DECODE] })
+const FAILED = readyRelease('a', {
+    section: 'failed',
+    reason: stopped('decode', 'Audio decoding', damaged('01.flac', 51, 1)),
+    components: [DECODE],
+})
 const REPLACING = readyRelease('a', {
     choice: { category: 'Jazz', genres: [], replace: true },
 })
@@ -113,7 +117,28 @@ describe('stateDescription', () => {
                     components: [{ ...DECODE, overridden: true }],
                 }),
             ),
-            'Its plan is not accepted: Metadata match: No candidates.',
+            'Metadata match failed: No candidates.',
+        ],
+        [
+            'failed with no check that failed',
+            reviewed(
+                readyRelease('a', {
+                    section: 'failed',
+                    reason: {
+                        kind: 'not_accepted',
+                        stoppers: [
+                            {
+                                name: 'completeness',
+                                label: 'Track completeness',
+                                outcome: 'not_run',
+                                failure: null,
+                                blocked_by: null,
+                            },
+                        ],
+                    },
+                }),
+            ),
+            'Its plan is not accepted: Track completeness: Did not run.',
         ],
         [
             'unidentified',

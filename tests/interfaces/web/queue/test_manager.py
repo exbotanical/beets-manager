@@ -531,10 +531,9 @@ def _rows(rows: list[TagRowView], tag: str) -> list[tuple[list[str], list[str], 
 
 
 def _preview(services: Services, job: Job) -> PreviewView:
-    found = next(view for view in services.queue.snapshot().jobs if view.id == job.id)
-    preview = found.release.preview
+    preview = services.queue.detail(job.id).release.preview
     if preview is None:
-        raise AssertionError(found)
+        raise AssertionError(job)
     return preview
 
 
@@ -699,10 +698,8 @@ def test_ready_jobs_that_preview_one_folder_name_each_other(web: WebHarness) -> 
     first, second = web.start(services, [one, two])
     services.queue.choose(first.id, Choice("Jazz", (), replace=False))
     services.queue.choose(second.id, Choice("Jazz", (), replace=False))
-    shared = (
-        _preview(services, first).shared_with,
-        _preview(services, second).shared_with,
-    )
+    jobs = {job.id: job for job in services.queue.snapshot().jobs}
+    shared = (jobs[first.id].shared_with, jobs[second.id].shared_with)
     services.queue.close()
     assert shared == (["two"], ["one"])
 
@@ -715,8 +712,8 @@ def test_a_job_is_ready_while_a_later_one_still_looks_up(web: WebHarness) -> Non
     gates.set(LOOKING_UP, closed=True)
     (looking,) = web.enqueue(services, [two])
     wait_for(lambda: looking.state is JobState.LOOKING_UP)
-    views = [job.release for job in services.queue.snapshot().jobs]
-    rows = sorted((view.section, _segments(view.destination)[0]) for view in views)
+    jobs = services.queue.snapshot().jobs
+    rows = sorted((job.section, _segments(job.destination)[0]) for job in jobs)
     gates.set(LOOKING_UP, closed=False)
     wait_for(lambda: not _planning([ready, looking]))
     services.queue.close()

@@ -4,7 +4,8 @@ import type {
     FailureView,
     FolderDetail,
     FolderRow,
-    JobView,
+    JobDetail,
+    JobSummary,
     PathSegmentView,
     PreviewView,
     QueueView,
@@ -87,7 +88,6 @@ export function preview(fields: Partial<PreviewView> = {}): PreviewView {
             moved_to: '/replaced/Steve Reich/Drumming',
             kept_in_place: false,
         },
-        shared_with: [],
         ...fields,
     }
 }
@@ -125,18 +125,42 @@ export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): Relea
     }
 }
 
-/** The job `job-${id}` of `release`, in the state of its section, with the fields a test sets. */
-export function jobView(release: ReleaseView, fields: Partial<JobView> = {}): JobView {
+/** The job `job-${id}` of `release` as the queue lists it, in the state of its section. */
+export function jobSummary(
+    release: ReleaseView,
+    fields: Partial<JobSummary> = {},
+): JobSummary {
     return {
         id: `job-${release.id}`,
+        folder: release.id,
+        name: release.name,
+        not_utf8: release.not_utf8,
+        raw_name: release.raw_name,
         state: release.section === 'planning' ? 'queued' : release.section,
         place: null,
         done: 0,
         total: 0,
         reason: null,
-        release,
+        revision: 1,
+        section: release.section,
+        release_reason: release.reason,
+        match: release.match,
+        destination: release.destination,
+        replacement:
+            release.choice?.replace === true
+                ? (release.preview?.replacement ?? null)
+                : null,
+        shared_with: [],
         ...fields,
     }
+}
+
+/** The detail of the job `job-${id}` of `release`, at revision 1. */
+export function jobDetail(
+    release: ReleaseView,
+    fields: Partial<JobDetail> = {},
+): JobDetail {
+    return { id: `job-${release.id}`, revision: 1, release, ...fields }
 }
 
 /** The queue, empty by default, with the fields that a test sets. */

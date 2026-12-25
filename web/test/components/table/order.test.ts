@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { nextOrder, sortedRows, stateRank } from '../../../src/components/table/order'
-import { jobView, readyRelease } from '../../support/views'
+import { jobSummary, readyRelease } from '../../support/views'
 
 import type { JobState } from '../../../src/api/events'
 import type { SortOrder } from '../../../src/components/table/order'
@@ -22,7 +22,7 @@ function row(name: string, fields: Partial<TableRow> = {}): TableRow {
 }
 
 function withJob(name: string, state: JobState): TableRow {
-    return row(name, { job: jobView(readyRelease(name), { state }) })
+    return row(name, { job: jobSummary(readyRelease(name), { state }) })
 }
 
 const NAMES = [row('b 10'), row('B 9'), row('a'), row('Ä')]

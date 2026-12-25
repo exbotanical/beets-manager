@@ -1110,6 +1110,14 @@ override of a check that it passes, no release changes. Undo restores each relea
 of the last batch as it was before it; it is offered until the next batch,
 override, identification, or choice.
 
+The queue lists each job's state and summary; the page fetches a job's release,
+with its checks and its changes, when its detail, the review, or the bulk editor
+shows it, and keeps it until the job's revision changes. The server keeps each
+folder's row until the folder's files, its cached results, or the settings change.
+The folders, the queue, a job's release, and a cover carry an ETag, and the browser
+asks for each again with If-None-Match, so a reload of an unchanged page receives
+304 responses without a body.
+
 The detail and the bulk editor are beside the table on a viewport wider than
 1100 px, and a sheet over the table's right side on a narrower one, which leaves
 the table's keys and clicks to the table. An opened detail takes the focus on its

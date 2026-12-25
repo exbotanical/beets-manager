@@ -27,9 +27,10 @@ from beets_manager.interfaces.web.models import (
     ReasonView,
 )
 from beets_manager.interfaces.web.outcomes import loss_view, reason_view
+from beets_manager.interfaces.web.plan_cache import PlanCache
 from beets_manager.interfaces.web.queue.views import component_views, verdict_reason
 from beets_manager.workflows.console import render
-from beets_manager.workflows.plan import cached_plans, release_scanner, select_releases
+from beets_manager.workflows.plan import release_scanner, select_releases
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -71,6 +72,7 @@ def web_folder(settings: Settings) -> Path:
 
 def folders_router(services: Services) -> APIRouter:
     router = APIRouter()
+    plans = PlanCache()
 
     @router.get("/api/folders")
     def get_folders() -> FolderList:
@@ -81,7 +83,7 @@ def folders_router(services: Services) -> APIRouter:
         settings = services.settings.load()
         folder = web_folder(settings)
         with request_context(services, settings) as context:
-            listed = _listed(context, folder)
+            listed = _listed(context, folder, plans)
         return FolderList(folder=label(folder), rows=[entry.row for entry in listed])
 
     @router.get("/api/folders/{folder}")
@@ -96,7 +98,7 @@ def folders_router(services: Services) -> APIRouter:
         root = web_folder(settings)
         with request_context(services, settings) as context:
             found = next(
-                (e for e in _listed(context, root) if e.row.id == folder), None
+                (e for e in _listed(context, root, plans) if e.row.id == folder), None
             )
             if found is None:
                 raise HTTPException(404, NO_LISTED_FOLDER)
@@ -106,13 +108,13 @@ def folders_router(services: Services) -> APIRouter:
     return router
 
 
-def _listed(context: AppContext, folder: Path) -> list[_Listed]:
+def _listed(context: AppContext, folder: Path, cache: PlanCache) -> list[_Listed]:
     """Return every folder of ``folder``, in the order of its name's bytes."""
     try:
         selection = select_releases(context, [folder], ())
     except UsageError as error:
         raise HTTPException(409, str(error)) from None
-    _, plans = cached_plans(context, selection.releases)
+    plans = cache.plans(context, selection.releases)
     listed = [
         *(
             _Listed(p.path, _skipped_row(p), None)

@@ -14,13 +14,18 @@ import {
     toggleGenre,
     triState,
 } from '../../../src/components/queue/bulk'
-import { component, jobView, preview, readyRelease } from '../../support/views'
+import { component, jobDetail, preview, readyRelease } from '../../support/views'
 
-import type { JobView } from '../../../src/api/generated/types.gen'
+import type { JobDetail } from '../../../src/api/generated/types.gen'
 import type { BulkEdits, Tally } from '../../../src/components/queue/bulk'
 
-function ready(id: string, category: string, genres: string[], replace = false): JobView {
-    return jobView(
+function ready(
+    id: string,
+    category: string,
+    genres: string[],
+    replace = false,
+): JobDetail {
+    return jobDetail(
         readyRelease(id, {
             choice: { category, genres, replace },
             preview: preview({ replacement: replace ? preview().replacement : null }),
@@ -34,10 +39,10 @@ const DECODE = component('decode', 'justify', {
     suggestion: 'decode: 51 damaged frames',
 })
 const MALWARE = component('malware', 'none', { label: 'Malware scan', outcome: 'fail' })
-const FAILED = jobView(
+const FAILED = jobDetail(
     readyRelease('f', { section: 'failed', choice: null, components: [DECODE] }),
 )
-const INFECTED = jobView(
+const INFECTED = jobDetail(
     readyRelease('m', { section: 'failed', choice: null, components: [MALWARE] }),
 )
 // Release a has Folk and Ambient, and replaces an album; b and c have no genre.

@@ -830,6 +830,23 @@ export type InterruptedView = {
 };
 
 /**
+ * JobDetail
+ *
+ * A job's release, with its checks, its match, its changes, and its choice.
+ */
+export type JobDetail = {
+    /**
+     * Id
+     */
+    id: string;
+    release: ReleaseView;
+    /**
+     * Revision
+     */
+    revision: number;
+};
+
+/**
  * JobErrorView
  *
  * Planning or importing raised ``message``.
@@ -853,29 +870,65 @@ export type JobErrorView = {
 export type JobState = 'queued' | 'hashing' | 'checking' | 'scanning' | 'looking_up' | 'preparing' | 'ready' | 'unidentified' | 'failed' | 'import_queued' | 'importing' | 'imported' | 'skipped' | 'error' | 'cancelled';
 
 /**
- * JobView
+ * JobSummary
  *
- * A job of the import queue: one release folder, its state, and its review.
+ * A job of the import queue, as the home table lists it.
  *
- * ``place`` is the job's place among the queued jobs, or in the import lane, from
- * 1; ``done`` and ``total`` count the files of its stage. ``reason`` says why the
- * job ended as it did, or why it waits.
+ * ``folder`` is the ID of the job's release folder. ``place`` is the job's place
+ * among the queued jobs, or in the import lane, from 1; ``done`` and ``total``
+ * count the files of its stage. ``reason`` says why the job ended as it did, or
+ * why it waits; ``release_reason`` says why its release is not ready.
+ * ``revision`` grows with each change of the release that ``GET /api/jobs/{job}``
+ * returns. ``replacement`` is the album that the import replaces, while the
+ * job's choice replaces it; ``shared_with`` names the other ready releases of the
+ * queue that share its album folder, whose names the import settles.
  */
-export type JobView = {
+export type JobSummary = {
+    /**
+     * Destination
+     */
+    destination: Array<PathSegmentView>;
     /**
      * Done
      */
     done: number;
     /**
+     * Folder
+     */
+    folder: string;
+    /**
      * Id
      */
     id: string;
+    match: CandidateView | null;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Not Utf8
+     */
+    not_utf8: boolean;
     /**
      * Place
      */
     place: number | null;
+    /**
+     * Raw Name
+     */
+    raw_name: string | null;
     reason: ReasonView | null;
-    release: ReleaseView;
+    release_reason: ReasonView | null;
+    replacement: ReplacementView | null;
+    /**
+     * Revision
+     */
+    revision: number;
+    section: Section;
+    /**
+     * Shared With
+     */
+    shared_with: Array<string>;
     state: JobState;
     /**
      * Total
@@ -1172,9 +1225,6 @@ export type PathSegmentView = {
  * PreviewView
  *
  * Every change that importing a ready release makes.
- *
- * ``shared_with`` names the other ready releases of the queue that share its album
- * folder, whose names the import settles.
  */
 export type PreviewView = {
     /**
@@ -1187,10 +1237,6 @@ export type PreviewView = {
     files: Array<FilePreviewView>;
     images: ImagesView;
     replacement: ReplacementView | null;
-    /**
-     * Shared With
-     */
-    shared_with: Array<string>;
 };
 
 /**
@@ -1236,7 +1282,7 @@ export type QueueView = {
     /**
      * Jobs
      */
-    jobs: Array<JobView>;
+    jobs: Array<JobSummary>;
     /**
      * Manual
      */
@@ -1881,6 +1927,36 @@ export type GetFolderResponses = {
 };
 
 export type GetFolderResponse = GetFolderResponses[keyof GetFolderResponses];
+
+export type GetJobData = {
+    body?: never;
+    path: {
+        /**
+         * Job
+         */
+        job: string;
+    };
+    query?: never;
+    url: '/api/jobs/{job}';
+};
+
+export type GetJobErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetJobError = GetJobErrors[keyof GetJobErrors];
+
+export type GetJobResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobDetail;
+};
+
+export type GetJobResponse = GetJobResponses[keyof GetJobResponses];
 
 export type PutChoiceData = {
     body: ChoiceRequest;

@@ -71,13 +71,8 @@ GENRES_FIELD = "genres"
 type Change = Literal["added", "removed", "changed"]
 
 
-def release_view(
-    entry: Entry, library: LibraryBackend, shared: Mapping[Path, Sequence[str]]
-) -> ReleaseView:
-    """Return the view of a planned release.
-
-    ``shared`` names the ready releases of the queue by their album folder.
-    """
+def release_view(entry: Entry, library: LibraryBackend) -> ReleaseView:
+    """Return the view of a planned release."""
     planned = entry.planned
     path = entry_path(entry)
     album = entry.album
@@ -96,7 +91,7 @@ def release_view(
         match=None if isinstance(planned, Unplanned) else _best(planned.plan),
         others=[] if isinstance(planned, Unplanned) else _others(planned.plan),
         destination=_segments(entry.chosen[0].segments[:-1]) if entry.chosen else [],
-        preview=_preview(entry, library, _shared_with(entry, name.text, shared)),
+        preview=_preview(entry, library),
         category=None if album is None else _proposal(album.category),
         genres=[] if album is None else [_proposal(genre) for genre in album.genres],
         choice=None if entry.choice is None else _choice(entry.choice),
@@ -288,18 +283,7 @@ def _segments(segments: Iterable[PathSegment]) -> list[PathSegmentView]:
     ]
 
 
-def _shared_with(
-    entry: Entry, name: str, shared: Mapping[Path, Sequence[str]]
-) -> list[str]:
-    if not entry.chosen:
-        return []
-    names = shared.get(entry.chosen[0].destination.parent, ())
-    return [other for other in names if other != name]
-
-
-def _preview(
-    entry: Entry, library: LibraryBackend, shared_with: list[str]
-) -> PreviewView | None:
+def _preview(entry: Entry, library: LibraryBackend) -> PreviewView | None:
     album, changes, choice = entry.album, entry.changes, entry.choice
     if album is None or changes is None or choice is None:
         return None
@@ -320,7 +304,6 @@ def _preview(
         ],
         images=_images(changes, album_dir),
         replacement=_replacement(album, changes, library),
-        shared_with=shared_with,
     )
 
 

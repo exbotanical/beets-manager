@@ -4,20 +4,20 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { client } from '../../src/api/generated/client.gen'
 import HomeView from '../../src/views/HomeView.vue'
+import { serveApi } from '../support/api'
 import { SilentEventSource } from '../support/events'
 import {
     folderDetail,
     folderRow,
-    jobView,
+    jobDetail,
+    jobSummary,
     queueView,
     readyRelease,
 } from '../support/views'
 
 import type { FolderList, QueueView } from '../../src/api/generated/types.gen'
 
-const JSON_HEADERS = { 'content-type': 'application/json' }
 const FOLDERS: FolderList = {
     folder: '/downloads',
     rows: [
@@ -27,30 +27,29 @@ const FOLDERS: FolderList = {
     ],
 }
 const PLANNING: QueueView = queueView({
-    jobs: [jobView(readyRelease('a', { section: 'planning' }), { place: 2 })],
+    jobs: [jobSummary(readyRelease('a', { section: 'planning' }), { place: 2 })],
 })
+const RELEASES = [
+    readyRelease('a', { name: 'Steve Reich - Drumming' }),
+    readyRelease('c', { name: 'Cluster - Zuckerzeit' }),
+]
 const REVIEWING: QueueView = queueView({
-    jobs: [
-        jobView(readyRelease('a', { name: 'Steve Reich - Drumming' })),
-        jobView(readyRelease('c', { name: 'Cluster - Zuckerzeit' })),
-    ],
+    jobs: RELEASES.map(release => jobSummary(release)),
 })
 
-/** Answers the folders, the queue, and each folder's detail as the server would. */
+/** Answers the folders, the queue, each job's detail, and each folder's detail. */
 function serving(queue: QueueView): void {
-    client.setConfig({
-        baseUrl: 'http://127.0.0.1:8338',
-        fetch: async (input: RequestInfo | URL) => {
-            const request = input instanceof Request ? input : new Request(input)
-            const path = new URL(request.url).pathname
-            const body =
-                path === '/api/folders'
-                    ? FOLDERS
-                    : path === '/api/queue'
-                      ? queue
-                      : folderDetail(path.split('/').at(-1) ?? '')
-            return new Response(JSON.stringify(body), { headers: JSON_HEADERS })
-        },
+    const details = new Map(
+        RELEASES.map(release => [`/api/jobs/job-${release.id}`, jobDetail(release)]),
+    )
+    serveApi(path => {
+        if (path === '/api/folders') {
+            return FOLDERS
+        }
+        if (path === '/api/queue') {
+            return queue
+        }
+        return details.get(path) ?? folderDetail(path.split('/').at(-1) ?? '')
     })
 }
 
@@ -100,11 +99,13 @@ describe('HomeView', () => {
         const wrapper = await home(REVIEWING)
         await wrapper.get('[data-test=select-a]').trigger('click')
         await wrapper.get('[data-test=select-c]').trigger('click')
+        await flushPromises()
         const editing = pane()
         await wrapper.get('[data-test=name-c]').trigger('click')
         await flushPromises()
         const detail = pane()
         await wrapper.get('[data-test=bulk-edit]').trigger('click')
+        await flushPromises()
         expect([editing, detail, pane()]).toEqual([
             'bulk editor',
             'card-c',

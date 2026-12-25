@@ -22,9 +22,10 @@ import {
 } from '../components/table/rows'
 import { SHEET_MAX_WIDTH, useMediaQuery } from '../lib/layout/media'
 import { useFolders } from '../queries/folders'
+import { useJobDetails } from '../queries/jobs'
 import { useQueueStore } from '../stores/queue'
 
-import type { JobView } from '../api/generated/types.gen'
+import type { JobSummary } from '../api/generated/types.gen'
 import type { SortOrder } from '../components/table/order'
 import type { TableRow } from '../components/table/rows'
 
@@ -71,6 +72,8 @@ const reviewed = computed(() =>
 )
 // Two or more selected releases in review open the bulk editor, until a detail opens.
 const editing = computed(() => reviewed.value.length >= 2 && !detailed.value)
+// The bulk editor changes the releases of the jobs, which it fetches once it opens.
+const bulk = useJobDetails(() => (editing.value ? reviewed.value : []))
 const paneLabel = computed(() => {
     if (editing.value) {
         return 'Bulk editor'
@@ -103,7 +106,7 @@ watch(
     },
 )
 
-function jobOf(row: TableRow): JobView[] {
+function jobOf(row: TableRow): JobSummary[] {
     return row.job === null ? [] : [row.job]
 }
 
@@ -220,7 +223,16 @@ async function review(chosenRows: TableRow[]): Promise<void> {
                 :test="editing ? 'bulk-editor' : `detail-${opened ?? ''}`"
                 @close="editing ? (selected = []) : close()"
             >
-                <BulkEditor v-if="editing && queue" :jobs="reviewed" :queue="queue" />
+                <template v-if="editing">
+                    <BulkEditor
+                        v-if="queue && bulk.data.value"
+                        :jobs="bulk.data.value"
+                        :queue="queue"
+                    />
+                    <div v-else class="settings-loading" aria-busy="true">
+                        <span v-for="index in 3" :key="index" class="skeleton" />
+                    </div>
+                </template>
                 <!-- Each job opens with its own card, so no state carries over. -->
                 <ReleaseCard
                     v-else-if="openedJob && queue"

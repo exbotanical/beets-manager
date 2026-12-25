@@ -22,6 +22,7 @@ from tests.interfaces.web.fixtures import FAILED_FRAMES
 from tests.interfaces.web.harness import WebHarness, key
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from fastapi.testclient import TestClient
@@ -230,3 +231,40 @@ def test_a_folder_that_web_folder_does_not_list_is_refused(
     with seeded.web.client(seeded.web.services()) as client:
         response = client.get(f"/api/folders/{path}")
     assert response.status_code == status
+
+
+def _plan(web: WebHarness, folder: Path) -> None:
+    web.plan([folder])
+
+
+def _touch(web: WebHarness, folder: Path) -> None:
+    del web
+    _ = (folder / "notes.txt").write_text("added after the plan\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("planned", "change", "states"),
+    [
+        (False, _plan, ("pending", "accepted")),
+        (True, _touch, ("accepted", "stale")),
+    ],
+    ids=["results-stored", "files-changed"],
+)
+def test_a_listed_folder_shows_its_plan_as_it_is_after_a_change(
+    beets_env: BeetsEnv,
+    tmp_path: Path,
+    *,
+    planned: bool,
+    change: Callable[[WebHarness, Path], None],
+    states: tuple[FolderState, FolderState],
+) -> None:
+    web = WebHarness(beets_env, tmp_path)
+    folder = web.folder("drumming", DRUMMING)
+    if planned:
+        web.plan([folder])
+    with web.client(web.services()) as client:
+        before = [row.state for row in _rows(client)]
+        unchanged = [row.state for row in _rows(client)]
+        change(web, folder)
+        after = [row.state for row in _rows(client)]
+    assert (before, unchanged, after) == ([states[0]], [states[0]], [states[1]])

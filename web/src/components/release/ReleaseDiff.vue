@@ -22,7 +22,12 @@ import type {
 } from '../../api/generated/types.gen'
 import type { Segment } from '../../lib/diff/segments'
 
-const props = defineProps<{ preview: PreviewView; replace: boolean }>()
+// `sharedWith` names the other ready releases of the queue whose album folder this is.
+const props = defineProps<{
+    preview: PreviewView
+    replace: boolean
+    sharedWith: string[]
+}>()
 
 type TagView = 'normalized' | 'raw'
 
@@ -42,7 +47,7 @@ const pathChanges = computed(() => [
     ...props.preview.images.moved.map(change => ({ ...change, verb: 'Moved' })),
 ])
 const sharedNote = computed(() => {
-    const others = props.preview.shared_with
+    const others = props.sharedWith
     return others.length > 0
         ? `also the folder of ${others.join(', ')}; the import settles the names`
         : null

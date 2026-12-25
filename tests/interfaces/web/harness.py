@@ -265,16 +265,13 @@ def _quiet_io(settings: Settings) -> ContextIO:
 def job_of(services: Services, folder: Path) -> Job:
     """Return the latest job of the release in ``folder``."""
     jobs = services.queue.snapshot().jobs
-    found = next(j for j in reversed(jobs) if j.release.id == release_key(folder))
+    found = next(j for j in reversed(jobs) if j.folder == release_key(folder))
     return services.queue.job(found.id)
 
 
 def view_of(services: Services, folder: Path) -> ReleaseView:
     """Return the published view of the latest job of the release in ``folder``."""
-    jobs = services.queue.snapshot().jobs
-    return next(
-        j.release for j in reversed(jobs) if j.release.id == release_key(folder)
-    )
+    return services.queue.detail(job_of(services, folder).id).release
 
 
 def states(jobs: Sequence[Job]) -> list[JobState]:

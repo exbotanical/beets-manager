@@ -21,9 +21,10 @@ from beets_manager.interfaces.web.labels import name_label
 from beets_manager.interfaces.web.models import (
     ENDED_STATES,
     REVIEW_STATES,
+    JobDetail,
     JobProgressView,
     JobState,
-    JobView,
+    JobSummary,
     QueueView,
 )
 from beets_manager.interfaces.web.outcomes import reason_view
@@ -102,6 +103,8 @@ class Job:
     # The components that the job's next plan runs again, all of them when empty,
     # after it reads the release's folder again.
     rerun: frozenset[str] | None = None
+    # The queue's version when ``view`` last changed.
+    revision: int = 0
 
     @property
     def state(self) -> JobState:
@@ -164,7 +167,7 @@ class ImportQueue:
             return QueueView(
                 version=self._version,
                 jobs=[
-                    _job_view(job, places.get(job.id), shared)
+                    _summary(job, places.get(job.id), shared)
                     for job in self._jobs.values()
                 ],
                 sources=session.sources.describe(),
@@ -183,6 +186,12 @@ class ImportQueue:
             return self._version, [
                 _progress_view(job, places.get(job.id)) for job in self._jobs.values()
             ]
+
+    def detail(self, job_id: str) -> JobDetail:
+        """Return the job's release view, at the revision of its last change."""
+        with self._lock:
+            job = self._found(job_id)
+            return JobDetail(id=job.id, revision=job.revision, release=job.view)
 
     def job(self, job_id: str) -> Job:
         with self._lock:
@@ -226,8 +235,10 @@ class ImportQueue:
                 )
                 for release in releases
             ]
-            self._jobs.update((job.id, job) for job in jobs)
             self._version += 1
+            for job in jobs:
+                job.revision = self._version
+            self._jobs.update((job.id, job) for job in jobs)
         for job in jobs:
             _ = self._planning.submit(self._plan, job)
         return jobs
@@ -263,6 +274,7 @@ class ImportQueue:
             job.view = pending_view(job.release, template)
             self._undo = None
             self._version += 1
+            job.revision = self._version
         _ = self._planning.submit(self._plan, job)
 
     def choose(self, job_id: str, choice: Choice) -> None:
@@ -434,12 +446,13 @@ class ImportQueue:
 
     def _publish(self, job: Job, entry: Entry) -> None:
         """Publish the job's entry and its view, unless the job has ended."""
-        view = release_view(entry, self.session().library, {})
+        view = release_view(entry, self.session().library)
         with self._lock:
             if not job.progress.mark(JobState(section(entry))):
                 return
             job.entry, job.view, job.folder = entry, view, album_folder(entry)
             self._version += 1
+            job.revision = self._version
 
     def _end(self, job: Job, state: JobState, reason: JobReason | None) -> None:
         with self._lock:
@@ -660,23 +673,30 @@ def _shared(jobs: Iterable[Job]) -> dict[Path, list[str]]:
     return shared
 
 
-def _job_view(job: Job, place: int | None, shared: dict[Path, list[str]]) -> JobView:
+def _summary(job: Job, place: int | None, shared: dict[Path, list[str]]) -> JobSummary:
     view = job.view
-    preview = view.preview
-    if preview is not None and job.folder is not None:
-        others = [name for name in shared.get(job.folder, []) if name != job.name]
-        view = view.model_copy(
-            update={"preview": preview.model_copy(update={"shared_with": others})}
-        )
     stage = job.progress.stage
-    return JobView(
+    folder = [] if job.folder is None else shared.get(job.folder, [])
+    preview = view.preview
+    replaces = view.choice is not None and view.choice.replace
+    return JobSummary(
         id=job.id,
+        folder=view.id,
+        name=view.name,
+        not_utf8=view.not_utf8,
+        raw_name=view.raw_name,
         state=stage.state,
         place=place,
         done=stage.done,
         total=stage.total,
         reason=None if job.reason is None else reason_view(job.reason),
-        release=view,
+        revision=job.revision,
+        section=view.section,
+        release_reason=view.reason,
+        match=view.match,
+        destination=view.destination,
+        replacement=preview.replacement if preview is not None and replaces else None,
+        shared_with=[name for name in folder if name != job.name],
     )
 
 

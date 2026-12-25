@@ -4,45 +4,30 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { client } from '../../src/api/generated/client.gen'
 import ReviewView from '../../src/views/ReviewView.vue'
+import { serveApi } from '../support/api'
 import { SilentEventSource } from '../support/events'
-import { jobView, queueView, readyRelease } from '../support/views'
+import { jobDetail, jobSummary, queueView, readyRelease } from '../support/views'
 
-const JSON_HEADERS = { 'content-type': 'application/json' }
-const QUEUE = queueView({
-    jobs: [
-        jobView(
-            readyRelease('a', {
-                choice: {
-                    category: 'Jazz',
-                    genres: ['Zeuhl', 'Krautrock'],
-                    replace: false,
-                },
-            }),
-        ),
-        jobView(readyRelease('b', { section: 'failed', name: 'Cluster - Zuckerzeit' })),
-        jobView(readyRelease('c', { name: 'Not selected' })),
-    ],
-})
-
-/** Answers GET /api/queue; records each POST's path and body. */
-function serving(): [string, unknown][] {
-    const posted: [string, unknown][] = []
-    client.setConfig({
-        baseUrl: 'http://127.0.0.1:8338',
-        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-            const request = input instanceof Request ? input : new Request(input, init)
-            const path = new URL(request.url).pathname
-            if (request.method === 'POST') {
-                const body: unknown = await request.json()
-                posted.push([path, body])
-                return new Response(null, { status: 204 })
-            }
-            return new Response(JSON.stringify(QUEUE), { headers: JSON_HEADERS })
+const RELEASES = [
+    readyRelease('a', {
+        choice: {
+            category: 'Jazz',
+            genres: ['Zeuhl', 'Krautrock'],
+            replace: false,
         },
-    })
-    return posted
+    }),
+    readyRelease('b', { section: 'failed', name: 'Cluster - Zuckerzeit' }),
+    readyRelease('c', { name: 'Not selected' }),
+]
+const QUEUE = queueView({ jobs: RELEASES.map(release => jobSummary(release)) })
+
+/** Answers the queue and each job's detail; records each POST's path and body. */
+function serving(): [string, unknown][] {
+    const details = new Map(
+        RELEASES.map(release => [`/api/jobs/job-${release.id}`, jobDetail(release)]),
+    )
+    return serveApi(path => (path === '/api/queue' ? QUEUE : details.get(path)))
 }
 
 async function review() {

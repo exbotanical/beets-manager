@@ -22,6 +22,7 @@ from beets_manager.interfaces.web.models import (
     EnqueueRequest,
     GenreRequest,
     IdentifyRequest,
+    JobDetail,
     JobsRequest,
     ManualSheet,
     OverrideRequest,
@@ -73,6 +74,11 @@ def _queue_routes(router: APIRouter, services: Services) -> None:
     def get_queue() -> QueueView:
         """Return every job of the queue, in the order in which each was queued."""
         return queue.snapshot()
+
+    @router.get("/api/jobs/{job}")
+    def get_job(job: JobId) -> JobDetail:
+        """Return the job's release: its checks, match, changes, and choice."""
+        return _answered(lambda: queue.detail(job))
 
     @router.post("/api/queue", status_code=201)
     def post_queue(request: EnqueueRequest) -> QueueView:

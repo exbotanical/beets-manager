@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from beets_manager.interfaces.web.caching import EntityTags
 from beets_manager.interfaces.web.covers import covers_router
 from beets_manager.interfaces.web.folders import folders_router
 from beets_manager.interfaces.web.jobs import jobs_router
@@ -61,6 +62,7 @@ def create_app(
         # The generated client names each function by its operation ID.
         generate_unique_id_function=_operation_id,
     )
+    app.add_middleware(EntityTags)
     app.add_middleware(RequestGuard, origins=origins)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.add_middleware(SecurityHeaders)

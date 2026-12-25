@@ -12,6 +12,7 @@ import {
     putChoice,
 } from '../../api/generated/sdk.gen'
 import { useFolderDetail } from '../../queries/folders'
+import { useJobDetail } from '../../queries/jobs'
 import AppIcon from '../common/AppIcon.vue'
 import CoverImage from '../common/CoverImage.vue'
 import NameLabel from '../common/NameLabel.vue'
@@ -33,19 +34,19 @@ import ReasonList from './ReasonList.vue'
 import ReleaseDiff from './ReleaseDiff.vue'
 
 import type { JobProgress } from '../../api/events'
-import type { ChoiceView, JobView, QueueView } from '../../api/generated/types.gen'
+import type { ChoiceView, JobSummary, QueueView } from '../../api/generated/types.gen'
 
-// The detail of a job. A job outside its review, which plans, imports, or ended,
-// shows its choice as text.
+// The detail of a job, whose release it fetches at the revision that the queue lists.
+// A job outside its review, which plans, imports, or ended, shows its choice as text.
 const props = withDefaults(
-    defineProps<{ job: JobView; queue: QueueView; progress?: JobProgress | null }>(),
+    defineProps<{ job: JobSummary; queue: QueueView; progress?: JobProgress | null }>(),
     { progress: null },
 )
 const emit = defineEmits<{ previous: []; next: []; close: [] }>()
 
 // How the banner of a job's reason reads: a wait warns, an end that imported
 // nothing is a failure.
-const JOB_TONES: Readonly<Partial<Record<JobView['state'], 'danger' | 'warn'>>> = {
+const JOB_TONES: Readonly<Partial<Record<JobSummary['state'], 'danger' | 'warn'>>> = {
     import_queued: 'warn',
     cancelled: 'warn',
     skipped: 'danger',
@@ -56,13 +57,14 @@ const refused = ref<null | string>(null)
 const describing = ref(false)
 const queryCache = useQueryCache()
 
-const release = computed(() => props.job.release)
-const planning = computed(() => release.value.section === 'planning')
+const detail = useJobDetail(() => props.job)
+const release = computed(() => detail.data.value?.release ?? null)
+const planning = computed(() => props.job.section === 'planning')
 const stateRow = computed(() => jobRow(props.job, props.progress))
 const editable = computed(() =>
     REVIEW_STATES.has(props.progress?.state ?? props.job.state),
 )
-const folder = useFolderDetail(() => release.value.id)
+const folder = useFolderDetail(() => props.job.folder)
 
 // A change is fetched once it is made, so the next change starts from it.
 async function sent(request: () => Promise<unknown>): Promise<void> {
@@ -89,7 +91,7 @@ function override(check: string, enabled: boolean, justification: string): Promi
 }
 
 function choose(change: Partial<ChoiceView>): Promise<void> {
-    const choice = release.value.choice
+    const choice = release.value?.choice
     if (!choice) {
         return Promise.resolve()
     }
@@ -128,23 +130,23 @@ function addGenre(genre: string): Promise<void> {
 <template>
     <article
         class="panel detail"
-        :data-test="`card-${release.id}`"
+        :data-test="`card-${job.folder}`"
         :aria-busy="planning || undefined"
         aria-labelledby="detail-title"
     >
         <header class="detail-head">
-            <CoverImage :release="release.id" size="detail" />
+            <CoverImage :release="job.folder" size="detail" />
             <div class="detail-heading">
                 <p class="eyebrow"><RowState :row="stateRow" /></p>
                 <h2 id="detail-title" class="detail-title" tabindex="-1">
                     <span
                         ><NameLabel
-                            :name="release.name"
-                            :not-utf8="release.not_utf8"
-                            :raw-name="release.raw_name"
+                            :name="job.name"
+                            :not-utf8="job.not_utf8"
+                            :raw-name="job.raw_name"
                     /></span>
                 </h2>
-                <p class="detail-meta mono">
+                <p v-if="release" class="detail-meta mono">
                     <TruncatedText data-test="detail-path" :text="release.path" />
                 </p>
             </div>
@@ -181,7 +183,7 @@ function addGenre(genre: string): Promise<void> {
                     </div>
                     <div class="fact fact-wide">
                         <dt>Destination</dt>
-                        <dd><PathSegments :segments="release.destination" /></dd>
+                        <dd><PathSegments :segments="job.destination" /></dd>
                     </div>
                     <div class="fact fact-wide">
                         <dt>Genres</dt>
@@ -189,6 +191,9 @@ function addGenre(genre: string): Promise<void> {
                     </div>
                 </dl>
             </template>
+            <div v-else-if="release === null" class="settings-loading" aria-busy="true">
+                <span v-for="index in 3" :key="index" class="skeleton" />
+            </div>
             <template v-else-if="release.section === 'ready'">
                 <dl class="facts">
                     <div class="fact fact-wide">
@@ -296,6 +301,7 @@ function addGenre(genre: string): Promise<void> {
                         <ReleaseDiff
                             :preview="release.preview"
                             :replace="release.choice?.replace ?? false"
+                            :shared-with="job.shared_with"
                         />
                     </CollapsibleContent>
                 </CollapsibleRoot>

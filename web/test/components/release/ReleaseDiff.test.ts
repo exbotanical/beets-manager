@@ -6,9 +6,9 @@ import { preview } from '../../support/views'
 
 import type { PreviewView, TagRowView } from '../../../src/api/generated/types.gen'
 
-function diff(shown: PreviewView = preview()) {
+function diff(shown: PreviewView = preview(), sharedWith: string[] = []) {
     return mount(ReleaseDiff, {
-        props: { preview: shown, replace: false },
+        props: { preview: shown, replace: false, sharedWith },
         attachTo: document.body,
     })
 }
@@ -118,7 +118,7 @@ describe('ReleaseDiff', () => {
     })
 
     it('notes the other releases whose album folder is this one', () => {
-        const wrapper = diff(preview({ shared_with: ['Live'] }))
+        const wrapper = diff(preview(), ['Live'])
         expect(wrapper.get('[data-test=segments-note]').text()).toContain('Live')
         wrapper.unmount()
     })

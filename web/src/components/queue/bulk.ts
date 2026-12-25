@@ -1,4 +1,8 @@
-import type { BatchRequest, ComponentView, JobView } from '../../api/generated/types.gen'
+import type {
+    BatchRequest,
+    ComponentView,
+    JobDetail,
+} from '../../api/generated/types.gen'
 
 /** How many of the selected releases have a value: all, some, or none of them. */
 export type TriState = 'all' | 'none' | 'some'
@@ -22,7 +26,7 @@ export interface OverrideGroup {
     check: string
     label: string
     control: ComponentView['control']
-    jobs: JobView[]
+    jobs: JobDetail[]
     total: number
     suggestion: string
 }
@@ -55,12 +59,12 @@ export function triState(count: number, total: number): TriState {
 }
 
 /** Returns the jobs whose choice the editor changes: those that have one. */
-export function chosenJobs(jobs: readonly JobView[]): JobView[] {
+export function chosenJobs(jobs: readonly JobDetail[]): JobDetail[] {
     return jobs.filter(job => job.release.choice !== null)
 }
 
 /** Returns each genre of the chosen releases, in first-seen order, with its count. */
-export function genreTallies(jobs: readonly JobView[]): Tally[] {
+export function genreTallies(jobs: readonly JobDetail[]): Tally[] {
     const chosen = chosenJobs(jobs)
     const counts = new Map<string, number>()
     for (const job of chosen) {
@@ -72,7 +76,7 @@ export function genreTallies(jobs: readonly JobView[]): Tally[] {
 }
 
 /** Returns the category that every chosen release has, or the count of categories. */
-export function categorySummary(jobs: readonly JobView[]): CategorySummary {
+export function categorySummary(jobs: readonly JobDetail[]): CategorySummary {
     const categories = new Set(
         chosenJobs(jobs).map(job => job.release.choice?.category ?? ''),
     )
@@ -83,7 +87,7 @@ export function categorySummary(jobs: readonly JobView[]): CategorySummary {
 }
 
 /** Returns how many chosen releases replace the album that they can replace. */
-export function replaceTally(jobs: readonly JobView[]): Tally {
+export function replaceTally(jobs: readonly JobDetail[]): Tally {
     const applicable = chosenJobs(jobs).filter(job =>
         Boolean(job.release.preview?.replacement),
     )
@@ -92,7 +96,7 @@ export function replaceTally(jobs: readonly JobView[]): Tally {
 }
 
 /** Returns, by check, the jobs whose failure of it no override accepts yet. */
-export function overrideGroups(jobs: readonly JobView[]): OverrideGroup[] {
+export function overrideGroups(jobs: readonly JobDetail[]): OverrideGroup[] {
     const groups = new Map<string, OverrideGroup>()
     for (const job of jobs) {
         for (const component of job.release.components) {
@@ -148,7 +152,7 @@ export function flagState(edit: boolean | null, item: Tally): TriState {
 }
 
 /** Returns one line per pending edit, as "Category → Folk on 23 releases". */
-export function pendingChanges(edits: BulkEdits, jobs: readonly JobView[]): string[] {
+export function pendingChanges(edits: BulkEdits, jobs: readonly JobDetail[]): string[] {
     const chosen = chosenJobs(jobs)
     const genres = new Map(genreTallies(jobs).map(item => [item.value, item]))
     const groups = new Map(overrideGroups(jobs).map(group => [group.check, group]))
@@ -181,7 +185,7 @@ export function pendingChanges(edits: BulkEdits, jobs: readonly JobView[]): stri
 /** Returns the one batch that applies `edits`, or null when they change nothing. */
 export function batchRequest(
     edits: BulkEdits,
-    jobs: readonly JobView[],
+    jobs: readonly JobDetail[],
 ): BatchRequest | null {
     const groups = new Map(overrideGroups(jobs).map(group => [group.check, group]))
     const overrides = Object.entries(edits.overrides).flatMap(

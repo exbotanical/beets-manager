@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetManualData, GetManualErrors, GetManualResponses, GetQueueData, GetQueueResponses, GetSettingsData, GetSettingsResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostClearData, PostClearErrors, PostClearResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostImportData, PostImportErrors, PostImportResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostQueueData, PostQueueErrors, PostQueueResponses, PostRerunData, PostRerunErrors, PostRerunResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
+import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetJobData, GetJobErrors, GetJobResponses, GetManualData, GetManualErrors, GetManualResponses, GetQueueData, GetQueueResponses, GetSettingsData, GetSettingsResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostClearData, PostClearErrors, PostClearResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostImportData, PostImportErrors, PostImportResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostQueueData, PostQueueErrors, PostQueueResponses, PostRerunData, PostRerunErrors, PostRerunResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -42,6 +42,13 @@ export const getFolders = <ThrowOnError extends boolean = false>(options?: Optio
  * Nothing runs; a folder that web.folder does not list is 404.
  */
 export const getFolder = <ThrowOnError extends boolean = false>(options: Options<GetFolderData, ThrowOnError>): RequestResult<GetFolderResponses, GetFolderErrors, ThrowOnError> => (options.client ?? client).get<GetFolderResponses, GetFolderErrors, ThrowOnError>({ url: '/api/folders/{folder}', ...options });
+
+/**
+ * Get Job
+ *
+ * Return the job's release: its checks, match, changes, and choice.
+ */
+export const getJob = <ThrowOnError extends boolean = false>(options: Options<GetJobData, ThrowOnError>): RequestResult<GetJobResponses, GetJobErrors, ThrowOnError> => (options.client ?? client).get<GetJobResponses, GetJobErrors, ThrowOnError>({ url: '/api/jobs/{job}', ...options });
 
 /**
  * Put Choice

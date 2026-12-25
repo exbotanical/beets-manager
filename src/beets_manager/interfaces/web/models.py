@@ -616,17 +616,12 @@ class ReplacementView(BaseModel):
 
 
 class PreviewView(BaseModel):
-    """Every change that importing a ready release makes.
-
-    ``shared_with`` names the other ready releases of the queue that share its album
-    folder, whose names the import settles.
-    """
+    """Every change that importing a ready release makes."""
 
     files: list[FilePreviewView]
     fields: list[LibraryFieldView]
     images: ImagesView
     replacement: ReplacementView | None
-    shared_with: list[str]
 
 
 class ProposalView(BaseModel):
@@ -666,20 +661,43 @@ class GenreOption(BaseModel):
     category: str | None
 
 
-class JobView(BaseModel):
-    """A job of the import queue: one release folder, its state, and its review.
+class JobSummary(BaseModel):
+    """A job of the import queue, as the home table lists it.
 
-    ``place`` is the job's place among the queued jobs, or in the import lane, from
-    1; ``done`` and ``total`` count the files of its stage. ``reason`` says why the
-    job ended as it did, or why it waits.
+    ``folder`` is the ID of the job's release folder. ``place`` is the job's place
+    among the queued jobs, or in the import lane, from 1; ``done`` and ``total``
+    count the files of its stage. ``reason`` says why the job ended as it did, or
+    why it waits; ``release_reason`` says why its release is not ready.
+    ``revision`` grows with each change of the release that ``GET /api/jobs/{job}``
+    returns. ``replacement`` is the album that the import replaces, while the
+    job's choice replaces it; ``shared_with`` names the other ready releases of the
+    queue that share its album folder, whose names the import settles.
     """
 
     id: str
+    folder: str
+    name: str
+    not_utf8: bool
+    raw_name: str | None
     state: JobState
     place: int | None
     done: int
     total: int
     reason: ReasonView | None
+    revision: int
+    section: Section
+    release_reason: ReasonView | None
+    match: CandidateView | None
+    destination: list[PathSegmentView]
+    replacement: ReplacementView | None
+    shared_with: list[str]
+
+
+class JobDetail(BaseModel):
+    """A job's release, with its checks, its match, its changes, and its choice."""
+
+    id: str
+    revision: int
     release: ReleaseView
 
 
@@ -691,7 +709,7 @@ class QueueView(BaseModel):
 
     # Grows with each change of a job, which the events announce.
     version: int
-    jobs: list[JobView] = Field(default_factory=list[JobView])
+    jobs: list[JobSummary] = Field(default_factory=list[JobSummary])
     # The searched sources, as "A or B".
     sources: str = ""
     manual: bool = False

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import FolderTable from '../../../src/components/table/FolderTable.vue'
-import { damaged, jobView, readyRelease, stopped } from '../../support/views'
+import { damaged, jobSummary, readyRelease, stopped } from '../../support/views'
 
 import type { JobState } from '../../../src/api/events'
 import type { TableRow } from '../../../src/components/table/rows'
@@ -45,7 +45,7 @@ function table(rows = ROWS, attached = false) {
 }
 
 function withJob(id: string, state: JobState): TableRow {
-    return row(id, `Release ${id}`, { job: jobView(readyRelease(id), { state }) })
+    return row(id, `Release ${id}`, { job: jobSummary(readyRelease(id), { state }) })
 }
 
 async function press(key: string): Promise<void> {
@@ -394,7 +394,7 @@ describe('FolderTable reasons', () => {
     })
 
     it('shows why a job ended in its row', () => {
-        const job = jobView(readyRelease('g'), {
+        const job = jobSummary(readyRelease('g'), {
             state: 'skipped',
             reason: {
                 kind: 'duplicate_in_library',

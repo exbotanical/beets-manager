@@ -3,12 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
-import { client } from '../../../src/api/generated/client.gen'
 import ReleaseCard from '../../../src/components/release/ReleaseCard.vue'
+import { serveApi } from '../../support/api'
 import {
     candidate,
     folderDetail,
-    jobView,
+    jobDetail,
+    jobSummary,
     pending,
     queueView,
     readyRelease,
@@ -16,7 +17,7 @@ import {
 } from '../../support/views'
 
 import type { JobState } from '../../../src/api/events'
-import type { ReleaseView } from '../../../src/api/generated/types.gen'
+import type { JobSummary, ReleaseView } from '../../../src/api/generated/types.gen'
 
 const PLANNING = readyRelease('a', {
     section: 'planning',
@@ -25,8 +26,6 @@ const PLANNING = readyRelease('a', {
         pending('$album%aunique{}', 'album'),
     ],
 })
-
-const JSON_HEADERS = { 'content-type': 'application/json' }
 
 const FAILED = readyRelease('a', {
     section: 'failed',
@@ -54,69 +53,51 @@ const FAILED = readyRelease('a', {
     others: [candidate({ release_id: 'rel-other', similarity: 0.6 })],
 })
 
-/** Answers the folder detail of the release, which lists one audio file. */
-function serving(): void {
-    client.setConfig({
-        baseUrl: 'http://127.0.0.1:8338',
-        fetch: async (input: RequestInfo | URL) => {
-            const request = input instanceof Request ? input : new Request(input)
-            const id = new URL(request.url).pathname.split('/').at(-1) ?? ''
-            return new Response(JSON.stringify(folderDetail(id)), {
-                headers: JSON_HEADERS,
-            })
-        },
+/**
+ * Serves the release of each job by its ID, and the folder detail of the release,
+ * which lists one audio file; returns each POST's path and body.
+ */
+function serving(releases: readonly ReleaseView[]): [string, unknown][] {
+    const byJob = new Map(releases.map(release => [`job-${release.id}`, release]))
+    return serveApi(path => {
+        const id = path.split('/').at(-1) ?? ''
+        if (path.startsWith('/api/jobs/')) {
+            const release = byJob.get(id)
+            return release === undefined ? undefined : jobDetail(release)
+        }
+        return folderDetail(id)
     })
 }
 
-// A job outside its review, such as one that imports, cannot be edited.
-function card(release: ReleaseView, editable: boolean) {
-    serving()
-    const state: JobState = editable ? 'ready' : 'importing'
-    const job = jobView(release, { state })
-    return mount(ReleaseCard, {
-        props: { job, queue: queueView({ jobs: [job] }) },
-        attachTo: document.body,
-        global: { plugins: [createPinia(), PiniaColada] },
-    })
-}
-
-/** Mounts an editable card of `release` and records each POST's path and body. */
-function posting(release: ReleaseView): {
-    wrapper: ReturnType<typeof card>
-    posted: unknown[]
-} {
-    const posted: unknown[] = []
-    client.setConfig({
-        baseUrl: 'http://127.0.0.1:8338',
-        fetch: async (input: RequestInfo | URL) => {
-            const request = input instanceof Request ? input : new Request(input)
-            const path = new URL(request.url).pathname
-            if (request.method === 'POST') {
-                posted.push([path, await request.json()])
-                return new Response(null, { status: 204 })
-            }
-            return new Response(
-                JSON.stringify(folderDetail(path.split('/').at(-1) ?? '')),
-                {
-                    headers: JSON_HEADERS,
-                },
-            )
-        },
-    })
-    const job = jobView(release, {
-        state: release.section === 'failed' ? 'failed' : 'ready',
-    })
+async function mounted(job: JobSummary) {
     const wrapper = mount(ReleaseCard, {
         props: { job, queue: queueView({ jobs: [job] }) },
         attachTo: document.body,
         global: { plugins: [createPinia(), PiniaColada] },
     })
-    return { wrapper, posted }
+    await flushPromises()
+    return wrapper
+}
+
+// A job outside its review, such as one that imports, cannot be edited.
+async function card(release: ReleaseView, editable: boolean) {
+    serving([release])
+    const state: JobState = editable ? 'ready' : 'importing'
+    return mounted(jobSummary(release, { state }))
+}
+
+/** Mounts an editable card of `release` and records each POST's path and body. */
+async function posting(release: ReleaseView) {
+    const posted = serving([release])
+    const job = jobSummary(release, {
+        state: release.section === 'failed' ? 'failed' : 'ready',
+    })
+    return { wrapper: await mounted(job), posted }
 }
 
 describe('ReleaseCard', () => {
     it('offers a failed release its candidates and a release ID of its own', async () => {
-        const { wrapper, posted } = posting(FAILED)
+        const { wrapper, posted } = await posting(FAILED)
         const identify = wrapper.find('form.identify')
         await wrapper.get('[data-test=others] [data-test=use-candidate]').trigger('click')
         await flushPromises()
@@ -137,7 +118,7 @@ describe('ReleaseCard', () => {
     ])(
         'offers to use %s, which identifies the release with it',
         async (_name, release) => {
-            const { wrapper, posted } = posting(release)
+            const { wrapper, posted } = await posting(release)
             await wrapper
                 .get('[data-test=match] [data-test=use-candidate]')
                 .trigger('click')
@@ -148,13 +129,13 @@ describe('ReleaseCard', () => {
         },
     )
 
-    it('offers no candidate to a job outside its review', () => {
-        const wrapper = card(FAILED, false)
+    it('offers no candidate to a job outside its review', async () => {
+        const wrapper = await card(FAILED, false)
         expect(wrapper.find('[data-test=use-candidate]').exists()).toBe(false)
     })
 
-    it('lists each check that stops a failed release, with its facts', () => {
-        const { wrapper } = posting(FAILED)
+    it('lists each check that stops a failed release, with its facts', async () => {
+        const { wrapper } = await posting(FAILED)
         expect(
             wrapper.findAll('[data-test=reason] .reason-line').map(line => line.text()),
         ).toEqual([
@@ -164,9 +145,9 @@ describe('ReleaseCard', () => {
         wrapper.unmount()
     })
 
-    it('shows why a job that a duplicate in the library blocks was skipped', () => {
-        serving()
-        const job = jobView(readyRelease(), {
+    it('shows why a job that a duplicate in the library blocks was skipped', async () => {
+        serving([readyRelease()])
+        const job = jobSummary(readyRelease(), {
             state: 'skipped',
             reason: {
                 kind: 'duplicate_in_library',
@@ -180,10 +161,7 @@ describe('ReleaseCard', () => {
                 ],
             },
         })
-        const wrapper = mount(ReleaseCard, {
-            props: { job, queue: queueView({ jobs: [job] }) },
-            global: { plugins: [createPinia(), PiniaColada] },
-        })
+        const wrapper = await mounted(job)
         const banner = wrapper.get('[data-test=job-reason]')
         expect([banner.text(), banner.attributes('data-tone')]).toEqual([
             'beets skipped it as a duplicate: the library has LTJ Bukem & Peshay - 19.5 (1994), album 2433',
@@ -192,8 +170,8 @@ describe('ReleaseCard', () => {
         wrapper.unmount()
     })
 
-    it('names the album that a ready release replaces, and its folder in code', () => {
-        const wrapper = card(readyRelease(), false)
+    it('names the album that a ready release replaces, and its folder in code', async () => {
+        const wrapper = await card(readyRelease(), false)
         const replaced = wrapper.get('[data-test=choice] .fact-wide:last-child dd')
         expect([replaced.text(), replaced.get('code').text()]).toEqual([
             'Steve Reich - Drumming (1971, FLAC) in /music/Steve Reich/Drumming',
@@ -203,21 +181,21 @@ describe('ReleaseCard', () => {
     })
 
     it('keeps the release ID form of a ready release behind Match another release', async () => {
-        const { wrapper } = posting(readyRelease())
+        const { wrapper } = await posting(readyRelease())
         const before = wrapper.find('form.identify').exists()
         await wrapper.get('[data-test=match-another]').trigger('click')
         expect([before, wrapper.find('form.identify').exists()]).toEqual([false, true])
     })
 
     it('lists the files of its folder', async () => {
-        const wrapper = card(readyRelease(), false)
+        const wrapper = await card(readyRelease(), false)
         await flushPromises()
         expect(wrapper.get('[data-test=files]').text()).toContain('01.flac')
         wrapper.unmount()
     })
 
-    it('renders no input on a card that cannot be edited', () => {
-        const wrapper = card(readyRelease(), false)
+    it('renders no input on a card that cannot be edited', async () => {
+        const wrapper = await card(readyRelease(), false)
         expect([
             wrapper.find('input').exists(),
             wrapper.get('[data-test=choice]').text(),
@@ -225,8 +203,8 @@ describe('ReleaseCard', () => {
         wrapper.unmount()
     })
 
-    it('shows a planning card with its match skeleton and pending segments', () => {
-        const wrapper = card(PLANNING, false)
+    it('shows a planning card with its match skeleton and pending segments', async () => {
+        const wrapper = await card(PLANNING, false)
         expect([
             wrapper.find('[data-test=skeleton]').exists(),
             wrapper.findAll('[data-test=segment-pending]').map(segment => segment.text()),
@@ -235,7 +213,7 @@ describe('ReleaseCard', () => {
     })
 
     it('reveals every change on Show all changes', async () => {
-        const wrapper = card(readyRelease(), true)
+        const wrapper = await card(readyRelease(), true)
         const hidden = wrapper.find('[data-test=diff-files]').exists()
         await wrapper.get('[data-test=show-changes]').trigger('click')
         expect([hidden, wrapper.find('[data-test=diff-files]').exists()]).toEqual([
@@ -246,24 +224,26 @@ describe('ReleaseCard', () => {
     })
 
     it('shows the destination of each new view', async () => {
-        const wrapper = card(readyRelease(), true)
+        const wrapper = await card(readyRelease(), true)
         const release = readyRelease('a', {
             destination: [resolved('Jazz'), resolved('Drumming')],
         })
-        await wrapper.setProps({ job: jobView(release) })
+        serving([release])
+        await wrapper.setProps({ job: jobSummary(release, { revision: 2 }) })
+        await flushPromises()
         expect(wrapper.get('[data-test=destination]').text()).toBe('Jazz/Drumming')
         wrapper.unmount()
     })
 
     it('asks the page to close the detail', async () => {
-        const wrapper = card(readyRelease(), true)
+        const wrapper = await card(readyRelease(), true)
         await wrapper.get('[data-test=close]').trigger('click')
         expect(wrapper.emitted('close')).toEqual([[]])
         wrapper.unmount()
     })
 
-    it('offers no Import this release checkbox, and offers Replace', () => {
-        const wrapper = card(readyRelease(), true)
+    it('offers no Import this release checkbox, and offers Replace', async () => {
+        const wrapper = await card(readyRelease(), true)
         expect([
             wrapper.find('[data-test=include]').exists(),
             wrapper.find('[data-test=replace]').exists(),
@@ -272,8 +252,8 @@ describe('ReleaseCard', () => {
         wrapper.unmount()
     })
 
-    it('marks a planning card busy with placeholders', () => {
-        const wrapper = card(PLANNING, false)
+    it('marks a planning card busy with placeholders', async () => {
+        const wrapper = await card(PLANNING, false)
         expect([
             wrapper.get('article').attributes('aria-busy'),
             wrapper.findAll('.skeleton').length > 0,

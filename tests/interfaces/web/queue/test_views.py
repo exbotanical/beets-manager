@@ -32,7 +32,7 @@ def test_an_unplanned_release_reads_its_name_and_reason_as_cp1252(
     unplanned = Unplanned(
         Path(os.fsdecode(b"/d/caf\xe9")), DamagedCache(Path(os.fsdecode(b"/c/\xe9")))
     )
-    view = release_view(Entry(unplanned), FakeLibrary.of(tmp_path, []), {})
+    view = release_view(Entry(unplanned), FakeLibrary.of(tmp_path, []))
     assert (view.name, view.not_utf8, view.reason) == (
         "café",
         True,
@@ -51,7 +51,7 @@ def test_a_check_s_reason_reads_as_cp1252(tmp_path: Path) -> None:
     state = CheckResult(status=Status.FAILED, findings=(damaged,))
     plan = Plan(Release(Path("/d/r"), ()), (spec,), {"decode": state}, stale=False)
     view = release_view(
-        Entry(judge(plan, skipping=skip_none)), FakeLibrary.of(tmp_path, []), {}
+        Entry(judge(plan, skipping=skip_none)), FakeLibrary.of(tmp_path, [])
     )
     damaged = CheckFailureView(
         kind="check",

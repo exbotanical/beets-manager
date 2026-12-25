@@ -5,6 +5,7 @@ import pytest
 from beets_manager.interfaces.web.models import (
     PLANNING_STATES,
     ChoiceView,
+    JobDetail,
     JobState,
     QueueView,
 )
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
-    from beets_manager.interfaces.web.models import JobView
+    from beets_manager.interfaces.web.models import JobSummary, ReleaseView
     from beets_manager.interfaces.web.services import Services
     from tests.beets_env import BeetsEnv
     from tests.interfaces.web.fixtures import Environment
@@ -52,9 +53,14 @@ def _planned(client: TestClient, services: Services, *folders: Path) -> list[str
     return ids
 
 
-def _job(client: TestClient, job_id: str) -> JobView:
+def _job(client: TestClient, job_id: str) -> JobSummary:
     view = QueueView.model_validate_json(client.get("/api/queue").content)
     return next(job for job in view.jobs if job.id == job_id)
+
+
+def _release(client: TestClient, job_id: str) -> ReleaseView:
+    response = client.get(f"/api/jobs/{job_id}")
+    return JobDetail.model_validate_json(response.content).release
 
 
 def test_the_queue_is_empty_until_a_folder_is_queued(seeded: Environment) -> None:
@@ -128,7 +134,7 @@ def test_a_folder_queued_with_a_release_id_is_matched_to_that_release(
         response = client.post("/api/queue", json=body)
         (job,) = QueueView.model_validate_json(response.content).jobs
         wait_for(lambda: services.queue.job(job.id).state not in PLANNING_STATES)
-        match = _job(client, job.id).release.match
+        match = _release(client, job.id).match
     assert (response.status_code, None if match is None else match.release_id) == (
         201,
         "rel-trains",
@@ -333,7 +339,7 @@ def test_a_choice_is_stored_on_one_line_in_order_without_blank_genres(
     with web.client(services) as client:
         (job,) = _planned(client, services, seeded.folders.replacing)
         sent = client.put(f"/api/jobs/{job}/choice", json=body).status_code
-        choice = _job(client, job).release.choice
+        choice = _release(client, job).choice
     assert (sent, choice) == (
         DONE,
         ChoiceView(
@@ -342,6 +348,39 @@ def test_a_choice_is_stored_on_one_line_in_order_without_blank_genres(
             replace=True,
         ),
     )
+
+
+@pytest.mark.parametrize(("replace", "replaces"), [(True, True), (False, False)])
+def test_a_choice_grows_the_job_s_revision_and_its_summary_names_the_replacement(
+    seeded: Environment, *, replace: bool, replaces: bool
+) -> None:
+    web = seeded.web
+    services = web.services()
+    body = {"category": "Jazz", "genres": ["Zeuhl"], "replace": replace}
+    with web.client(services) as client:
+        (job,) = _planned(client, services, seeded.folders.replacing)
+        before = _job(client, job).revision
+        _ = client.put(f"/api/jobs/{job}/choice", json=body)
+        summary = _job(client, job)
+        detail = JobDetail.model_validate_json(client.get(f"/api/jobs/{job}").content)
+    assert (
+        summary.revision > before,
+        detail.revision == summary.revision,
+        detail.release.choice,
+        summary.replacement is not None,
+    ) == (
+        True,
+        True,
+        ChoiceView(category="Jazz", genres=["Zeuhl"], replace=replace),
+        replaces,
+    )
+
+
+def test_an_unknown_job_has_no_detail(seeded: Environment) -> None:
+    web = seeded.web
+    with web.client(web.services()) as client:
+        response = client.get(f"/api/jobs/{UNKNOWN_JOB}")
+    assert response.status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -476,8 +515,8 @@ def test_a_batch_overrides_some_jobs_and_changes_the_choice_of_others(
             },
         )
         view = QueueView.model_validate_json(client.get("/api/queue").content)
+        chosen = _release(client, ready).choice
     jobs = {job.id: job for job in view.jobs}
-    chosen = jobs[ready].release.choice
     assert (
         response.status_code,
         None if chosen is None else chosen.category,
@@ -510,6 +549,6 @@ def test_a_queued_folder_lists_its_release_as_planning_with_pending_segments(
         )
     view = QueueView.model_validate_json(response.content)
     assert [
-        (job.release.section, [(s.text, s.pending) for s in job.release.destination])
+        (job.section, [(s.text, s.pending) for s in job.destination])
         for job in view.jobs
     ] == [("planning", [("$albumartist", True), ("$album%aunique{}", True)])] * 2

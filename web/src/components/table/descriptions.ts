@@ -10,7 +10,7 @@ import {
 import { jobState, REVIEW_STATES } from './rows'
 
 import type { JobState } from '../../api/events'
-import type { FolderRow, ReasonView, ReleaseView } from '../../api/generated/types.gen'
+import type { FolderRow, JobSummary, ReasonView } from '../../api/generated/types.gen'
 import type { TableRow } from './rows'
 
 // The most characters of a reason that a description quotes.
@@ -45,15 +45,13 @@ const STATES: Readonly<Record<JobState, string>> = {
     cancelled: 'The job was cancelled',
 }
 
-// The explanation of each review section of a release.
-const SECTIONS: Readonly<
-    Record<ReleaseView['section'], (release: ReleaseView) => string>
-> = {
+// The explanation of each review section of a job's release.
+const SECTIONS: Readonly<Record<JobSummary['section'], (job: JobSummary) => string>> = {
     planning: () => STATES.queued,
-    ready: release => readyDescription(release),
+    ready: job => readyDescription(job),
     unidentified: () =>
         'No release of the metadata sources fits it; a release ID or URL identifies it.',
-    failed: release => failedDescription(release),
+    failed: job => failedDescription(job),
 }
 
 /** Returns one or two sentences that explain the state that `rowStatus` labels. */
@@ -65,7 +63,7 @@ export function stateDescription(row: TableRow): string {
             : withReason(FOLDER_STATES[row.folderState], reasonText(row.reason))
     }
     if (REVIEW_STATES.has(state)) {
-        return SECTIONS[row.job.release.section](row.job.release)
+        return SECTIONS[row.job.section](row.job)
     }
     return withReason(STATES[state], reasonText(row.reason))
 }
@@ -79,27 +77,27 @@ export function shortReason(reason: string): string {
         : sentence
 }
 
-function readyDescription(release: ReleaseView): string {
-    const destination = pathText(release.destination)
+function readyDescription(job: JobSummary): string {
+    const destination = pathText(job.destination)
     const into = destination === '' ? 'the library' : destination
-    const replacement = release.preview?.replacement
-    const replaces =
-        replacement && release.choice?.replace === true
-            ? ` It replaces ${replacedName(replacement)}.`
-            : ''
+    const replaces = job.replacement
+        ? ` It replaces ${replacedName(job.replacement)}.`
+        : ''
     return `It passes every check; importing it into the library puts it in ${into}.${replaces}`
 }
 
-function failedDescription(release: ReleaseView): string {
-    const failed = release.components.find(
-        component => component.outcome === 'fail' && !component.overridden,
-    )
+function failedDescription(job: JobSummary): string {
+    const reason = job.release_reason
+    const failed =
+        reason?.kind === 'not_accepted'
+            ? reason.stoppers.find(stopper => stopper.outcome === 'fail')
+            : undefined
     return failed
         ? withReason(
               `${failed.label} failed`,
               failed.failure ? plainText(failureParts(failed.failure)) : '',
           )
-        : withReason('Its plan is not accepted', reasonText(release.reason))
+        : withReason('Its plan is not accepted', reasonText(reason))
 }
 
 /** Returns a reason as one line of text: each line's label and facts, joined. */

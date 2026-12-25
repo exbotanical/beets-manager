@@ -99,12 +99,11 @@ class ReleaseSelector:
     def _children(
         self, root: Path, files: Sequence[ScannedFile]
     ) -> Iterator[Release | Rejected]:
+        by_child = _by_child(root, files)
         for child in sorted(root.iterdir(), key=lambda path: os.fsencode(path.name)):
             if not child.is_dir() or self.scanner.ignore.matches(child):
                 continue
-            inside = [
-                scanned for scanned in files if scanned.path.is_relative_to(child)
-            ]
+            inside = by_child.get(child.name, [])
             match shape(child, inside, self.scanner.audio_extensions):
                 case Shape.RELEASE:
                     yield Release(child, tuple(inside))
@@ -114,6 +113,16 @@ class ReleaseSelector:
                     yield Rejected(child, HoldsReleases())
                 case Shape.EMPTY:
                     yield Rejected(child, NoAudio())
+
+
+def _by_child(root: Path, files: Sequence[ScannedFile]) -> dict[str, list[ScannedFile]]:
+    """Return the files below each folder directly in ``root``, by its name."""
+    by_child: dict[str, list[ScannedFile]] = {}
+    for scanned in files:
+        parts = scanned.path.relative_to(root).parts
+        if len(parts) > 1:
+            by_child.setdefault(parts[0], []).append(scanned)
+    return by_child
 
 
 def _roots(paths: Iterable[Path]) -> list[Path]:

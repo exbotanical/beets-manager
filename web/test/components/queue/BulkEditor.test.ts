@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { client } from '../../../src/api/generated/client.gen'
 import CategoryPicker from '../../../src/components/pickers/CategoryPicker.vue'
 import BulkEditor from '../../../src/components/queue/BulkEditor.vue'
-import { jobView, queueView, readyRelease } from '../../support/views'
+import { jobDetail, queueView, readyRelease } from '../../support/views'
 
-import type { JobView, QueueView } from '../../../src/api/generated/types.gen'
+import type { JobDetail, QueueView } from '../../../src/api/generated/types.gen'
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
 
@@ -25,17 +25,17 @@ function posting(): [string, unknown][] {
     return posted
 }
 
-const JOBS: JobView[] = [
-    jobView(
+const JOBS: JobDetail[] = [
+    jobDetail(
         readyRelease('a', {
             choice: { category: 'Folk', genres: ['Folk', 'Ambient'], replace: false },
         }),
     ),
-    jobView(
+    jobDetail(
         readyRelease('b', { choice: { category: 'Jazz', genres: [], replace: false } }),
     ),
 ]
-const QUEUE = queueView({ jobs: JOBS })
+const QUEUE = queueView()
 
 function editor(queue: QueueView) {
     return mount(BulkEditor, { props: { jobs: JOBS, queue }, attachTo: document.body })

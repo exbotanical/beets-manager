@@ -24,12 +24,12 @@ import {
 } from './bulk'
 import TriStateBox from './TriStateBox.vue'
 
-import type { JobView, QueueView } from '../../api/generated/types.gen'
+import type { JobDetail, QueueView } from '../../api/generated/types.gen'
 import type { BulkEdits, OverrideGroup } from './bulk'
 
 // Changes every selected job in review at once; Apply sends the edits as one batch,
 // which Undo reverts. The other jobs of the queue go on.
-const props = defineProps<{ jobs: JobView[]; queue: QueueView }>()
+const props = defineProps<{ jobs: JobDetail[]; queue: QueueView }>()
 
 const edits = ref<BulkEdits>(NO_EDITS)
 // The justification of each check's override, until it is sent.

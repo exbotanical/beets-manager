@@ -7,9 +7,10 @@ import { postImport } from '../api/generated/sdk.gen'
 import ActionButton from '../components/common/ActionButton.vue'
 import NameLabel from '../components/common/NameLabel.vue'
 import { replacedName } from '../components/release/outcomes'
+import { useJobDetails } from '../queries/jobs'
 import { useQueueStore } from '../stores/queue'
 
-import type { ComponentView, JobView } from '../api/generated/types.gen'
+import type { ComponentView, JobDetail } from '../api/generated/types.gen'
 
 // The review of the jobs that the home view selected, which `?jobs=` names; Import
 // queues the ready ones for import and changes no other job.
@@ -27,11 +28,13 @@ const selected = computed(() =>
 )
 const ready = computed(() => selected.value.filter(job => job.state === 'ready'))
 const unready = computed(() => selected.value.filter(job => job.state !== 'ready'))
+// The releases of the ready jobs, which the review shows in full.
+const details = useJobDetails(() => ready.value)
 const count = computed(() =>
     ready.value.length === 1 ? '1 release' : `${String(ready.value.length)} releases`,
 )
 
-function overrides(job: JobView): ComponentView[] {
+function overrides(job: JobDetail): ComponentView[] {
     return job.release.components.filter(component => component.overridden)
 }
 
@@ -62,7 +65,11 @@ async function submit(): Promise<void> {
             </p>
         </div>
         <div class="panel-body">
-            <p v-if="!store.view" class="review-empty" aria-busy="true">
+            <p
+                v-if="!store.view || (ready.length > 0 && !details.data.value)"
+                class="review-empty"
+                aria-busy="true"
+            >
                 <span class="skeleton" />
             </p>
             <p v-else-if="ready.length === 0" class="review-empty">
@@ -70,7 +77,7 @@ async function submit(): Promise<void> {
             </p>
             <ul v-else class="review-list">
                 <li
-                    v-for="job in ready"
+                    v-for="job in details.data.value"
                     :key="job.id"
                     class="review-item"
                     :data-test="`review-${job.release.id}`"
@@ -136,7 +143,7 @@ async function submit(): Promise<void> {
                 </h2>
                 <ul class="plain-list" data-test="unready">
                     <li v-for="job in unready" :key="job.id">
-                        {{ job.release.name }}: {{ job.state }}
+                        {{ job.name }}: {{ job.state }}
                     </li>
                 </ul>
             </template>

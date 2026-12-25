@@ -1,5 +1,5 @@
 import type { JobProgress, JobState } from '../../api/events'
-import type { FolderRow, JobView, ReasonView } from '../../api/generated/types.gen'
+import type { FolderRow, JobSummary, ReasonView } from '../../api/generated/types.gen'
 
 /** A row of the home table: a download folder, its latest job, or both. */
 export interface TableRow {
@@ -9,7 +9,7 @@ export interface TableRow {
     rawName: null | string
     folderState: FolderRow['state'] | null
     reason: null | ReasonView
-    job: JobView | null
+    job: JobSummary | null
     progress: JobProgress | null
 }
 
@@ -72,10 +72,10 @@ export const STATE_LABELS: Readonly<Record<JobState, string>> = {
  */
 export function tableRows(
     folders: FolderRow[],
-    jobs: JobView[],
+    jobs: JobSummary[],
     progress: ReadonlyMap<string, JobProgress>,
 ): TableRow[] {
-    const latest = new Map(jobs.map(job => [job.release.id, job]))
+    const latest = new Map(jobs.map(job => [job.folder, job]))
     const listed = new Set(folders.map(folder => folder.id))
     const rows: TableRow[] = folders.map(folder => {
         const job = latest.get(folder.id) ?? null
@@ -93,7 +93,7 @@ export function tableRows(
     // A job whose folder is gone keeps its row only while it is live.
     for (const job of latest.values()) {
         const row = jobRow(job, progress.get(job.id) ?? null)
-        if (!listed.has(job.release.id) && live(row)) {
+        if (!listed.has(job.folder) && live(row)) {
             rows.push(row)
         }
     }
@@ -101,13 +101,12 @@ export function tableRows(
 }
 
 /** Returns the row of a job whose folder the list does not have. */
-export function jobRow(job: JobView, progress: JobProgress | null): TableRow {
-    const { release } = job
+export function jobRow(job: JobSummary, progress: JobProgress | null): TableRow {
     return {
-        id: release.id,
-        name: release.name,
-        notUtf8: release.not_utf8,
-        rawName: release.raw_name,
+        id: job.folder,
+        name: job.name,
+        notUtf8: job.not_utf8,
+        rawName: job.raw_name,
         folderState: null,
         reason: jobReason(job),
         job,
@@ -181,9 +180,9 @@ export function rowStatus(row: TableRow): RowStatus {
 }
 
 // A job says why it waits or ended; in review, its release says why it is not ready.
-function jobReason(job: JobView): null | ReasonView {
+function jobReason(job: JobSummary): null | ReasonView {
     if (job.reason !== null) {
         return job.reason
     }
-    return REVIEW_STATES.has(job.state) ? job.release.reason : null
+    return REVIEW_STATES.has(job.state) ? job.release_reason : null
 }
