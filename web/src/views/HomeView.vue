@@ -37,6 +37,8 @@ const router = useRouter()
 const refused = ref<ApiError | null>(null)
 // What the last request to queue folders queued and skipped.
 const enqueued = ref<EnqueueResult | null>(null)
+// Whether a command of the queue is sent; the page sends one at a time.
+const sending = ref(false)
 const selected = ref<string[]>([])
 const opened = ref<null | string>(null)
 // Whether a detail was opened since the selection last changed; it keeps the pane.
@@ -140,7 +142,15 @@ function step(delta: number): void {
     }
 }
 
-async function sent(request: () => Promise<unknown>): Promise<void> {
+function sent(request: () => Promise<unknown>): Promise<void> {
+    if (sending.value) {
+        return Promise.resolve()
+    }
+    sending.value = true
+    return send(request).finally(idle)
+}
+
+async function send(request: () => Promise<unknown>): Promise<void> {
     refused.value = null
     enqueued.value = null
     try {
@@ -152,6 +162,10 @@ async function sent(request: () => Promise<unknown>): Promise<void> {
         }
         refused.value = error
     }
+}
+
+function idle(): void {
+    sending.value = false
 }
 
 // `rerun` runs every check of each folder again, whatever is cached.
@@ -219,6 +233,7 @@ async function review(chosenRows: TableRow[]): Promise<void> {
                     :rows="shown"
                     :loading="folders.data.value === undefined"
                     :queue-loaded="queue !== null"
+                    :busy="sending"
                     :opened="openedRow === undefined ? null : opened"
                     @import="enqueue"
                     @review="review"

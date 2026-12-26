@@ -42,8 +42,10 @@ const props = withDefaults(
         queueLoaded?: boolean
         // The row whose detail is open beside the table.
         opened?: null | string
+        // Whether a command of the queue is sent; the queue's commands wait for it.
+        busy?: boolean
     }>(),
-    { loading: false, queueLoaded: true, opened: null },
+    { loading: false, queueLoaded: true, opened: null, busy: false },
 )
 // Each event names folders by their IDs; the queue's events name the rows' jobs.
 const emit = defineEmits<{
@@ -61,6 +63,7 @@ const order = defineModel<null | SortOrder>('order', { default: null })
 
 const SKELETON_ROWS = 6
 const QUEUE_LOADING = 'The queue is loading; a folder can be queued once it has loaded.'
+const SENDING = 'A command of the queue is being sent.'
 const PAGE_SIZE = 50
 // Enter on these activates them, so it opens no detail.
 const ACTIVATED_BY_ENTER = 'a, button, summary, [role=button]'
@@ -118,12 +121,18 @@ watch(
     },
 )
 const chosen = computed(() => props.rows.filter(row => selected.value.includes(row.id)))
-const canImportSelected = computed(() => chosen.value.some(row => importable(row)))
-const canImportAll = computed(() => importableRows.value.length > 0)
+const canImportSelected = computed(
+    () => !props.busy && chosen.value.some(row => importable(row)),
+)
+const canImportAll = computed(() => !props.busy && importableRows.value.length > 0)
 const canReviewSelected = computed(() => chosen.value.some(row => reviewable(row)))
-const canCancelSelected = computed(() => chosen.value.some(row => cancellable(row)))
-const canCancelAll = computed(() => props.rows.some(row => cancellable(row)))
-const canClear = computed(() => props.rows.some(row => ended(row)))
+const canCancelSelected = computed(
+    () => !props.busy && chosen.value.some(row => cancellable(row)),
+)
+const canCancelAll = computed(
+    () => !props.busy && props.rows.some(row => cancellable(row)),
+)
+const canClear = computed(() => !props.busy && props.rows.some(row => ended(row)))
 // The rows that the header checkbox selects: those that match the filter.
 const matchingIds = computed(() =>
     listed.value.filter(row => selectable(row)).map(row => row.id),
@@ -301,8 +310,7 @@ function act(shortcut: Shortcut, target: EventTarget | null): boolean {
             return true
         }
         case 'select-matching': {
-            toggleMatching()
-            return true
+            return runIf(matchingIds.value.length > 0, toggleMatching)
         }
         case 'import-selected': {
             return runIf(canImportSelected.value, importSelected)
@@ -358,9 +366,11 @@ onUnmounted(() => {
                     :keys="['I']"
                     :enabled="canImportSelected"
                     :reason="
-                        queueLoaded
-                            ? 'Select a folder that has no job in the queue to queue it.'
-                            : QUEUE_LOADING
+                        busy
+                            ? SENDING
+                            : queueLoaded
+                              ? 'Select a folder that has no job in the queue to queue it.'
+                              : QUEUE_LOADING
                     "
                     @act="importSelected"
                 >
@@ -375,9 +385,11 @@ onUnmounted(() => {
                     :keys="['⇧I']"
                     :enabled="canImportAll"
                     :reason="
-                        queueLoaded
-                            ? 'Every folder that can be queued has a job in the queue.'
-                            : QUEUE_LOADING
+                        busy
+                            ? SENDING
+                            : queueLoaded
+                              ? 'Every folder that can be queued has a job in the queue.'
+                              : QUEUE_LOADING
                     "
                     @act="importAll"
                 />
@@ -400,7 +412,11 @@ onUnmounted(() => {
                     icon="cancel"
                     label="Cancel selected"
                     :enabled="canCancelSelected"
-                    reason="Select a job that has not begun importing to cancel it."
+                    :reason="
+                        busy
+                            ? SENDING
+                            : 'Select a job that has not begun importing to cancel it.'
+                    "
                     @act="cancelSelected"
                 />
                 <IconButton
@@ -409,7 +425,7 @@ onUnmounted(() => {
                     icon="cancel-all"
                     label="Cancel all"
                     :enabled="canCancelAll"
-                    reason="No job waits, plans, or is in review."
+                    :reason="busy ? SENDING : 'No job waits, plans, or is in review.'"
                     @act="emit('cancelAll')"
                 />
             </div>
@@ -420,7 +436,7 @@ onUnmounted(() => {
                     icon="clear"
                     label="Clear finished"
                     :enabled="canClear"
-                    reason="No job has ended."
+                    :reason="busy ? SENDING : 'No job has ended.'"
                     @act="emit('clear')"
                 />
             </div>

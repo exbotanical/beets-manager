@@ -34,9 +34,10 @@ const STATES: Readonly<Record<JobState, string>> = {
     looking_up:
         'The job looks the release up in the metadata sources, one job at a time.',
     preparing: 'The job prepares the album that the import creates.',
-    ready: '',
-    unidentified: '',
-    failed: '',
+    // A review state whose job's summary has not arrived yet.
+    ready: 'It passes every check; its detail loads.',
+    unidentified: 'No release of the metadata sources fits it; its detail loads.',
+    failed: 'A check failed; its detail loads.',
     import_queued: 'The job waits for its turn to import',
     importing: "The import writes the release's files into the library.",
     imported: 'The release is imported into the library.',
@@ -62,7 +63,8 @@ export function stateDescription(row: TableRow): string {
             ? ''
             : withReason(FOLDER_STATES[row.folderState], reasonText(row.reason))
     }
-    if (REVIEW_STATES.has(state)) {
+    // The progress can reach a review state before the job's summary leaves planning.
+    if (REVIEW_STATES.has(state) && row.job.section !== 'planning') {
         return SECTIONS[row.job.section](row.job)
     }
     return withReason(STATES[state], reasonText(row.reason))

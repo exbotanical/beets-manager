@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
+import { configureClient } from '../../src/api/client'
 import HomeView from '../../src/views/HomeView.vue'
 import { serveApi } from '../support/api'
 import { SilentEventSource } from '../support/events'
@@ -41,12 +42,21 @@ const REVIEWING: QueueView = queueView({
     jobs: RELEASES.map(release => jobSummary(release)),
 })
 
-/** Answers the folders, the queue, each job's detail, and each folder's detail. */
-function serving(queue: Promise<QueueView> | QueueView): void {
+// The POSTs that the page sent, in order.
+let sent: [string, unknown][] = []
+
+/**
+ * Answers the folders, the queue, each job's detail, and each folder's detail, and
+ * each POST as `answer` does.
+ */
+function serving(
+    queue: Promise<QueueView> | QueueView,
+    answer: (path: string) => unknown = respond,
+): void {
     const details = new Map(
         RELEASES.map(release => [`/api/jobs/job-${release.id}`, jobDetail(release)]),
     )
-    serveApi(async path => {
+    sent = serveApi(async path => {
         if (path === '/api/folders') {
             return FOLDERS
         }
@@ -54,7 +64,7 @@ function serving(queue: Promise<QueueView> | QueueView): void {
             return queue
         }
         return details.get(path) ?? folderDetail(path.split('/').at(-1) ?? '')
-    }, respond)
+    }, answer)
 }
 
 // The answer to a request to queue folders: one queued, and one skipped.
@@ -64,8 +74,11 @@ function respond(path: string): EnqueueResult | undefined {
         : undefined
 }
 
-async function home(queue: Promise<QueueView> | QueueView) {
-    serving(queue)
+async function home(
+    queue: Promise<QueueView> | QueueView,
+    answer: (path: string) => unknown = respond,
+) {
+    serving(queue, answer)
     const router = createRouter({
         history: createMemoryHistory(),
         routes: [{ path: '/', component: HomeView }],
@@ -85,6 +98,21 @@ function pane(): string {
     }
     const card = document.querySelector<HTMLElement>('article.detail')
     return card?.dataset.test ?? 'closed'
+}
+
+// The client raises an ApiError for an error status, as the app configures it.
+configureClient()
+
+// The refusal of a cancel whose job began importing.
+function refusing(path: string): Response | undefined {
+    return path === '/api/queue/cancel'
+        ? new Response(
+              JSON.stringify({
+                  detail: { kind: 'not_cancellable', names: ['Steve Reich - Drumming'] },
+              }),
+              { status: 409, headers: { 'content-type': 'application/json' } },
+          )
+        : undefined
 }
 
 describe('HomeView', () => {
@@ -179,6 +207,27 @@ describe('HomeView', () => {
         await wrapper.get('[data-test=name-b]').trigger('click')
         await flushPromises()
         expect(pane()).toBe('folder-b')
+        wrapper.unmount()
+    })
+
+    it('shows a refused cancel, with the names of the jobs that refused it', async () => {
+        const wrapper = await home(REVIEWING, refusing)
+        await wrapper.get('[data-test=cancel-all]').trigger('click')
+        await flushPromises()
+        await wrapper.get('[data-test=refused-names]').trigger('click')
+        expect(wrapper.get('[data-test=request-error]').text()).toContain(
+            'Steve Reich - Drumming',
+        )
+        wrapper.unmount()
+    })
+
+    it('sends one cancel for two presses of Cancel all', async () => {
+        const wrapper = await home(REVIEWING)
+        const cancel = wrapper.get('[data-test=cancel-all]')
+        await cancel.trigger('click')
+        await cancel.trigger('click')
+        await flushPromises()
+        expect(sent).toEqual([['/api/queue/cancel', { all: true }]])
         wrapper.unmount()
     })
 })

@@ -43,12 +43,23 @@ const props = withDefaults(
 const emit = defineEmits<{ previous: []; next: []; close: [] }>()
 
 // How the banner of a job's reason reads: a wait warns, an end that imported
-// nothing is a failure.
-const JOB_TONES: Readonly<Partial<Record<JobSummary['state'], 'danger' | 'warn'>>> = {
+// nothing is a failure. The other states carry no reason.
+const JOB_TONES: Readonly<Record<JobSummary['state'], 'danger' | 'warn' | undefined>> = {
+    queued: undefined,
+    hashing: undefined,
+    checking: undefined,
+    scanning: undefined,
+    looking_up: undefined,
+    preparing: undefined,
+    ready: undefined,
+    unidentified: undefined,
+    failed: undefined,
     import_queued: 'warn',
-    cancelled: 'warn',
+    importing: undefined,
+    imported: undefined,
     skipped: 'danger',
     error: 'danger',
+    cancelled: 'warn',
 }
 
 const refused = ref<ApiError | null>(null)

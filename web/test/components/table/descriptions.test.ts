@@ -165,4 +165,16 @@ describe('shortReason', () => {
     ])('cuts %j to %j', (reason, text) => {
         expect(shortReason(reason)).toBe(text)
     })
+
+    it.each<[JobState, string]>([
+        ['ready', 'It passes every check; its detail loads.'],
+        ['unidentified', 'No release of the metadata sources fits it; its detail loads.'],
+        ['failed', 'A check failed; its detail loads.'],
+    ])(
+        'describes a job that reached %s before its summary did by that state',
+        (state, text) => {
+            const row = staged(state, readyRelease('a', { section: 'planning' }))
+            expect(stateDescription(row)).toBe(text)
+        },
+    )
 })

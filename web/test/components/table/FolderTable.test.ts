@@ -1,5 +1,5 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import FolderTable from '../../../src/components/table/FolderTable.vue'
@@ -37,6 +37,9 @@ const ROWS: TableRow[] = [
     }),
     row('f', 'Café', { notUtf8: true, rawName: String.raw`Caf\xe9` }),
 ]
+
+// Each test's table listens for keys on the window, so none outlives its test.
+enableAutoUnmount(afterEach)
 
 function table(rows = ROWS, attached = false) {
     return mount(FolderTable, {
@@ -428,5 +431,33 @@ describe('FolderTable reasons', () => {
         expect(wrapper.get('[data-test=row-g] .release-reason').text()).toBe(
             'beets skipped it as a duplicate: the library has A - B, album 7',
         )
+    })
+
+    it.each([
+        ['dr', true],
+        ['no such name', false],
+    ])(
+        'takes Shift+A with the filter %s only while a row matches: %s',
+        async (text, taken) => {
+            const wrapper = table(ROWS, true)
+            await wrapper.get('input[type=search]').setValue(text)
+            const event = new KeyboardEvent('keydown', { key: 'A', cancelable: true })
+            globalThis.dispatchEvent(event)
+            await nextTick()
+            expect(event.defaultPrevented).toBe(taken)
+            wrapper.unmount()
+        },
+    )
+
+    it('disables the queue commands while one is sent, and says why', async () => {
+        const wrapper = table()
+        await wrapper.setProps({ busy: true })
+        await wrapper.get('[data-test=import-all]').trigger('click')
+        const tests = ['import-all', 'cancel-all', 'clear-finished']
+        expect([
+            tests.map(test => wrapper.get(`[data-test=${test}]`).attributes('disabled')),
+            wrapper.get('[data-test=import-all-reason]').text(),
+            wrapper.emitted('import'),
+        ]).toEqual([['', '', ''], 'A command of the queue is being sent.', undefined])
     })
 })
