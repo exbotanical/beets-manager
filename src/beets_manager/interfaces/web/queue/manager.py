@@ -29,7 +29,7 @@ from beets_manager.interfaces.web.models import (
 )
 from beets_manager.interfaces.web.outcomes import reason_view
 from beets_manager.interfaces.web.queue import review
-from beets_manager.interfaces.web.queue.entries import Entry, section
+from beets_manager.interfaces.web.queue.entries import Entry, searched, section
 from beets_manager.interfaces.web.queue.import_ import import_album, kept_genres
 from beets_manager.interfaces.web.queue.io import ContextIO
 from beets_manager.interfaces.web.queue.log import QueueLog
@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Sequence
     from pathlib import Path
 
+    from beets_manager.core.library.backend import Candidate
     from beets_manager.core.releases.release import Release
     from beets_manager.interfaces.web.models import GenreOption, Refusal, ReleaseView
     from beets_manager.interfaces.web.queue.batch import UndoRecord
@@ -109,6 +110,8 @@ class Job:
     reason: JobReason | None = None
     # The release that the job's match is forced to, as import --identify forces it.
     release_id: str | None = None
+    # The candidates of the job's last search, which a forced match does not run.
+    candidates: tuple[Candidate, ...] = ()
     # The components that the job's next plan runs again, all of them when empty,
     # after it reads the release's folder again.
     rerun: frozenset[str] | None = None
@@ -267,8 +270,16 @@ class ImportQueue:
             self._publish(job, entry)
 
     def identify(self, job_id: str, release_id: str) -> None:
+        """Match a job in review against ``release_id``, which its re-runs keep.
+
+        A plan that cannot run is a conflict, which leaves the job as it was.
+        """
         with self._commanding(job_id) as (job, entry, context):
-            review.identify(context, self.session(), entry, release_id)
+            try:
+                review.identify(context, self.session(), entry, release_id)
+            except review.NotReplannedError as error:
+                raise JobConflictError(str(error)) from None
+            job.release_id, job.candidates = release_id, entry.searched
             self._publish(job, entry)
 
     def rerun(self, job_id: str, checks: frozenset[str]) -> None:
@@ -423,6 +434,7 @@ class ImportQueue:
             if job.shutdown.draining:
                 return None
             entry = Entry(judged(context, planned))
+            entry.searched = job.candidates = searched(entry.planned, job.candidates)
             if not job.progress.mark(JobState.PREPARING):
                 return None
             prepare(context, session, entry, None)

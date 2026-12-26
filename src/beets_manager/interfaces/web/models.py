@@ -15,6 +15,9 @@ type FolderState = Literal[
 type Section = Literal["planning", "ready", "unidentified", "failed"]
 type Control = Literal["justify", "incomplete", "none"]
 type Outcome = Literal["pass", "fail", "blocked", "not_run"]
+# How a release's best candidate stands: it passed the similarity threshold, a
+# release ID chose it at any similarity, or it fell short of the threshold.
+type MatchState = Literal["matched", "chosen", "below_threshold"]
 
 
 class JobState(StrEnum):
@@ -645,6 +648,8 @@ class ReleaseView(BaseModel):
     reason: ReasonView | None
     components: list[ComponentView]
     match: CandidateView | None
+    # None while the release has no best candidate.
+    match_state: MatchState | None
     others: list[CandidateView]
     # The album folder's segments; empty for a release that is not ready.
     destination: list[PathSegmentView]

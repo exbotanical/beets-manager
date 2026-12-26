@@ -10,6 +10,7 @@ from beets_manager.actions.import_.questions import NotReplacing
 from beets_manager.core.checks.checks import Severity
 from beets_manager.core.library.backend import DuplicateInLibrary, LibraryAlbum
 from beets_manager.core.plan.component import Gone
+from beets_manager.core.plan.store import ResultStore
 from beets_manager.interfaces.web.models import (
     PLANNING_STATES,
     REVIEW_STATES,
@@ -996,3 +997,104 @@ def test_a_rerun_of_a_job_outside_its_review_is_a_conflict(web: WebHarness) -> N
     services.queue.cancel([job.id])
     with pytest.raises(JobConflictError):
         services.queue.rerun(job.id, frozenset())
+
+
+def _candidates(view: ReleaseView) -> list[str]:
+    return [candidate.release_id for candidate in view.others]
+
+
+def _damaged_drumming(web: WebHarness) -> Path:
+    """Write a Drumming download that matches, and fails its decode check."""
+    folder = web.folder("one", DRUMMING)
+    web.damage(folder / "01.flac", FAILED_FRAMES)
+    web.env.write_releases(FakeCatalog(releases=[DRUMMING, TRAINS, EIGHTEEN]))
+    return folder
+
+
+def test_each_match_states_whether_it_passed_was_chosen_or_fell_short(
+    web: WebHarness,
+) -> None:
+    ready = web.folder("one", DRUMMING)
+    short = web.folder("two", EIGHTEEN)
+    web.env.write_releases(FakeCatalog(releases=[DRUMMING, TRAINS]))
+    services = web.services()
+    jobs = web.start(services, [ready, short])
+    before = [job.view.match_state for job in jobs]
+    services.queue.identify(jobs[1].id, "rel-trains")
+    services.queue.close()
+    assert (before, jobs[1].view.match_state) == (
+        ["matched", "below_threshold"],
+        "chosen",
+    )
+
+
+def test_an_identified_release_still_lists_the_candidates_of_its_search(
+    web: WebHarness,
+) -> None:
+    folder = _damaged_drumming(web)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    searched = _candidates(job.view)
+    services.queue.identify(job.id, "rel-trains")
+    state, match = job.state, job.view.match
+    services.queue.close()
+    assert (
+        state,
+        searched,
+        None if match is None else match.release_id,
+        _candidates(job.view),
+    ) == (
+        JobState.FAILED,
+        ["rel-trains", "rel-18"],
+        "rel-trains",
+        ["rel-drumming", "rel-18"],
+    )
+
+
+def test_a_rerun_of_an_identified_release_keeps_the_release_it_was_matched_to(
+    web: WebHarness,
+) -> None:
+    folder = _damaged_drumming(web)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    services.queue.identify(job.id, "rel-trains")
+    services.queue.rerun(job.id, frozenset({"decode"}))
+    wait_for(lambda: job.state not in PLANNING_STATES)
+    match = job.view.match
+    services.queue.close()
+    assert (None if match is None else match.release_id, job.view.match_state) == (
+        "rel-trains",
+        "chosen",
+    )
+
+
+def test_an_identify_whose_plan_cannot_run_is_a_conflict_that_changes_nothing(
+    web: WebHarness,
+) -> None:
+    folder = _damaged_drumming(web)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    revision = job.revision
+    cache_file = ResultStore(web.harness.dirs.lookup_results).path(folder)
+    _ = cache_file.write_text("{", encoding="utf-8")
+    with pytest.raises(JobConflictError):
+        services.queue.identify(job.id, "rel-trains")
+    after = (job.state, job.revision)
+    services.queue.close()
+    assert after == (JobState.FAILED, revision)
+
+
+def test_an_id_that_matches_no_release_keeps_the_candidates_of_the_search(
+    web: WebHarness,
+) -> None:
+    folder = _damaged_drumming(web)
+    services = web.services()
+    (job,) = web.start(services, [folder])
+    services.queue.identify(job.id, "rel-none")
+    view = job.view
+    services.queue.close()
+    assert (view.match, view.match_state, _candidates(view)) == (
+        None,
+        None,
+        ["rel-drumming", "rel-trains", "rel-18"],
+    )

@@ -515,7 +515,14 @@ def test_an_album_of_the_same_name_blocks_the_release(
             BelowThreshold(similarity=0.5, threshold=0.75),
         ),
         (replace(REPORT, candidates=(replace(BEST, similarity=0.5),)), True, None),
+        (replace(REPORT, candidates=(replace(BEST, similarity=0.75),)), False, None),
+        (
+            replace(REPORT, candidates=(replace(BEST, similarity=0.7499),)),
+            False,
+            BelowThreshold(similarity=0.7499, threshold=0.75),
+        ),
     ],
+    ids=["passes", "below", "forced", "at-threshold", "just-below"],
 )
 def test_match_failure(
     report: MatchReport, *, forced: bool, expected: BelowThreshold | None

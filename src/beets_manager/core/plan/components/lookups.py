@@ -188,6 +188,7 @@ class MatchComponent(Component):
             result = MatchResult(
                 status=Status.FAILED,
                 failure=outcome.reason,
+                forced=self.release_id is not None,
                 failed_sources=outcome.failed_sources,
             )
             return Ran(release, result, durable=not outcome.failed_sources)

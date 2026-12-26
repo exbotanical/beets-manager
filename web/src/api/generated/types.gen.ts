@@ -1108,6 +1108,8 @@ export type ManyBlockingView = {
     kind: 'many_blocking';
 };
 
+export type MatchState = 'matched' | 'chosen' | 'below_threshold';
+
 /**
  * NoAudioView
  */
@@ -1476,6 +1478,7 @@ export type ReleaseView = {
      */
     id: string;
     match: CandidateView | null;
+    match_state: MatchState | null;
     /**
      * Name
      */

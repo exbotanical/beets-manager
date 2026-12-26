@@ -115,6 +115,7 @@ export function readyRelease(id = 'a', fields: Partial<ReleaseView> = {}): Relea
         reason: null,
         components: [],
         match: candidate(),
+        match_state: 'matched',
         others: [],
         category: null,
         genres: [],

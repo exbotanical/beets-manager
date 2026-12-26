@@ -1750,6 +1750,14 @@
         "title": "ManyBlockingView",
         "type": "object"
       },
+      "MatchState": {
+        "enum": [
+          "matched",
+          "chosen",
+          "below_threshold"
+        ],
+        "type": "string"
+      },
       "NoAudioView": {
         "properties": {
           "kind": {
@@ -2368,6 +2376,16 @@
               }
             ]
           },
+          "match_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2432,6 +2450,7 @@
           "reason",
           "components",
           "match",
+          "match_state",
           "others",
           "destination",
           "preview",

@@ -26,6 +26,7 @@ from beets_manager.interfaces.web.models import (
     FindingView,
     ImagesView,
     LibraryFieldView,
+    MatchState,
     NotAcceptedView,
     Outcome,
     PathSegmentView,
@@ -89,7 +90,10 @@ def release_view(entry: Entry, library: LibraryBackend) -> ReleaseView:
         if isinstance(planned, Unplanned)
         else component_views(planned, entry.overrides),
         match=None if isinstance(planned, Unplanned) else _best(planned.plan),
-        others=[] if isinstance(planned, Unplanned) else _others(planned.plan),
+        match_state=None
+        if isinstance(planned, Unplanned)
+        else _match_state(planned.plan),
+        others=[] if isinstance(planned, Unplanned) else _others(planned.plan, entry),
         destination=_segments(entry.chosen[0].segments[:-1]) if entry.chosen else [],
         preview=_preview(entry, library),
         category=None
@@ -117,6 +121,7 @@ def pending_view(release: Release, template: Sequence[PathSegment]) -> ReleaseVi
         reason=None,
         components=[],
         match=None,
+        match_state=None,
         others=[],
         destination=_segments(template[:-1]),
         preview=None,
@@ -269,9 +274,30 @@ def _best(plan: Plan) -> CandidateView | None:
     return candidate_view(match.best)
 
 
-def _others(plan: Plan) -> list[CandidateView]:
+def _match_state(plan: Plan) -> MatchState | None:
+    """Return how the release's best candidate stands; None without one."""
     match = plan.result(MatchResult)
-    return [] if match is None else [candidate_view(o) for o in match.others]
+    if match is None or match.best is None:
+        return None
+    if match.forced:
+        return "chosen"
+    return "matched" if match.passed else "below_threshold"
+
+
+def _others(plan: Plan, entry: Entry) -> list[CandidateView]:
+    """Return the other candidates; a forced match's are those of the last search."""
+    match = plan.result(MatchResult)
+    if match is None:
+        return []
+    if not match.forced:
+        return [candidate_view(other) for other in match.others]
+    best = match.best
+    return [
+        candidate_view(other)
+        for other in entry.searched
+        if best is None
+        or (other.source, other.release_id) != (best.source, best.release_id)
+    ]
 
 
 def _segments(segments: Iterable[PathSegment]) -> list[PathSegmentView]:
