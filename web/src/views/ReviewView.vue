@@ -8,6 +8,7 @@ import ActionButton from '../components/common/ActionButton.vue'
 import NameLabel from '../components/common/NameLabel.vue'
 import RequestError from '../components/common/RequestError.vue'
 import { replacedName } from '../components/release/outcomes'
+import { STATE_LABELS } from '../components/table/rows'
 import { useJobDetails } from '../queries/jobs'
 import { useQueueStore } from '../stores/queue'
 
@@ -19,6 +20,8 @@ const store = useQueueStore()
 const route = useRoute()
 const router = useRouter()
 const refused = ref<ApiError | null>(null)
+// Whether the import is sent; a second press sends nothing.
+const sending = ref(false)
 
 const named = computed(() => {
     const { jobs } = route.query
@@ -39,21 +42,29 @@ function overrides(job: JobDetail): ComponentView[] {
     return job.release.components.filter(component => component.overridden)
 }
 
-async function submit(): Promise<void> {
-    refused.value = null
-    try {
-        await postImport({
-            body: { jobs: ready.value.map(job => job.id) },
-            throwOnError: true,
-        })
-    } catch (error) {
-        if (!(error instanceof ApiError)) {
-            throw error
-        }
-        refused.value = error
-        return
+function submit(): Promise<void> {
+    if (sending.value) {
+        return Promise.resolve()
     }
+    sending.value = true
+    refused.value = null
+    return postImport({
+        body: { jobs: ready.value.map(job => job.id) },
+        throwOnError: true,
+    }).then(imported, refusedImport)
+}
+
+async function imported(): Promise<void> {
     await router.push('/')
+    sending.value = false
+}
+
+function refusedImport(error: unknown): void {
+    sending.value = false
+    if (!(error instanceof ApiError)) {
+        throw error
+    }
+    refused.value = error
 }
 </script>
 
@@ -144,7 +155,7 @@ async function submit(): Promise<void> {
                 </h2>
                 <ul class="plain-list" data-test="unready">
                     <li v-for="job in unready" :key="job.id">
-                        {{ job.name }}: {{ job.state }}
+                        {{ job.name }}: {{ STATE_LABELS[job.state] }}
                     </li>
                 </ul>
             </template>
@@ -153,8 +164,12 @@ async function submit(): Promise<void> {
                 <ActionButton
                     test="import-ready"
                     primary
-                    :enabled="ready.length > 0"
-                    reason="No selected release is ready to import into the library."
+                    :enabled="ready.length > 0 && !sending"
+                    :reason="
+                        sending
+                            ? 'The import is being sent.'
+                            : 'No selected release is ready to import into the library.'
+                    "
                     @act="submit"
                 >
                     Import {{ count }} into library

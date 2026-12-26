@@ -1,4 +1,6 @@
+import { PiniaColada } from '@pinia/colada'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
 import { client } from '../../../src/api/generated/client.gen'
@@ -38,7 +40,11 @@ const JOBS: JobDetail[] = [
 const QUEUE = queueView()
 
 function editor(queue: QueueView) {
-    return mount(BulkEditor, { props: { jobs: JOBS, queue }, attachTo: document.body })
+    return mount(BulkEditor, {
+        props: { jobs: JOBS, queue },
+        attachTo: document.body,
+        global: { plugins: [createPinia(), PiniaColada] },
+    })
 }
 
 describe('BulkEditor', () => {

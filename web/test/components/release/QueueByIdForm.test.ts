@@ -13,7 +13,7 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 configureClient()
 
 /** Mounts the form; the server answers a POST with `status` and `body`. */
-function form(enabled: boolean, status: number, body: unknown) {
+function form(enabled: boolean, status: number, body: unknown, reason = '') {
     const posted: unknown[] = []
     client.setConfig({
         baseUrl: 'http://127.0.0.1:8338',
@@ -24,7 +24,7 @@ function form(enabled: boolean, status: number, body: unknown) {
         },
     })
     const wrapper = mount(QueueByIdForm, {
-        props: { folder: 'a', sources: 'MusicBrainz', enabled },
+        props: { folder: 'a', sources: 'MusicBrainz', enabled, reason },
         global: { plugins: [createPinia(), PiniaColada] },
     })
     return { wrapper, posted }
@@ -32,7 +32,7 @@ function form(enabled: boolean, status: number, body: unknown) {
 
 describe('QueueByIdForm', () => {
     it('queues the folder with the release ID that it is given', async () => {
-        const { wrapper, posted } = form(true, 201, { jobs: [] })
+        const { wrapper, posted } = form(true, 201, { jobs: [], skipped: [] })
         await wrapper.get('[data-test=queue-by-id-answer]').setValue('rel-1')
         await wrapper.get('form').trigger('submit')
         await flushPromises()
@@ -53,10 +53,30 @@ describe('QueueByIdForm', () => {
     })
 
     it('offers nothing for a folder that cannot be queued', () => {
-        const { wrapper } = form(false, 201, { jobs: [] })
+        const { wrapper } = form(false, 201, { jobs: [], skipped: [] })
         expect([
             wrapper.get('[data-test=queue-by-id-answer]').attributes('disabled'),
             wrapper.get('[data-test=queue-by-id-submit]').attributes('disabled'),
         ]).toEqual(['', ''])
+    })
+
+    it('says why it cannot queue the folder', () => {
+        const { wrapper } = form(
+            false,
+            201,
+            { jobs: [], skipped: [] },
+            'It is not a release.',
+        )
+        expect(wrapper.get('[data-test=queue-by-id-reason]').text()).toBe(
+            'It is not a release.',
+        )
+    })
+
+    it('says that a folder with a job in the queue was not queued again', async () => {
+        const { wrapper } = form(true, 201, { jobs: [], skipped: [{ name: 'a' }] })
+        await wrapper.get('[data-test=queue-by-id-answer]').setValue('rel-1')
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(wrapper.get('[role=alert]').text()).toContain('already has a job')
     })
 })

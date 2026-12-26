@@ -75,6 +75,23 @@ const SHARING: Settings = {
     },
     user: { share: { targets: { soulseek: { root: '/s' } } } },
 }
+// The vocabulary table, whose section offers to add the library's genres.
+const VOCABULARY: Settings = {
+    schema: {
+        type: 'object',
+        properties: { vocabulary: { $ref: '#/$defs/Vocabulary' } },
+        $defs: {
+            Vocabulary: {
+                type: 'object',
+                properties: {
+                    known_genres: { type: 'array', items: { type: 'string' } },
+                },
+            },
+        },
+    },
+    effective: { vocabulary: { known_genres: [] } },
+    user: {},
+}
 const APPEARANCE: AppearanceView = { theme: 'studio', appearance: 'system_default' }
 
 const REFUSED: SettingsRefused = {
@@ -260,6 +277,37 @@ describe('SettingsView', () => {
             wrapper.get('.savebar-count').text(),
             wrapper.get<HTMLSelectElement>('[id="web.theme"]').element.value,
         ]).toEqual([['1 unsaved', '1 unsaved change'], 'No unsaved changes', 'studio'])
+        wrapper.unmount()
+    })
+
+    it("shows why the library's genres could not be added to known genres", async () => {
+        configureClient()
+        client.setConfig({
+            baseUrl: 'http://127.0.0.1:8338',
+            fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+                const request =
+                    input instanceof Request ? input : new Request(input, init)
+                const refused = request.method === 'POST'
+                const body = refused
+                    ? { detail: 'config.toml cannot be written' }
+                    : new URL(request.url).pathname === '/api/appearance'
+                      ? APPEARANCE
+                      : VOCABULARY
+                return new Response(JSON.stringify(body), {
+                    status: refused ? 422 : 200,
+                    headers: JSON_HEADERS,
+                })
+            },
+        })
+        const wrapper = mount(Shell, {
+            global: { plugins: [createPinia(), PiniaColada] },
+        })
+        await flushPromises()
+        await wrapper.get('[data-test=known-genres]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[data-test=known-genres-error]').text()).toBe(
+            'config.toml cannot be written',
+        )
         wrapper.unmount()
     })
 })

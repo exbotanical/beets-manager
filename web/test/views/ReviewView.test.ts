@@ -9,6 +9,8 @@ import { serveApi } from '../support/api'
 import { SilentEventSource } from '../support/events'
 import { jobDetail, jobSummary, queueView, readyRelease } from '../support/views'
 
+import type { QueueView } from '../../src/api/generated/types.gen'
+
 const RELEASES = [
     readyRelease('a', {
         choice: {
@@ -22,16 +24,16 @@ const RELEASES = [
 ]
 const QUEUE = queueView({ jobs: RELEASES.map(release => jobSummary(release)) })
 
-/** Answers the queue and each job's detail; records each POST's path and body. */
-function serving(): [string, unknown][] {
+/** Answers `queue` and each job's detail; records each POST's path and body. */
+function serving(queue: QueueView): [string, unknown][] {
     const details = new Map(
         RELEASES.map(release => [`/api/jobs/job-${release.id}`, jobDetail(release)]),
     )
-    return serveApi(path => (path === '/api/queue' ? QUEUE : details.get(path)))
+    return serveApi(path => (path === '/api/queue' ? queue : details.get(path)))
 }
 
-async function review() {
-    const posted = serving()
+async function review(queue: QueueView = QUEUE) {
+    const posted = serving(queue)
     const router = createRouter({
         history: createMemoryHistory(),
         routes: [
@@ -79,5 +81,26 @@ describe('ReviewView', () => {
             [['/api/queue/import', { jobs: ['job-a'] }]],
             '/',
         ])
+    })
+
+    it('names each job that is not ready by the label of its state', async () => {
+        const [ready, waiting] = RELEASES
+        const jobs = [
+            ...(ready ? [jobSummary(ready)] : []),
+            ...(waiting ? [jobSummary(waiting, { state: 'import_queued' })] : []),
+        ]
+        const { wrapper } = await review(queueView({ jobs }))
+        expect(wrapper.get('[data-test=unready]').text()).toBe(
+            'Cluster - Zuckerzeit: waiting to import',
+        )
+    })
+
+    it('sends one import for two presses of Import', async () => {
+        const { wrapper, posted } = await review()
+        const button = wrapper.get('[data-test=import-ready]')
+        await button.trigger('click')
+        await button.trigger('click')
+        await flushPromises()
+        expect(posted).toEqual([['/api/queue/import', { jobs: ['job-a'] }]])
     })
 })

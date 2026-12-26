@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useQueryCache } from '@pinia/colada'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
 
 import { ApiError } from '../../api/client'
 import { postBatch, postUndo } from '../../api/generated/sdk.gen'
+import ActionButton from '../common/ActionButton.vue'
 import AppCheckbox from '../common/AppCheckbox.vue'
 import AppIcon from '../common/AppIcon.vue'
 import RequestError from '../common/RequestError.vue'
@@ -33,6 +35,7 @@ import type { BulkEdits, OverrideGroup } from './bulk'
 // which Undo reverts. The other jobs of the queue go on.
 const props = defineProps<{ jobs: JobDetail[]; queue: QueueView }>()
 
+const queryCache = useQueryCache()
 const edits = ref<BulkEdits>(NO_EDITS)
 // The justification of each check's override, until it is sent.
 const justifications = ref<Record<string, string>>({})
@@ -99,6 +102,7 @@ async function sent(request: () => Promise<unknown>): Promise<boolean> {
     refused.value = null
     try {
         await request()
+        await queryCache.invalidateQueries({ key: ['queue'] })
         return true
     } catch (error) {
         if (!(error instanceof ApiError)) {
@@ -260,24 +264,23 @@ async function undo(): Promise<void> {
                 </ul>
                 <p v-else class="field-source">No change yet.</p>
                 <div class="detail-actions">
-                    <button
-                        type="button"
-                        class="btn btn-primary"
-                        data-test="bulk-apply"
-                        :disabled="pending.length === 0"
-                        @click="apply"
+                    <ActionButton
+                        test="bulk-apply"
+                        primary
+                        :enabled="pending.length > 0"
+                        reason="No change is pending."
+                        @act="apply"
                     >
                         Apply
-                    </button>
-                    <button
-                        type="button"
-                        class="btn btn-ghost"
-                        data-test="undo"
-                        :disabled="!queue.undo"
-                        @click="undo"
+                    </ActionButton>
+                    <ActionButton
+                        test="undo"
+                        :enabled="queue.undo !== null"
+                        reason="No batch of changes is left to undo."
+                        @act="undo"
                     >
                         {{ queue.undo ? `Undo: ${queue.undo}` : 'Undo' }}
-                    </button>
+                    </ActionButton>
                 </div>
                 <RequestError v-if="refused" :error="refused" />
             </section>

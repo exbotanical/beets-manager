@@ -96,7 +96,12 @@ const refusal = computed(() =>
                     @act="emit('import', row.id, true)"
                 />
             </div>
-            <QueueByIdForm :folder="row.id" :sources="sources" :enabled="offered" />
+            <QueueByIdForm
+                :folder="row.id"
+                :sources="sources"
+                :enabled="offered"
+                :reason="refusal"
+            />
             <template v-if="detail">
                 <dl v-if="detail.match" class="facts">
                     <div class="fact fact-wide">

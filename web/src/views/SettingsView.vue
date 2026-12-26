@@ -31,6 +31,7 @@ const message = ref<null | string>(null)
 const refused = ref<null | string>(null)
 const problems = shallowRef<readonly SettingProblemView[]>([])
 const added = ref<null | string[]>(null)
+const primeError = ref<null | string>(null)
 // Each Discard and each save remounts the sections, which drops their drafts.
 const generation = ref(0)
 
@@ -128,8 +129,17 @@ function forget(sent: ReadonlyMap<string, SettingsEdit>): void {
 }
 
 async function primeKnownGenres(): Promise<void> {
-    const { data } = await postKnownGenres({ body: {}, throwOnError: true })
-    added.value = data.added
+    primeError.value = null
+    try {
+        const { data } = await postKnownGenres({ body: {}, throwOnError: true })
+        added.value = data.added
+    } catch (error) {
+        if (!(error instanceof ApiError)) {
+            throw error
+        }
+        primeError.value = error.message
+        return
+    }
     await settings.refetch()
 }
 
@@ -216,6 +226,14 @@ function withValue(table: TomlTable, path: string[], value: EditValue | null): T
                             >
                                 Add the library's genres to known genres
                             </button>
+                            <p
+                                v-if="primeError"
+                                class="error"
+                                role="alert"
+                                data-test="known-genres-error"
+                            >
+                                {{ primeError }}
+                            </p>
                             <p v-if="added" class="section-note" role="status">
                                 {{
                                     added.length > 0
