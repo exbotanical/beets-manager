@@ -1,41 +1,45 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-import { ApiError } from '../../api/client'
-import { postIdentify } from '../../api/generated/sdk.gen'
+import { BUSY } from './busy'
 
 // Matches the job's release against the release that an ID or URL of `sources` names.
-const props = defineProps<{ job: string; sources: string }>()
+// `identify` sends the answer and returns whether the server took it, which empties
+// the field; `busy` disables the form while a change of the release is sent.
+const props = defineProps<{
+    sources: string
+    busy: boolean
+    identify: (answer: string) => Promise<boolean>
+}>()
 
 const answer = ref('')
-const refused = ref<null | string>(null)
 
-async function identify(): Promise<void> {
-    refused.value = null
-    try {
-        await postIdentify({
-            path: { job: props.job },
-            body: { answer: answer.value },
-            throwOnError: true,
-        })
-    } catch (error) {
-        if (!(error instanceof ApiError)) {
-            throw error
-        }
-        refused.value = error.message
+function submit(): Promise<void> {
+    return props.identify(answer.value).then(clear)
+}
+
+function clear(taken: boolean): void {
+    if (taken) {
+        answer.value = ''
     }
 }
 </script>
 
 <template>
-    <form class="field identify" @submit.prevent="identify">
+    <form class="field identify" data-test="identify-form" @submit.prevent="submit">
         <label class="form-row">
             <span class="field-label">{{ sources }} release ID or URL</span>
             <input v-model="answer" class="input" type="text" required />
         </label>
         <div class="detail-actions form-actions">
-            <button type="submit" class="btn btn-primary">Identify</button>
+            <button
+                type="submit"
+                class="btn btn-primary"
+                :disabled="busy"
+                :title="busy ? BUSY : undefined"
+            >
+                Identify
+            </button>
         </div>
-        <p v-if="refused" class="error">{{ refused }}</p>
     </form>
 </template>

@@ -23,15 +23,13 @@ import GenrePicker from '../pickers/GenrePicker.vue'
 import { jobRow, REVIEW_STATES } from '../table/rows'
 import RowState from '../table/RowState.vue'
 
-import CandidateFacts from './CandidateFacts.vue'
 import CheckList from './CheckList.vue'
 import DetailNav from './DetailNav.vue'
 import FolderFiles from './FolderFiles.vue'
-import IdentifyForm from './IdentifyForm.vue'
-import ManualReleaseForm from './ManualReleaseForm.vue'
 import { replacedName } from './outcomes'
 import ReasonList from './ReasonList.vue'
 import ReleaseDiff from './ReleaseDiff.vue'
+import ReleaseMatch from './ReleaseMatch.vue'
 
 import type { JobProgress } from '../../api/events'
 import type { ChoiceView, JobSummary, QueueView } from '../../api/generated/types.gen'
@@ -54,7 +52,11 @@ const JOB_TONES: Readonly<Partial<Record<JobSummary['state'], 'danger' | 'warn'>
 }
 
 const refused = ref<ApiError | null>(null)
-const describing = ref(false)
+// Whether a command of the job is sent; the card sends one at a time.
+const busy = ref(false)
+// The job's revision before its last match, whose result the notice states once a
+// later revision of the release has arrived.
+const matchedFrom = ref<null | number>(null)
 const queryCache = useQueryCache()
 
 const detail = useJobDetail(() => props.job)
@@ -71,6 +73,26 @@ const chosen = ref<ChoiceView | null>(null)
 const choosing = ref(0)
 let choices: Promise<void> = Promise.resolve()
 const choice = computed(() => chosen.value ?? release.value?.choice ?? null)
+const notice = computed(() => {
+    const data = detail.data.value
+    if (matchedFrom.value === null || data === undefined) {
+        return null
+    }
+    if (data.revision <= matchedFrom.value) {
+        return null
+    }
+    const { match } = data.release
+    return match === null
+        ? 'No release matched the ID.'
+        : `Matched to ${match.summary}, ${match.source}.`
+})
+watch(
+    () => props.job.id,
+    () => {
+        matchedFrom.value = null
+        refused.value = null
+    },
+)
 watch(
     () => choosing.value === 0 && sameChoice(release.value?.choice ?? null, chosen.value),
     settled => {
@@ -96,12 +118,25 @@ async function sent(request: () => Promise<unknown>): Promise<boolean> {
     }
 }
 
+// Sends a command of the job, unless one is sent; the card's commands wait for it.
+function command(request: () => Promise<unknown>): Promise<boolean> {
+    if (busy.value) {
+        return Promise.resolve(false)
+    }
+    busy.value = true
+    return sent(request).finally(idle)
+}
+
+function idle(): void {
+    busy.value = false
+}
+
 function override(
     check: string,
     enabled: boolean,
     justification: string,
 ): Promise<boolean> {
-    return sent(() =>
+    return command(() =>
         postOverride({
             path: { job: props.job.id },
             body: { check, enabled, justification },
@@ -146,20 +181,26 @@ function sameChoice(stored: ChoiceView | null, shown: ChoiceView | null): boolea
     )
 }
 
-// Matches the release against the candidate `releaseId`, as Identify does.
-function identify(releaseId: string): Promise<boolean> {
-    return sent(() =>
+// Matches the release against the release that `answer`, an ID or a URL, names.
+async function identify(answer: string): Promise<boolean> {
+    const revision = props.job.revision
+    const taken = await command(() =>
         postIdentify({
             path: { job: props.job.id },
-            body: { answer: releaseId },
+            body: { answer },
             throwOnError: true,
         }),
     )
+    if (taken) {
+        matchedFrom.value = revision
+    }
+    return taken
 }
 
 // Plans the release again from its folder, running `checks` again, or every check.
 function rerun(checks: string[]): Promise<boolean> {
-    return sent(() =>
+    matchedFrom.value = null
+    return command(() =>
         postRerun({ path: { job: props.job.id }, body: { checks }, throwOnError: true }),
     )
 }
@@ -201,6 +242,7 @@ function addGenre(genre: string): Promise<boolean> {
             />
         </header>
         <div class="detail-main">
+            <RequestError v-if="refused" :error="refused" />
             <div
                 v-if="job.reason"
                 class="detail-reason"
@@ -246,26 +288,20 @@ function addGenre(genre: string): Promise<boolean> {
                             <PathSegments :segments="release.destination" />
                         </dd>
                     </div>
-                    <CandidateFacts
-                        :match="release.match"
-                        :others="release.others"
-                        label="Match"
-                        :usable="editable"
-                        @use="identify"
-                    />
                 </dl>
-                <CollapsibleRoot v-if="editable" class="changes">
-                    <CollapsibleTrigger class="btn btn-quiet" data-test="match-another"
-                        ><span class="group-chevron"><AppIcon name="chevron" /></span
-                        >Match another release</CollapsibleTrigger
-                    >
-                    <CollapsibleContent>
-                        <IdentifyForm :job="job.id" :sources="queue.sources" />
-                    </CollapsibleContent>
-                </CollapsibleRoot>
+                <ReleaseMatch
+                    :job="job.id"
+                    :release="release"
+                    :editable="editable"
+                    :busy="busy"
+                    :sources="queue.sources"
+                    :manual="queue.manual"
+                    :notice="notice"
+                    :identify="identify"
+                />
                 <template v-if="choice">
                     <template v-if="editable">
-                        <div class="form-row">
+                        <div class="form-row" data-test="category-row">
                             <span class="field-label">Category</span>
                             <div class="form-control">
                                 <CategoryPicker
@@ -276,7 +312,7 @@ function addGenre(genre: string): Promise<boolean> {
                                 />
                             </div>
                         </div>
-                        <div class="form-row">
+                        <div class="form-row" data-test="genres-row">
                             <span class="field-label">Genres</span>
                             <div class="form-control">
                                 <GenrePicker
@@ -329,6 +365,7 @@ function addGenre(genre: string): Promise<boolean> {
                 <CheckList
                     :components="release.components"
                     :editable="editable"
+                    :busy="busy"
                     @override="override"
                     @rerun="rerun"
                 />
@@ -355,40 +392,24 @@ function addGenre(genre: string): Promise<boolean> {
                 >
                     <ReasonList :reason="release.reason" />
                 </div>
-                <dl class="facts">
-                    <CandidateFacts
-                        :match="release.match"
-                        :others="release.others"
-                        label="Best candidate"
-                        :usable="editable"
-                        @use="identify"
-                    />
-                </dl>
-                <template v-if="editable">
-                    <IdentifyForm :job="job.id" :sources="queue.sources" />
-                    <CollapsibleRoot
-                        v-if="release.section === 'unidentified'"
-                        v-model:open="describing"
-                        :disabled="!queue.manual"
-                    >
-                        <div class="detail-actions">
-                            <CollapsibleTrigger class="btn"
-                                >Describe by hand</CollapsibleTrigger
-                            >
-                        </div>
-                        <CollapsibleContent>
-                            <ManualReleaseForm :job="job.id" @done="describing = false" />
-                        </CollapsibleContent>
-                    </CollapsibleRoot>
-                </template>
+                <ReleaseMatch
+                    :job="job.id"
+                    :release="release"
+                    :editable="editable"
+                    :busy="busy"
+                    :sources="queue.sources"
+                    :manual="queue.manual"
+                    :notice="notice"
+                    :identify="identify"
+                />
                 <CheckList
                     :components="release.components"
                     :editable="editable"
+                    :busy="busy"
                     @override="override"
                     @rerun="rerun"
                 />
             </template>
-            <RequestError v-if="refused" :error="refused" />
             <FolderFiles
                 v-if="folder.data.value"
                 :files="folder.data.value.files"

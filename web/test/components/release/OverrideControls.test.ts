@@ -27,7 +27,7 @@ describe('OverrideControls', () => {
         'a %s control renders a justification %s and a switch %s',
         (control, input, toggle) => {
             const wrapper = mount(OverrideControls, {
-                props: { component: failing(control) },
+                props: { component: failing(control), busy: false },
             })
             expect([
                 wrapper.find('input[type=text]').exists(),
@@ -38,7 +38,7 @@ describe('OverrideControls', () => {
 
     it('prefills the justification with the suggestion', () => {
         const wrapper = mount(OverrideControls, {
-            props: { component: failing('justify') },
+            props: { component: failing('justify'), busy: false },
         })
         expect(wrapper.get<HTMLInputElement>('input[type=text]').element.value).toBe(
             'decode: 1 damaged frame on 1 of 2 files',

@@ -3,14 +3,19 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui
 import { computed } from 'vue'
 
 import AppIcon from '../common/AppIcon.vue'
-import IconButton from '../common/IconButton.vue'
 
+import { BUSY } from './busy'
 import CheckItem from './CheckItem.vue'
 import { checkGroups, STATUS_LABELS, statusCounts } from './checks'
 
 import type { ComponentView } from '../../api/generated/types.gen'
 
-const props = defineProps<{ components: ComponentView[]; editable: boolean }>()
+// While the release is `editable`, each check can run again and each failure that an
+// override accepts takes one; `busy` disables them while a change is sent.
+const props = withDefaults(
+    defineProps<{ components: ComponentView[]; editable: boolean; busy?: boolean }>(),
+    { busy: false },
+)
 // `rerun` names the checks to run again; none names every check.
 const emit = defineEmits<{
     override: [check: string, enabled: boolean, justification: string]
@@ -34,14 +39,17 @@ const summary = computed(() =>
             <h3 id="checks-title" class="field-label">
                 Checks <span class="checks-summary">{{ summary }}</span>
             </h3>
-            <IconButton
+            <button
                 v-if="editable"
-                test="rerun-all"
-                icon="rerun"
-                label="Re-run all checks"
-                quiet
-                @act="emit('rerun', [])"
-            />
+                type="button"
+                class="btn"
+                data-test="rerun-all"
+                :disabled="busy"
+                :title="busy ? BUSY : undefined"
+                @click="emit('rerun', [])"
+            >
+                <AppIcon name="rerun" />Re-run all checks
+            </button>
         </div>
         <ul class="check-list">
             <CheckItem
@@ -49,6 +57,7 @@ const summary = computed(() =>
                 :key="row.component.name"
                 :row="row"
                 :editable="editable"
+                :busy="busy"
                 @override="
                     (enabled, text) => emit('override', row.component.name, enabled, text)
                 "
@@ -72,6 +81,7 @@ const summary = computed(() =>
                             :key="row.component.name"
                             :row="row"
                             :editable="editable"
+                            :busy="busy"
                             @rerun="emit('rerun', [row.component.name])"
                         />
                     </ul>

@@ -741,6 +741,20 @@ kbd {
     min-width: 0;
     overflow-wrap: anywhere;
 }
+.match-note {
+    display: inline-block;
+    margin-top: 4px;
+}
+.match-notice {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 13px;
+}
+.checks-head .btn {
+    flex: none;
+    gap: 6px;
+    white-space: nowrap;
+}
 .release-id {
     padding: 1px 6px;
     white-space: nowrap;

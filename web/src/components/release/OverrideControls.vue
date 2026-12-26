@@ -4,7 +4,8 @@ import { ref } from 'vue'
 
 import type { ComponentView } from '../../api/generated/types.gen'
 
-const props = defineProps<{ component: ComponentView }>()
+// The override of a failing check; `busy` disables it while a change is sent.
+const props = defineProps<{ component: ComponentView; busy: boolean }>()
 const emit = defineEmits<{ override: [enabled: boolean, justification: string] }>()
 
 const justification = ref(
@@ -28,6 +29,8 @@ function toggled(enabled: boolean): void {
                 <SwitchRoot
                     :model-value="component.overridden"
                     class="switch"
+                    :data-test="`override-${component.name}`"
+                    :disabled="busy"
                     @update:model-value="toggled"
                 >
                     <SwitchThumb class="switch-thumb" />
@@ -47,6 +50,8 @@ function toggled(enabled: boolean): void {
             <SwitchRoot
                 :model-value="component.overridden"
                 class="switch"
+                :data-test="`override-${component.name}`"
+                :disabled="busy"
                 @update:model-value="toggled"
             >
                 <SwitchThumb class="switch-thumb" />

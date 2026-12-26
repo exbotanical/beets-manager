@@ -5,7 +5,8 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 /**
  * Answers each GET with the JSON that `answer` returns or resolves to for its path, or
  * 404 when that is undefined. Records each other request's path and body, and answers
- * it with the JSON that `respond` returns for its path, or 204 when that is undefined.
+ * it with what `respond` returns for its path: a response as it is, other values as
+ * JSON, and 204 for undefined.
  */
 export function serveApi(
     answer: (path: string) => Promise<unknown> | unknown,
@@ -21,6 +22,9 @@ export function serveApi(
                 const body: unknown = await request.json()
                 sent.push([path, body])
                 const response = respond(path)
+                if (response instanceof Response) {
+                    return response
+                }
                 return response === undefined
                     ? new Response(null, { status: 204 })
                     : new Response(JSON.stringify(response), { headers: JSON_HEADERS })

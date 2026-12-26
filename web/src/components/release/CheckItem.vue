@@ -9,6 +9,7 @@ import IconButton from '../common/IconButton.vue'
 import { plainText } from '../common/parts'
 import TruncatedText from '../common/TruncatedText.vue'
 
+import { BUSY } from './busy'
 import { SEVERITY_LABELS, STATUS_LABELS, statusDescription } from './checks'
 import { detailParts, trackText } from './outcomes'
 import OverrideControls from './OverrideControls.vue'
@@ -16,7 +17,10 @@ import OverrideControls from './OverrideControls.vue'
 import type { IconName } from '../common/AppIcon.vue'
 import type { CheckRow, CheckStatus } from './checks'
 
-const props = defineProps<{ row: CheckRow; editable: boolean }>()
+const props = withDefaults(
+    defineProps<{ row: CheckRow; editable: boolean; busy?: boolean }>(),
+    { busy: false },
+)
 const emit = defineEmits<{
     override: [enabled: boolean, justification: string]
     rerun: []
@@ -88,6 +92,8 @@ const justification = computed(() =>
                     :test="`rerun-${row.component.name}`"
                     icon="rerun"
                     :label="`Re-run ${row.component.label}`"
+                    :enabled="!busy"
+                    :reason="BUSY"
                     quiet
                     @act="emit('rerun')"
                 />
@@ -120,6 +126,7 @@ const justification = computed(() =>
         <OverrideControls
             v-if="overrides"
             :component="row.component"
+            :busy="busy"
             @override="(enabled, text) => emit('override', enabled, text)"
         />
         <p v-if="justification" class="check-note">Justification: {{ justification }}</p>
