@@ -1411,5 +1411,5 @@ tests run only on a machine that has them. After they pass there, add a `[[run]]
 table for that machine to `src/beets_manager/actions/doctor/tested.toml`, with the versions
 that `beets-manager doctor` prints, so that doctor reports them as tested.
 
-`typings/` contains stubs that correct the beets and pytest-benchmark annotations a
+`types/` contains stubs that correct the beets and pytest-benchmark annotations a
 type checker cannot read; each names the package version it mirrors.

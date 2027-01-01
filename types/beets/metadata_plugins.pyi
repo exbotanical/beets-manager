@@ -2,7 +2,7 @@
 # takes *args and **kwargs in each plugin's __init__ (beets/metadata_plugins.py:199,
 # :365), which type checkers read as arguments of unknown type, and its plugins
 # subclass the BeetsPlugin of beets/plugins.py, whose listeners
-# typings/beets/plugins.pyi corrects.
+# types/beets/plugins.pyi corrects.
 
 from abc import abstractmethod
 from collections.abc import Iterable, Sequence

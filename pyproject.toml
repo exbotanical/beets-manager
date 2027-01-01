@@ -123,7 +123,7 @@ typeCheckingMode = "all"
 pythonVersion = "3.14"
 include = ["src", "tests", "scripts", "hatch_build.py"]
 # Corrected types for beets modules whose annotations type checkers cannot read.
-stubPath = "typings"
+stubPath = "types"
 executionEnvironments = [
   { root = "src/beets_manager/adapters/beets", reportAny = "none" },
 ]
