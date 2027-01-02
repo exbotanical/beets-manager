@@ -1,51 +1,41 @@
 import { describe, expect, it } from 'vitest'
 
+// The built-in theme, which the server serves as the stylesheet of the default theme.
+import defaultTheme from '../../../../src/beets_manager/interfaces/web/appearance/default.toml?raw'
 import {
     CONTRAST_PAIRS,
     contrastRatio,
     keyHintRules,
     parseOklch,
-    tokenBlocks,
+    themeTables,
 } from '../../../src/lib/theme/contrast'
 import base from '../../../src/styles/base.css?raw'
-import instrumentPanel from '../../../src/styles/themes/instrument-panel.css?raw'
-import linerNotes from '../../../src/styles/themes/liner-notes.css?raw'
-import studio from '../../../src/styles/themes/studio.css?raw'
-import tokens from '../../../src/styles/tokens.css?raw'
+import look from '../../../src/styles/look.css?raw'
 
 import type { Oklch, TokenBlock } from '../../../src/lib/theme/contrast'
 
-const BLOCKS = tokenBlocks(tokens)
+const BLOCKS = themeTables(defaultTheme)
 
 function token(block: TokenBlock, name: string): Oklch {
     const value = block.tokens.get(name)
     if (!value) {
-        throw new Error(`${block.theme} ${block.appearance} has no --${name}`)
+        throw new Error(`default ${block.appearance} has no --${name}`)
     }
     return value
 }
 
-const reference = BLOCKS.find(
-    block => block.theme === 'studio' && block.appearance === 'dark',
-)
+const reference = BLOCKS.find(block => block.appearance === 'dark')
 
 describe('contrast', () => {
     it('gives white on black 21:1', () => {
         expect(contrastRatio(parseOklch('1 0 0'), parseOklch('0 0 0'))).toBeCloseTo(21, 2)
     })
 
-    it('reads every theme in both appearances', () => {
-        expect(BLOCKS.map(block => `${block.theme} ${block.appearance}`).sort()).toEqual([
-            'instrument_panel dark',
-            'instrument_panel light',
-            'liner_notes dark',
-            'liner_notes light',
-            'studio dark',
-            'studio light',
-        ])
+    it('reads the default theme in both appearances', () => {
+        expect(BLOCKS.map(block => block.appearance).sort()).toEqual(['dark', 'light'])
     })
 
-    it.each(BLOCKS)('$theme $appearance defines every token', block => {
+    it.each(BLOCKS)('default $appearance defines every token', block => {
         expect([...block.tokens.keys()].sort()).toEqual(
             [...(reference?.tokens.keys() ?? [])].sort(),
         )
@@ -54,7 +44,6 @@ describe('contrast', () => {
     it.each(
         BLOCKS.flatMap(block =>
             CONTRAST_PAIRS.map(([fg, bg, min]) => ({
-                theme: block.theme,
                 appearance: block.appearance,
                 fg,
                 bg,
@@ -62,14 +51,14 @@ describe('contrast', () => {
                 block,
             })),
         ),
-    )('$theme $appearance: $fg on $bg', ({ block, fg, bg, min }) => {
+    )('default $appearance: $fg on $bg', ({ block, fg, bg, min }) => {
         expect(contrastRatio(token(block, fg), token(block, bg))).toBeGreaterThanOrEqual(
             min,
         )
     })
 })
 
-const STYLESHEETS = { base, instrumentPanel, linerNotes, studio }
+const STYLESHEETS = { base, look }
 // The tokens whose contrast a pair above checks, as foreground or background: an
 // inverted button draws its key hints in its background colour.
 const CHECKED = new Set(CONTRAST_PAIRS.flatMap(([fg, bg]) => [fg, bg]))
@@ -83,9 +72,7 @@ describe('key hints', () => {
     it('are styled in every stylesheet that themes them', () => {
         expect([...new Set(rules.map(({ sheet }) => sheet))].sort()).toEqual([
             'base',
-            'instrumentPanel',
-            'linerNotes',
-            'studio',
+            'look',
         ])
     })
 

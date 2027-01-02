@@ -25,6 +25,7 @@ const SECTIONS: Readonly<Record<string, string>> = {
     'logging': 'Logging',
     'output': 'Output',
     'web': 'Web app',
+    'appearance': 'Appearance',
 }
 
 // The label of each option of an enum setting, by dotted key.
@@ -36,12 +37,6 @@ const OPTIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
         'idle': 'Idle',
     },
     'logging.level': { DEBUG: 'Debug', INFO: 'Info', WARNING: 'Warning', ERROR: 'Error' },
-    'web.theme': {
-        studio: 'Studio',
-        liner_notes: 'Liner notes',
-        instrument_panel: 'Instrument panel',
-    },
-    'web.appearance': { light: 'Light', dark: 'Dark', system_default: 'System default' },
 }
 
 /** Returns the label of an option of the enum at a dotted key, or the option itself. */

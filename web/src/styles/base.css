@@ -1,4 +1,4 @@
-/* The structure that every theme shares; each theme's stylesheet sets its look. */
+/* The structure of every page; look.css sets its look. */
 *,
 *::before,
 *::after {
@@ -150,9 +150,6 @@ input:focus-visible {
 }
 .tabs a[aria-current='page'] {
     color: var(--text);
-}
-.theme-toggle {
-    margin-left: auto;
 }
 .runstat {
     display: flex;
@@ -1518,7 +1515,7 @@ textarea.input {
     color: var(--text);
     box-shadow: 0 12px 32px -12px var(--shadow);
     -webkit-overflow-scrolling: touch;
-    /* text-3 meets 4.5:1 on the surface in every theme, as the contrast test checks. */
+    /* text-3 meets 4.5:1 on the surface in the default theme, as the contrast test checks. */
     scrollbar-width: thin;
     scrollbar-color: var(--text-3) transparent;
 }

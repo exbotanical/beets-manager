@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetJobData, GetJobErrors, GetJobResponses, GetManualData, GetManualErrors, GetManualResponses, GetQueueData, GetQueueResponses, GetSettingsData, GetSettingsResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostClearData, PostClearErrors, PostClearResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostImportData, PostImportErrors, PostImportResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostQueueData, PostQueueErrors, PostQueueResponses, PostRerunData, PostRerunErrors, PostRerunResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
+import type { GetAppearanceData, GetAppearanceResponses, GetCoverData, GetCoverErrors, GetCoverResponses, GetEventsData, GetEventsErrors, GetEventsResponses, GetFolderData, GetFolderErrors, GetFolderResponses, GetFoldersData, GetFoldersResponses, GetJobData, GetJobErrors, GetJobResponses, GetManualData, GetManualErrors, GetManualResponses, GetQueueData, GetQueueResponses, GetSettingsData, GetSettingsResponses, GetThemeCssData, GetThemeCssResponses, PostBatchData, PostBatchErrors, PostBatchResponses, PostCancelData, PostCancelErrors, PostCancelResponses, PostClearData, PostClearErrors, PostClearResponses, PostGenresData, PostGenresErrors, PostGenresResponses, PostIdentifyData, PostIdentifyErrors, PostIdentifyResponses, PostImportData, PostImportErrors, PostImportResponses, PostKnownGenresData, PostKnownGenresErrors, PostKnownGenresResponses, PostManualData, PostManualErrors, PostManualResponses, PostOverrideData, PostOverrideErrors, PostOverrideResponses, PostQueueData, PostQueueErrors, PostQueueResponses, PostRerunData, PostRerunErrors, PostRerunResponses, PostUndoData, PostUndoErrors, PostUndoResponses, PutAppearanceData, PutAppearanceErrors, PutAppearanceResponses, PutChoiceData, PutChoiceErrors, PutChoiceResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -21,9 +21,35 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 /**
  * Get Appearance
  *
- * Return the web app's theme and appearance from config.toml.
+ * Return the theme that applies, the mode, and every theme, the default first.
+ *
+ * The selection file's theme wins over appearance.theme; a selected theme that
+ * is missing or invalid gives way to the default theme.
  */
 export const getAppearance = <ThrowOnError extends boolean = false>(options?: Options<GetAppearanceData, ThrowOnError>): RequestResult<GetAppearanceResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetAppearanceResponses, unknown, ThrowOnError>({ url: '/api/appearance', ...options });
+
+/**
+ * Put Appearance
+ *
+ * Select a theme, a mode, or both, in the selection file.
+ *
+ * A theme that no file defines, or that is invalid, is refused with 422.
+ */
+export const putAppearance = <ThrowOnError extends boolean = false>(options: Options<PutAppearanceData, ThrowOnError>): RequestResult<PutAppearanceResponses, PutAppearanceErrors, ThrowOnError> => (options.client ?? client).put<PutAppearanceResponses, PutAppearanceErrors, ThrowOnError>({
+    url: '/api/appearance',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Theme Css
+ *
+ * Return the applied theme as CSS custom properties of the root element.
+ */
+export const getThemeCss = <ThrowOnError extends boolean = false>(options?: Options<GetThemeCssData, ThrowOnError>): RequestResult<GetThemeCssResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetThemeCssResponses, unknown, ThrowOnError>({ url: '/api/appearance/theme.css', ...options });
 
 /**
  * Get Folders

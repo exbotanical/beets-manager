@@ -5,9 +5,8 @@ export interface Oklch {
     h: number
 }
 
-/** The colour tokens of one theme in one appearance. */
+/** The colour tokens of one appearance of a theme, by CSS custom property name. */
 export interface TokenBlock {
-    theme: string
     appearance: string
     tokens: Map<string, Oklch>
 }
@@ -35,9 +34,9 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     ['meter-fill', 'meter-track', 3],
 ]
 
-const BLOCK =
-    /:root\[data-theme=["']?([\w-]+)["']?\]\[data-appearance=["']?(dark|light)["']?\]\s*\{([^}]*)\}/g
-const TOKEN = /--([\w-]+):\s*oklch\(([^)]*)\)/g
+// A [light] or [dark] table of a theme file, up to the next table or the end.
+const TABLE = /^\[(dark|light)\]$([\s\S]*?)(?=^\[|(?![\s\S]))/gm
+const TOKEN = /^(\w+)\s*=\s*"oklch\(([^)]*)\)"$/gm
 
 /** Reads the lightness, chroma, and hue of an `oklch()` argument; an alpha after `/` is ignored. */
 export function parseOklch(value: string): Oklch {
@@ -68,14 +67,16 @@ export function contrastRatio(fg: Oklch, bg: Oklch): number {
     return (hi + 0.05) / (lo + 0.05)
 }
 
-/** Returns each theme × appearance block of a token stylesheet with its colour tokens. */
-export function tokenBlocks(css: string): TokenBlock[] {
-    return [...css.matchAll(BLOCK)].map(([, theme = '', appearance = '', body = '']) => ({
-        theme,
+/**
+ * Returns each appearance table of a theme file with its `oklch()` colours, each named
+ * by its CSS custom property without the leading `--`.
+ */
+export function themeTables(toml: string): TokenBlock[] {
+    return [...toml.matchAll(TABLE)].map(([, appearance = '', body = '']) => ({
         appearance,
         tokens: new Map(
-            [...body.matchAll(TOKEN)].map(([, name = '', value = '']) => [
-                name,
+            [...body.matchAll(TOKEN)].map(([, key = '', value = '']) => [
+                key.replaceAll('_', '-'),
                 parseOklch(value),
             ]),
         ),

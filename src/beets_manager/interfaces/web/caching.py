@@ -10,10 +10,15 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # The responses that the browser keeps and asks for again with If-None-Match: the
-# folders, the queue, a job, and a cover.
-REVALIDATED = re.compile(
-    r"/api/(?:folders|queue|jobs/[0-9a-f]{32}|releases/[^/]+/cover)"
+# folders, the queue, a job, a cover, and the theme's stylesheet.
+REVALIDATED_PATHS = (
+    "folders",
+    "queue",
+    "jobs/[0-9a-f]{32}",
+    "releases/[^/]+/cover",
+    r"appearance/theme\.css",
 )
+REVALIDATED = re.compile(rf"/api/(?:{'|'.join(REVALIDATED_PATHS)})")
 REVALIDATE = "no-cache"
 
 

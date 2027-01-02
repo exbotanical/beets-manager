@@ -10,27 +10,27 @@ function trigger(page: Page, name: string) {
 
 test.beforeEach(async ({ page, server }) => {
     await page.goto(server.url('/settings'))
-    await expect(page.locator('[id="web.theme"]')).toBeVisible()
+    await expect(page.locator('[id="web.port"]')).toBeVisible()
 })
 
 test('a collapsed section stays collapsed after a reload', async ({ page }) => {
-    const theme = page.locator('[id="web.theme"]')
+    const port = page.locator('[id="web.port"]')
     const replaced = page.locator('[id="paths.replaced"]')
     await trigger(page, 'Web app [web]').click()
-    await expect(theme).toBeHidden()
+    await expect(port).toBeHidden()
     await page.reload()
     await expect(replaced).toBeVisible()
-    await expect(theme).toBeHidden()
+    await expect(port).toBeHidden()
     await trigger(page, 'Web app [web]').click()
-    await expect(theme).toBeVisible()
+    await expect(port).toBeVisible()
     await page.reload()
-    await expect(theme).toBeVisible()
+    await expect(port).toBeVisible()
 })
 
 test('Collapse all and Expand all set every section, and a reload keeps it', async ({
     page,
 }) => {
-    const fields = page.locator('[id="web.theme"], [id="paths.replaced"]')
+    const fields = page.locator('[id="web.port"], [id="paths.replaced"]')
     await page.getByTestId('collapse-all').click()
     await expect(page.locator('.setting')).toHaveCount(0)
     await page.reload()
@@ -45,11 +45,11 @@ test('Collapse all and Expand all set every section, and a reload keeps it', asy
 })
 
 test('the save bar counts an edit and its section shows it unsaved', async ({ page }) => {
-    await page.locator('[id="web.theme"]').selectOption('liner_notes')
+    await page.locator('[id="logging.level"]').selectOption('WARNING')
     await expect(page.getByTestId('savebar')).toContainText('1 unsaved change')
-    await expect(page.getByTestId('section-web').locator('.count-tag')).toContainText([
-        '1 unsaved',
-    ])
+    await expect(page.getByTestId('section-logging').locator('.count-tag')).toContainText(
+        ['1 unsaved'],
+    )
     await page.getByRole('button', { name: 'Discard', exact: true }).click()
     await expect(page.getByTestId('savebar')).toContainText('No unsaved changes')
 })
@@ -115,13 +115,11 @@ test('a save drops an added target without values and keeps the saved edit', asy
         .getByRole('button', { name: 'Add', exact: true })
         .click()
     await expect(page.locator('[id="share.targets.m21.root"]')).toBeVisible()
-    await page.locator('[id="web.theme"]').selectOption('liner_notes')
+    await page.locator('[id="logging.level"]').selectOption('WARNING')
     await save(page)
     await expect(page.locator('[id="share.targets.m21.root"]')).toHaveCount(0)
-    await expect(page.locator('[id="web.theme"]')).toHaveValue('liner_notes')
-    expect(await readFile(server.configFile, 'utf8')).toMatch(
-        /^\s*theme = "liner_notes"$/m,
-    )
+    await expect(page.locator('[id="logging.level"]')).toHaveValue('WARNING')
+    expect(await readFile(server.configFile, 'utf8')).toMatch(/^\s*level = "WARNING"$/m)
 })
 
 test('an added device is saved to config.toml, and Remove and Save remove it', async ({

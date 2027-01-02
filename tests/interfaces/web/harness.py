@@ -18,6 +18,7 @@ from beets_manager.common.errors import EditorError
 from beets_manager.core.config.store import SettingsStore
 from beets_manager.interfaces.cli.commands.import_ import import_releases
 from beets_manager.interfaces.web.app import create_app
+from beets_manager.interfaces.web.appearance.selection import SelectionFile
 from beets_manager.interfaces.web.contexts import Unanswered, log_console
 from beets_manager.interfaces.web.labels import release_key
 from beets_manager.interfaces.web.models import PLANNING_STATES
@@ -240,7 +241,18 @@ class WebHarness:
             worker_count(settings.load().resources),
         )
         _ = self.env.resources.callback(queue.close)
-        return Services(runtime, factory, self.control, queue, settings, PORT)
+        dirs = self.harness.dirs
+        selection = SelectionFile(dirs.appearance_selection)
+        return Services(
+            runtime,
+            factory,
+            self.control,
+            queue,
+            settings,
+            PORT,
+            selection,
+            dirs.themes,
+        )
 
     def app(self, services: Services) -> FastAPI:
         return create_app(

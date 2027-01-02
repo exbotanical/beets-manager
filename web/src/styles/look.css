@@ -1,5 +1,6 @@
-/* Studio: surface ladder, hairlines, one accent, chrome dimmed below content. */
-:root[data-theme='studio'] {
+/* The look of every theme: surface ladder, hairlines, one accent, chrome dimmed below
+   content. The attribute selector keeps these rules above base.css in specificity. */
+:root[data-appearance] {
     body {
         font-size: 13.5px;
         letter-spacing: -0.003em;
@@ -39,7 +40,7 @@
     }
     .runstat .lamp {
         background: var(--accent);
-        animation: studio-pulse 2.4s ease-in-out infinite;
+        animation: lamp-pulse 2.4s ease-in-out infinite;
     }
 
     .panel {
@@ -187,7 +188,7 @@
     }
     .state-badge[data-tone='active'] .lamp {
         background: var(--accent);
-        animation: studio-pulse 2.4s ease-in-out infinite;
+        animation: lamp-pulse 2.4s ease-in-out infinite;
     }
     .state-detail {
         font-size: 12.5px;
@@ -357,7 +358,7 @@
     }
 }
 
-@keyframes studio-pulse {
+@keyframes lamp-pulse {
     50% {
         box-shadow: 0 0 0 4px var(--accent-weak);
     }

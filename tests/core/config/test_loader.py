@@ -5,11 +5,9 @@ from music_manager_runtime.errors import ConfigError
 
 from beets_manager.core.config.loader import load_settings
 from beets_manager.core.config.model import (
-    Appearance,
     LinkKind,
     Settings,
     ShareTarget,
-    Theme,
 )
 
 
@@ -157,8 +155,11 @@ def test_ignore_entries_accept_globs_and_home_paths(
         "[import]\nshare_on_import = 2\n",
         '[resources]\nio_class = "realtime"\n',
         "[check\n",
-        '[web]\ntheme = "material"\n',
-        '[web]\nappearance = "auto"\n',
+        '[web]\ntheme = "default"\n',
+        '[appearance]\ntheme = "Dracula"\n',
+        '[appearance]\ntheme = "-dracula"\n',
+        '[appearance]\nthemes_dir = "themes"\n',
+        '[appearance]\nmode = "dark"\n',
     ],
 )
 def test_invalid_config_raises(tmp_path: Path, text: str) -> None:
@@ -217,35 +218,25 @@ def test_missing_explicit_file_raises(tmp_path: Path) -> None:
         _ = load_settings(tmp_path / "absent.toml")
 
 
-def test_the_web_defaults_are_no_folder_port_8338_studio_and_system_default() -> None:
+def test_the_web_defaults_are_no_folder_port_8338_and_host_beets_manager() -> None:
     web = load_settings(None).web
-    assert (web.folder, web.port, web.host, web.theme, web.appearance) == (
-        None,
-        8338,
-        "beets-manager",
-        Theme.STUDIO,
-        Appearance.SYSTEM_DEFAULT,
-    )
+    assert (web.folder, web.port, web.host) == (None, 8338, "beets-manager")
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        (
-            '[web]\ntheme = "liner_notes"\nappearance = "dark"\n',
-            (Theme.LINER_NOTES, Appearance.DARK),
-        ),
-        (
-            '[web]\ntheme = "instrument_panel"\nappearance = "light"\n',
-            (Theme.INSTRUMENT_PANEL, Appearance.LIGHT),
-        ),
-    ],
-)
-def test_a_theme_and_an_appearance_load(
-    tmp_path: Path, text: str, expected: tuple[Theme, Appearance]
+def test_the_appearance_defaults_are_the_default_theme_and_no_themes_dir() -> None:
+    appearance = load_settings(None).appearance
+    assert (appearance.theme, appearance.themes_dir) == ("default", None)
+
+
+def test_a_theme_and_a_themes_dir_load_with_the_home_directory_expanded(
+    tmp_path: Path,
 ) -> None:
-    web = load_settings(_write(tmp_path, text)).web
-    assert (web.theme, web.appearance) == expected
+    text = '[appearance]\ntheme = "dracula_2"\nthemes_dir = "~/themes"\n'
+    appearance = load_settings(_write(tmp_path, text)).appearance
+    assert (appearance.theme, appearance.themes_dir) == (
+        "dracula_2",
+        Path.home() / "themes",
+    )
 
 
 def test_the_web_folder_expands_the_home_directory(tmp_path: Path) -> None:

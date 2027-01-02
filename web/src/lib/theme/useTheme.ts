@@ -1,23 +1,25 @@
-import type { ComputedRef, Ref } from 'vue'
+import type { Ref } from 'vue'
 
-import { computed, onScopeDispose, ref, watchEffect } from 'vue'
+import { computed, onScopeDispose, ref, watch, watchEffect } from 'vue'
 
-import { APPEARANCE_KEY, DEFAULT_THEME, resolveScheme, storedScheme } from './appearance'
+import { resolveScheme } from './appearance'
 
-import type { AppearanceView } from '../../api/generated/types.gen'
-import type { ColorScheme, DarkPreference } from './appearance'
+import type { Appearance } from '../../queries/appearance'
+import type { DarkPreference } from './appearance'
+
+/** The path of the applied theme's stylesheet, below the page's base URL. */
+export const THEME_SHEET = 'api/appearance/theme.css'
 
 /**
- * Sets the theme and colour scheme on `root` from config.toml, this browser's stored
- * choice, and the system preference; `toggle` stores the opposite scheme in this browser.
+ * Sets `data-appearance` on `root` from the mode and the system preference, and
+ * points `sheet` at the stylesheet again each time its entity tag changes.
  */
 export function useTheme(
-    config: Readonly<Ref<AppearanceView | undefined>>,
+    appearance: Readonly<Ref<Appearance | undefined>>,
     preference: DarkPreference,
-    storage: Pick<Storage, 'getItem' | 'setItem'>,
     root: HTMLElement,
-): { scheme: ComputedRef<ColorScheme>; toggle: () => void } {
-    const override = ref(storedScheme(storage))
+    sheet: HTMLLinkElement | null,
+): void {
     const prefersDark = ref(preference.dark)
     const unwatch = preference.watch(dark => {
         prefersDark.value = dark
@@ -25,22 +27,17 @@ export function useTheme(
     onScopeDispose(unwatch)
 
     const scheme = computed(() =>
-        resolveScheme(
-            config.value?.appearance ?? 'system_default',
-            override.value,
-            prefersDark.value,
-        ),
+        resolveScheme(appearance.value?.view.mode ?? 'system', prefersDark.value),
     )
     watchEffect(() => {
-        root.dataset.theme = config.value?.theme ?? DEFAULT_THEME
         root.dataset.appearance = scheme.value
     })
-
-    function toggle(): void {
-        const next: ColorScheme = scheme.value === 'dark' ? 'light' : 'dark'
-        storage.setItem(APPEARANCE_KEY, next)
-        override.value = next
-    }
-
-    return { scheme, toggle }
+    watch(
+        () => appearance.value?.sheetTag ?? null,
+        (tag, loaded) => {
+            if (sheet && tag !== null && loaded !== null && tag !== loaded) {
+                sheet.href = `${THEME_SHEET}?tag=${encodeURIComponent(tag)}`
+            }
+        },
+    )
 }

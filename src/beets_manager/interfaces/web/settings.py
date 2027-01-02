@@ -13,7 +13,6 @@ from beets_manager.core.config.store import (
     SettingProblem,
 )
 from beets_manager.interfaces.web.models import (
-    AppearanceView,
     Empty,
     PrimedGenres,
     SettingProblemView,
@@ -44,12 +43,6 @@ def settings_router(services: Services) -> APIRouter:
         effective, user = store.raw()
         schema = Settings.model_json_schema(by_alias=True)
         return SettingsView(settings_schema=schema, effective=effective, user=user)
-
-    @router.get("/api/appearance")
-    def get_appearance() -> AppearanceView:
-        """Return the web app's theme and appearance from config.toml."""
-        web = store.load().web
-        return AppearanceView(theme=web.theme, appearance=web.appearance)
 
     @router.put(
         "/api/settings",

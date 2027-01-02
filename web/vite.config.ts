@@ -29,8 +29,7 @@ export default defineConfig({
     test: {
         environment: 'happy-dom',
         include: ['test/**/*.test.ts'],
-        // The contrast test reads the token and theme stylesheets, which Vitest
-        // otherwise empties.
-        css: { include: [/\/styles\/(?:tokens|base|themes\/[\w-]+)\.css/] },
+        // The contrast test reads the stylesheets, which Vitest otherwise empties.
+        css: { include: [/\/styles\/(?:base|look|tokens)\.css/] },
     },
 })

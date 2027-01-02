@@ -5,16 +5,38 @@ export type ClientOptions = {
 };
 
 /**
- * Appearance
+ * AppearanceMode
+ *
+ * Which appearance of a theme applies: the system's preference, light, or dark.
  */
-export type Appearance = 'light' | 'dark' | 'system_default';
+export type AppearanceMode = 'system' | 'light' | 'dark';
+
+/**
+ * AppearanceUpdate
+ */
+export type AppearanceUpdate = {
+    mode?: AppearanceMode | null;
+    /**
+     * Theme
+     */
+    theme?: string | null;
+};
 
 /**
  * AppearanceView
+ *
+ * The theme that applies, the mode, and every theme, the default first.
  */
 export type AppearanceView = {
-    appearance: Appearance;
-    theme: Theme;
+    mode: AppearanceMode;
+    /**
+     * Theme
+     */
+    theme: string;
+    /**
+     * Themes
+     */
+    themes: Array<ThemeView>;
 };
 
 /**
@@ -1807,9 +1829,39 @@ export type TagsAfterStreamView = {
 };
 
 /**
- * Theme
+ * ThemeView
+ *
+ * A theme: its ID, name, and appearances, and its reasons and warnings.
+ *
+ * ``error`` says why an invalid theme is invalid; ``warnings`` names each key of
+ * an appearance table that a valid theme ignores.
  */
-export type Theme = 'studio' | 'liner_notes' | 'instrument_panel';
+export type ThemeView = {
+    /**
+     * Appearances
+     */
+    appearances: Array<'light' | 'dark'>;
+    /**
+     * Error
+     */
+    error: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Valid
+     */
+    valid: boolean;
+    /**
+     * Warnings
+     */
+    warnings: Array<string>;
+};
 
 export type TomlTable = {
     [key: string]: TomlValue;
@@ -1945,6 +1997,47 @@ export type GetAppearanceResponses = {
 };
 
 export type GetAppearanceResponse = GetAppearanceResponses[keyof GetAppearanceResponses];
+
+export type PutAppearanceData = {
+    body: AppearanceUpdate;
+    path?: never;
+    query?: never;
+    url: '/api/appearance';
+};
+
+export type PutAppearanceErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PutAppearanceError = PutAppearanceErrors[keyof PutAppearanceErrors];
+
+export type PutAppearanceResponses = {
+    /**
+     * Successful Response
+     */
+    200: AppearanceView;
+};
+
+export type PutAppearanceResponse = PutAppearanceResponses[keyof PutAppearanceResponses];
+
+export type GetThemeCssData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/appearance/theme.css';
+};
+
+export type GetThemeCssResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type GetThemeCssResponse = GetThemeCssResponses[keyof GetThemeCssResponses];
 
 export type GetFoldersData = {
     body?: never;

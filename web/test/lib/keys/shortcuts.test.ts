@@ -44,7 +44,6 @@ describe('shortcutOf', () => {
         ['A', 'select-matching'],
         ['i', 'import-selected'],
         ['I', 'import-all'],
-        ['D', 'toggle-appearance'],
     ])('%s is %s', (key, shortcut) => {
         expect(press(key)).toBe(shortcut)
     })

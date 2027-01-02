@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from beets_manager.interfaces.web.appearance.routes import appearance_router
 from beets_manager.interfaces.web.caching import EntityTags
 from beets_manager.interfaces.web.covers import covers_router
 from beets_manager.interfaces.web.folders import folders_router
@@ -69,6 +70,7 @@ def create_app(
     app.include_router(folders_router(services))
     app.include_router(jobs_router(services))
     app.include_router(settings_router(services))
+    app.include_router(appearance_router(services))
     app.include_router(covers_router(services))
     app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
     index = static / "index.html"

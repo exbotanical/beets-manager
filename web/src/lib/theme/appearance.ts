@@ -1,10 +1,6 @@
-import type { Appearance, Theme } from '../../api/generated/types.gen'
+import type { AppearanceMode } from '../../api/generated/types.gen'
 
 export type ColorScheme = 'dark' | 'light'
-
-/** The local-storage key of this browser's light or dark choice. */
-export const APPEARANCE_KEY = 'beets-manager.appearance'
-export const DEFAULT_THEME: Theme = 'studio'
 
 /** The operating system's colour preference, and its changes. */
 export interface DarkPreference {
@@ -12,27 +8,10 @@ export interface DarkPreference {
     watch: (listener: (dark: boolean) => void) => () => void
 }
 
-export function isColorScheme(value: null | string): value is ColorScheme {
-    return value === 'light' || value === 'dark'
-}
-
-/** Returns this browser's stored choice, or null when it has none. */
-export function storedScheme(storage: Pick<Storage, 'getItem'>): ColorScheme | null {
-    const value = storage.getItem(APPEARANCE_KEY)
-    return isColorScheme(value) ? value : null
-}
-
-/** Returns the scheme that applies: the browser's choice, then config.toml's, then the system's. */
-export function resolveScheme(
-    appearance: Appearance,
-    stored: ColorScheme | null,
-    prefersDark: boolean,
-): ColorScheme {
-    if (stored !== null) {
-        return stored
-    }
-    if (appearance !== 'system_default') {
-        return appearance
+/** Returns the scheme that `mode` applies: its own, or the system's for `system`. */
+export function resolveScheme(mode: AppearanceMode, prefersDark: boolean): ColorScheme {
+    if (mode !== 'system') {
+        return mode
     }
     return prefersDark ? 'dark' : 'light'
 }

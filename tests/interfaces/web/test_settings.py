@@ -2,9 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from beets_manager.core.config.model import Appearance, Theme
 from beets_manager.interfaces.web.models import (
-    AppearanceView,
     JobState,
     PrimedGenres,
     SettingsRefused,
@@ -100,7 +98,10 @@ def test_a_save_that_restarts_waits_until_every_job_has_ended(web: WebHarness) -
             {"path": ["check", "max_damaged_frames"], "value": -1},
             [["check", "max_damaged_frames"]],
         ),
-        ({"path": ["web", "theme"], "value": "material"}, [["web", "theme"]]),
+        (
+            {"path": ["appearance", "theme"], "value": "Material"},
+            [["appearance", "theme"]],
+        ),
         (
             {"path": ["paths", "ignore"], "value": ["~", "relative"]},
             [["paths", "ignore", 1]],
@@ -122,59 +123,6 @@ def test_an_invalid_value_is_refused_at_its_key_and_changes_nothing(
         refused.detail != "",
         web.config_file.read_bytes(),
     ) == (422, problems, True, before)
-
-
-@pytest.mark.parametrize(
-    ("saves", "expected"),
-    [
-        ([], AppearanceView(theme=Theme.STUDIO, appearance=Appearance.SYSTEM_DEFAULT)),
-        (
-            [
-                [
-                    {"path": ["web", "theme"], "value": "liner_notes"},
-                    {"path": ["web", "appearance"], "value": "dark"},
-                ]
-            ],
-            AppearanceView(theme=Theme.LINER_NOTES, appearance=Appearance.DARK),
-        ),
-    ],
-    ids=["default", "edited"],
-)
-def test_the_appearance_is_the_config_s(
-    web: WebHarness,
-    saves: list[list[Mapping[str, object]]],
-    expected: AppearanceView,
-) -> None:
-    with web.client(web.services()) as client:
-        responses = [
-            client.put("/api/settings", json={"edits": edits}) for edits in saves
-        ]
-        appearance = AppearanceView.model_validate_json(
-            client.get("/api/appearance").content
-        )
-    saved = [
-        (response.status_code, SettingsSaved.model_validate_json(response.content))
-        for response in responses
-    ]
-    assert (saved, appearance) == (
-        [(200, SettingsSaved(restart=False))] * len(saves),
-        expected,
-    )
-
-
-def test_the_settings_schema_offers_each_theme_and_appearance(web: WebHarness) -> None:
-    with web.client(web.services()) as client:
-        view = SettingsView.model_validate_json(client.get("/api/settings").content)
-    definitions = view.settings_schema["$defs"]
-    assert isinstance(definitions, dict)
-    theme = definitions["Theme"]
-    appearance = definitions["Appearance"]
-    assert isinstance(theme, dict)
-    assert isinstance(appearance, dict)
-    assert (theme["enum"], appearance["enum"]) == (
-        ["studio", "liner_notes", "instrument_panel"],
-        ["light", "dark", "system_default"],
-    )
 
 
 def test_priming_adds_the_library_s_genres_that_are_not_denied(

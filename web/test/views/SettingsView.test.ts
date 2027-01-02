@@ -22,28 +22,28 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 const SETTINGS: Settings = {
     schema: {
         type: 'object',
-        properties: { web: { $ref: '#/$defs/WebSettings' } },
+        properties: { logging: { $ref: '#/$defs/LoggingSettings' } },
         $defs: {
-            Theme: {
+            Level: {
                 type: 'string',
-                enum: ['studio', 'liner_notes', 'instrument_panel'],
+                enum: ['INFO', 'WARNING', 'ERROR'],
             },
-            WebSettings: {
+            LoggingSettings: {
                 type: 'object',
-                properties: { theme: { $ref: '#/$defs/Theme' } },
+                properties: { level: { $ref: '#/$defs/Level' } },
             },
         },
     },
-    effective: { web: { theme: 'studio' } },
+    effective: { logging: { level: 'INFO' } },
     user: {},
 }
-// A share target with an optional device, beside the web table.
+// A share target with an optional device, beside the logging table.
 const SHARING: Settings = {
     schema: {
         type: 'object',
         properties: {
             share: { $ref: '#/$defs/Sharing' },
-            web: { $ref: '#/$defs/WebSettings' },
+            logging: { $ref: '#/$defs/LoggingSettings' },
         },
         $defs: {
             ...(isRecord(SETTINGS.schema.$defs) ? SETTINGS.schema.$defs : {}),
@@ -71,7 +71,7 @@ const SHARING: Settings = {
     },
     effective: {
         share: { targets: { soulseek: { root: '/s' } } },
-        web: { theme: 'studio' },
+        logging: { level: 'INFO' },
     },
     user: { share: { targets: { soulseek: { root: '/s' } } } },
 }
@@ -92,11 +92,24 @@ const VOCABULARY: Settings = {
     effective: { vocabulary: { known_genres: [] } },
     user: {},
 }
-const APPEARANCE: AppearanceView = { theme: 'studio', appearance: 'system_default' }
+const APPEARANCE: AppearanceView = {
+    theme: 'default',
+    mode: 'system',
+    themes: [
+        {
+            id: 'default',
+            name: 'Default',
+            appearances: ['light', 'dark'],
+            valid: true,
+            error: null,
+            warnings: [],
+        },
+    ],
+}
 
 const REFUSED: SettingsRefused = {
-    detail: 'config.toml: web.theme: input should be studio',
-    problems: [{ path: ['web', 'theme'], message: 'Input should be studio' }],
+    detail: 'config.toml: logging.level: input should be INFO',
+    problems: [{ path: ['logging', 'level'], message: 'Input should be INFO' }],
 }
 
 /** Answers the settings and appearance GETs and the settings PUT; records each request. */
@@ -161,32 +174,32 @@ describe('SettingsView', () => {
             global: { plugins: [createPinia(), PiniaColada] },
         })
         await flushPromises()
-        await wrapper.get('[id="web.theme"]').setValue('liner_notes')
+        await wrapper.get('[id="logging.level"]').setValue('WARNING')
         await wrapper.get('form').trigger('submit')
         await flushPromises()
         const refused = [
             wrapper.get('.savebar [role=alert]').text(),
-            wrapper.get('[data-test="setting-web.theme"] .setting-errors').text(),
-            wrapper.get('[data-test=section-web] [data-test=section-errors]').text(),
+            wrapper.get('[data-test="setting-logging.level"] .setting-errors').text(),
+            wrapper.get('[data-test=section-logging] [data-test=section-errors]').text(),
         ]
         const discard = wrapper
             .findAll('.savebar button')
             .find(button => button.text() === 'Discard')
         await discard?.trigger('click')
         expect([refused, wrapper.find('.setting-errors').exists()]).toEqual([
-            [REFUSED.detail, 'Input should be studio', '1 error'],
+            [REFUSED.detail, 'Input should be INFO', '1 error'],
             false,
         ])
         wrapper.unmount()
     })
 
-    it('saves a theme and fetches the appearance again', async () => {
+    it('saves a setting and fetches the appearance again', async () => {
         const requests = serving()
         const wrapper = mount(Shell, {
             global: { plugins: [createPinia(), PiniaColada] },
         })
         await flushPromises()
-        await wrapper.get('[id="web.theme"]').setValue('liner_notes')
+        await wrapper.get('[id="logging.level"]').setValue('WARNING')
         await wrapper.get('form').trigger('submit')
         await flushPromises()
         const put = requests.findIndex(request => request.startsWith('PUT'))
@@ -194,7 +207,7 @@ describe('SettingsView', () => {
             requests[put],
             requests.slice(put + 1).includes('GET /api/appearance'),
         ]).toEqual([
-            'PUT /api/settings {"edits":[{"path":["web","theme"],"value":"liner_notes"}]}',
+            'PUT /api/settings {"edits":[{"path":["logging","level"],"value":"WARNING"}]}',
             true,
         ])
         wrapper.unmount()
@@ -240,7 +253,7 @@ describe('SettingsView', () => {
         const add = wrapper.findAll('button').find(button => button.text() === 'Add')
         await add?.trigger('click')
         const added = wrapper.find('[id="share.targets.m21.root"]').exists()
-        await wrapper.get('[id="web.theme"]').setValue('liner_notes')
+        await wrapper.get('[id="logging.level"]').setValue('WARNING')
         await wrapper.get('form').trigger('submit')
         await flushPromises()
         expect([
@@ -251,7 +264,7 @@ describe('SettingsView', () => {
             true,
             false,
             [
-                'PUT /api/settings {"edits":[{"path":["web","theme"],"value":"liner_notes"}]}',
+                'PUT /api/settings {"edits":[{"path":["logging","level"],"value":"WARNING"}]}',
             ],
         ])
         wrapper.unmount()
@@ -263,9 +276,9 @@ describe('SettingsView', () => {
             global: { plugins: [createPinia(), PiniaColada] },
         })
         await flushPromises()
-        await wrapper.get('[id="web.theme"]').setValue('liner_notes')
+        await wrapper.get('[id="logging.level"]').setValue('WARNING')
         const edited = [
-            wrapper.get('[data-test=section-web] .count-tag').text(),
+            wrapper.get('[data-test=section-logging] .count-tag').text(),
             wrapper.get('.savebar-count').text(),
         ]
         const discard = wrapper
@@ -275,8 +288,8 @@ describe('SettingsView', () => {
         expect([
             edited,
             wrapper.get('.savebar-count').text(),
-            wrapper.get<HTMLSelectElement>('[id="web.theme"]').element.value,
-        ]).toEqual([['1 unsaved', '1 unsaved change'], 'No unsaved changes', 'studio'])
+            wrapper.get<HTMLSelectElement>('[id="logging.level"]').element.value,
+        ]).toEqual([['1 unsaved', '1 unsaved change'], 'No unsaved changes', 'INFO'])
         wrapper.unmount()
     })
 

@@ -1,27 +1,66 @@
 {
   "components": {
     "schemas": {
-      "Appearance": {
+      "AppearanceMode": {
+        "description": "Which appearance of a theme applies: the system's preference, light, or dark.",
         "enum": [
+          "system",
           "light",
-          "dark",
-          "system_default"
+          "dark"
         ],
-        "title": "Appearance",
+        "title": "AppearanceMode",
         "type": "string"
       },
-      "AppearanceView": {
+      "AppearanceUpdate": {
+        "additionalProperties": false,
         "properties": {
-          "appearance": {
-            "$ref": "#/components/schemas/Appearance"
+          "mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppearanceMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "theme": {
-            "$ref": "#/components/schemas/Theme"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          }
+        },
+        "title": "AppearanceUpdate",
+        "type": "object"
+      },
+      "AppearanceView": {
+        "description": "The theme that applies, the mode, and every theme, the default first.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AppearanceMode"
+          },
+          "theme": {
+            "title": "Theme",
+            "type": "string"
+          },
+          "themes": {
+            "items": {
+              "$ref": "#/components/schemas/ThemeView"
+            },
+            "title": "Themes",
+            "type": "array"
           }
         },
         "required": [
           "theme",
-          "appearance"
+          "mode",
+          "themes"
         ],
         "title": "AppearanceView",
         "type": "object"
@@ -2974,14 +3013,61 @@
         "title": "TagsAfterStreamView",
         "type": "object"
       },
-      "Theme": {
-        "enum": [
-          "studio",
-          "liner_notes",
-          "instrument_panel"
+      "ThemeView": {
+        "description": "A theme: its ID, name, and appearances, and its reasons and warnings.\n\n``error`` says why an invalid theme is invalid; ``warnings`` names each key of\nan appearance table that a valid theme ignores.",
+        "properties": {
+          "appearances": {
+            "items": {
+              "enum": [
+                "light",
+                "dark"
+              ],
+              "type": "string"
+            },
+            "title": "Appearances",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "appearances",
+          "valid",
+          "error",
+          "warnings"
         ],
-        "title": "Theme",
-        "type": "string"
+        "title": "ThemeView",
+        "type": "object"
       },
       "TomlTable": {
         "additionalProperties": {
@@ -3189,7 +3275,7 @@
   "paths": {
     "/api/appearance": {
       "get": {
-        "description": "Return the web app's theme and appearance from config.toml.",
+        "description": "Return the theme that applies, the mode, and every theme, the default first.\n\nThe selection file's theme wins over appearance.theme; a selected theme that\nis missing or invalid gives way to the default theme.",
         "operationId": "get_appearance",
         "responses": {
           "200": {
@@ -3204,6 +3290,58 @@
           }
         },
         "summary": "Get Appearance"
+      },
+      "put": {
+        "description": "Select a theme, a mode, or both, in the selection file.\n\nA theme that no file defines, or that is invalid, is refused with 422.",
+        "operationId": "put_appearance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppearanceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppearanceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Appearance"
+      }
+    },
+    "/api/appearance/theme.css": {
+      "get": {
+        "description": "Return the applied theme as CSS custom properties of the root element.",
+        "operationId": "get_theme_css",
+        "responses": {
+          "200": {
+            "content": {
+              "text/css": {}
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Theme Css"
       }
     },
     "/api/folders": {

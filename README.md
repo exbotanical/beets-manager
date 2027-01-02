@@ -56,19 +56,20 @@ global `--config PATH` names; a missing file means the defaults. Every default i
 in `src/beets_manager/core/config/defaults.toml`, and a user file replaces any of
 them. An invalid file stops every command with exit code 2.
 
-| Table                  | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in), `device` (an Android device over USB that receives a copy of the root; see [Devices](#devices)); the Sharing section describes targets                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`, `group_release_limit` (see Metadata sources)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `transcode_disc_verification` (`true` or `false`, default `true`; see Disc verification), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`)                                                                                                                               |
-| `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, share the albums that it imported in every share target and remove the links of the albums that it replaced; the Commands section describes it)                                                                                                                                                                                                                                                                                                                              |
-| `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them), `known_genres` and `known_categories` (the genres and categories that the web app's pickers offer beside the library's, each a list or the path of a file of them; only the web app reads them)                                                                                                                                                                                                                            |
-| `[web]`                | `folder` (the folder whose releases the web app's home view lists; no default), `port` (default `8338`; a change takes effect at the next start of `serve`, and `serve --port` overrides it), `host` (the name, besides `127.0.0.1` and `localhost`, at which a browser opens the web app, such as through a proxy on port 80; a lowercase DNS name, default `beets-manager`; a change takes effect at the next start of `serve`), `theme` (`studio`, `liner_notes`, or `instrument_panel`, default `studio`), `appearance` (`light`, `dark`, or `system_default`, default `system_default`, which follows the operating system's colour preference) |
-| `[resources]`          | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `[logging]`            | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `[output]`             | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Table                  | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[paths]`              | `ignore` (paths or globs that no command scans or selects, such as the folder of a download client's partial downloads), `replaced` (where `import` moves the folder of each album that it replaces)                                                                                                                                                                                                                                                                                                                   |
+| `[share.targets.NAME]` | `links` (`symlink` or `hardlink`), `root` (the folder that the target shares albums in), `device` (an Android device over USB that receives a copy of the root; see [Devices](#devices)); the Sharing section describes targets                                                                                                                                                                                                                                                                                        |
+| `[beets]`              | `config_dir` (the beets configuration directory; unset means beets' own lookup), `disabled_plugins`                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `[lookup]`             | `musicbrainz_search_limit`, `discogs_search_limit` (unset means beets' `discogs.search_limit`), `stop_after_source_errors`, `group_release_limit` (see Metadata sources)                                                                                                                                                                                                                                                                                                                                               |
+| `[check]`              | `audio_extensions`, `image_extensions`, `note_extensions`, `lossless_codecs`, `audio_content_pattern`, `image_content_pattern`, `band_edges_hz`, `cutoff_drop_db`, `transcode_max_share` (see Plans), `transcode_disc_verification` (`true` or `false`, default `true`; see Disc verification), `audible_dbfs`, `min_sample_rate_hz`, `max_damaged_frames`, `signature_max_age_days`, `malware_parallel_scans` (the clamdscan processes that run at once, at most `workers`; keep it at or below clamd's `MaxThreads`) |
+| `[import]`             | `image_types` (MIME type of each image kept, and the extension it gets), `share_on_import` (`true` or `false`, default `true`: after an `import` that imports an album, share the albums that it imported in every share target and remove the links of the albums that it replaced; the Commands section describes it)                                                                                                                                                                                                |
+| `[vocabulary]`         | `category_names` (each genre that names a category, and that category; `import` drops such a genre from its proposals), `denied_genres` (the genres that `import` never proposes: a list, or the path of a file of them), `known_genres` and `known_categories` (the genres and categories that the web app's pickers offer beside the library's, each a list or the path of a file of them; only the web app reads them)                                                                                              |
+| `[web]`                | `folder` (the folder whose releases the web app's home view lists; no default), `port` (default `8338`; a change takes effect at the next start of `serve`, and `serve --port` overrides it), `host` (the name, besides `127.0.0.1` and `localhost`, at which a browser opens the web app, such as through a proxy on port 80; a lowercase DNS name, default `beets-manager`; a change takes effect at the next start of `serve`)                                                                                      |
+| `[appearance]`         | `theme` (the web app's theme while the selection file names none; default `default`), `themes_dir` (the folder of the custom themes; default `$XDG_CONFIG_HOME/beets-manager/themes`); see [Appearance and themes](#appearance-and-themes)                                                                                                                                                                                                                                                                             |
+| `[resources]`          | `workers` (0 means one per physical core), `nice`, `io_class`                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `[logging]`            | `level`, `max_bytes`, `backup_count`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `[output]`             | `heartbeat_seconds` (the interval of progress lines when stderr is not a terminal or `TERM` is `dumb`)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Paths may start with `~`; every other path must be absolute.
 
@@ -934,8 +935,8 @@ overrides that it recorded.
 
 These steps start the web app:
 
-1. Set `web.folder` in config.toml to the folder of the downloads, and optionally
-   `web.theme` and `web.appearance` (see [Configuration](#configuration)).
+1. Set `web.folder` in config.toml to the folder of the downloads (see
+   [Configuration](#configuration)).
 2. Run `beets-manager serve`, or install the systemd user unit at the end of this
    section and run `loginctl enable-linger`.
 3. Open `http://127.0.0.1:8338/`, or the port that `web.port` sets. To open it at
@@ -1008,14 +1009,10 @@ Review selected, Import N into library, and Queue this folder show their names; 
 other action is an icon whose name shows in a tooltip on hover and on focus, as the
 keys of each shortcut do.
 
-The pages use the theme that `web.theme` names, in the appearance that
-`web.appearance` names; Settings changes either, and a save applies it at once.
-The Appearance button and Shift+D switch between light and dark in the current
-browser only: the choice is stored in the browser's local storage under
-`beets-manager.appearance`, replaces `web.appearance` in that browser, and is never
-written to config.toml. Each row shows the release's cover: the first image file
-of the release folder, by the names `cover`, `folder`, and `front`, then any other
-name, whose content is a JPEG, PNG, or WebP image. The server names it by the
+The pages use the theme and the mode that
+[Appearance and themes](#appearance-and-themes) describes. Each row shows the
+release's cover: the first image file of the release folder, by the names `cover`,
+`folder`, and `front`, then any other name, whose content is a JPEG, PNG, or WebP image. The server names it by the
 release ID alone, reads no file outside the release folder, sends the type that the
 content shows, and refuses other origins' pages. Keys: `/` filters; `j` and `k`
 move; `x` selects; Shift+X selects the range; Enter opens the detail beside the
@@ -1190,6 +1187,225 @@ To run the server at login and keep it running without a session, install a
 systemd user unit that runs `%h/.local/bin/beets-manager serve` with
 `Restart=on-failure`, and run `loginctl enable-linger`.
 
+## Appearance and themes
+
+The web app draws its pages with one theme in one of two appearances, light and
+dark. The built-in theme has the ID `default`; each custom theme is a TOML file in
+the themes folder.
+
+### Theme files
+
+A custom theme is the file `ID.toml` in the themes folder. Its ID is the file name
+without `.toml`: lowercase letters, digits, `_`, and `-`, starting with a letter or
+a digit. The ID `default` belongs to the built-in theme. The file has these keys:
+
+| Key       | Value                                                                     |
+| --------- | ------------------------------------------------------------------------- |
+| `name`    | The name that Settings shows; required, a string that is not empty        |
+| `[light]` | The colours of the light appearance                                       |
+| `[dark]`  | The colours of the dark appearance                                        |
+| `[style]` | The fonts, the corner radii, and the case and spacing of labels; optional |
+
+A theme needs `[light]`, `[dark]`, or both. A theme with both uses the table of the
+mode's appearance. A theme with one table uses it in every mode, and the browser
+draws its own controls, such as scrollbars, in that table's appearance.
+
+Each colour is a CSS colour: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`,
+`hsl()`, or `oklch()`, whose three components are separated by spaces or by commas,
+with an optional alpha. Each key sets the CSS custom property `--` and the key with
+each `_` replaced by `-`: `surface_2` sets `--surface-2`.
+
+Each appearance table must set these colours:
+
+| Key            | What it colours                                                                       |
+| -------------- | ------------------------------------------------------------------------------------- |
+| `bg`           | The page, and the filter, picker, and list fields                                     |
+| `surface`      | Panels, cards, and the table                                                          |
+| `surface_2`    | Buttons, a hovered row, the selection's bar, and the current tab                      |
+| `surface_3`    | A hovered button, chips, key hints, and switches                                      |
+| `line`         | Borders and the lines between rows                                                    |
+| `line_strong`  | The border of a hovered button, and dashed outlines                                   |
+| `text`         | Body text                                                                             |
+| `text_2`       | Labels, tabs, and quiet buttons                                                       |
+| `text_3`       | Column headings, metadata, and key hints                                              |
+| `accent`       | Primary buttons, checked switches and checkboxes, busy lamps, and the open row's edge |
+| `accent_text`  | Text and key hints on `accent`                                                        |
+| `accent_ink`   | Accent text on a surface, such as the unsaved count                                   |
+| `accent_weak`  | A highlighted option, accent tags, and the pulse of a busy lamp                       |
+| `ok`           | A passed state's lamp and ok tags                                                     |
+| `ok_weak`      | The background of ok tags                                                             |
+| `warn`         | A warning state's lamp, warn tags, and the not UTF-8 badge                            |
+| `warn_weak`    | The background of warn tags                                                           |
+| `danger`       | A failed state and check, its lamp, errors, and danger tags                           |
+| `danger_weak`  | The background of danger tags                                                         |
+| `focus`        | The outline of the focused control                                                    |
+| `shadow`       | The shadows of tooltips, lists of options, dialogs, and the save bar                  |
+| `control_line` | The border of a form control; beets-manager draws nothing with it, and requires it    |
+
+Each appearance table may set these colours; each that it omits takes the value of
+the colour in the second column:
+
+| Key           | Omitted, it is | What it colours                                  |
+| ------------- | -------------- | ------------------------------------------------ |
+| `add_bg`      | `ok_weak`      | An added row of Show all changes                 |
+| `add_ink`     | `ok`           | The text of an added row                         |
+| `del_bg`      | `danger_weak`  | A removed row of Show all changes                |
+| `del_ink`     | `danger`       | The text of a removed row                        |
+| `chg_bg`      | `warn_weak`    | A changed row of Show all changes                |
+| `chg_ink`     | `warn`         | The text of a changed row                        |
+| `meter_track` | `surface_3`    | The track of a progress meter                    |
+| `meter_fill`  | `accent`       | The filled part of a progress meter              |
+| `skeleton`    | `surface_3`    | The placeholders of a view that loads            |
+| `skeleton_hi` | `surface_2`    | The highlight that moves across the placeholders |
+
+Each `[style]` key that a theme omits takes the default theme's value:
+
+| Key              | Default                                                     | What it sets                                                      |
+| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| `font_sans`      | `'Geist', ui-sans-serif, system-ui, sans-serif`             | The font of the text                                              |
+| `font_mono`      | `'Geist Mono', ui-monospace, 'DejaVu Sans Mono', monospace` | The font of paths, tag values, and keys                           |
+| `font_display`   | `var(--font-sans)`                                          | The font of the Settings and review headings                      |
+| `font_readout`   | `var(--font-mono)`                                          | The font of the readings of a detail                              |
+| `radius_1`       | `7px`                                                       | The corners of controls and tags                                  |
+| `radius_2`       | `12px`                                                      | The corners of cards, the save bar, and the review                |
+| `label_case`     | `none`                                                      | The `text-transform` of tags, segmented buttons, and check states |
+| `label_tracking` | `0`                                                         | The `letter-spacing` of the same text                             |
+
+A font is a CSS font family list: names, quoted or not, separated by commas, or a
+`var()` of another font's property, such as `var(--font-sans)`. The web app serves
+Geist, Geist Mono, Geist Pixel, and Newsreader Variable; another font must be
+installed on the computer that runs the browser. A radius is `0` or a length in
+`px`, `rem`, `em`, or `%`. `label_case` is `none`, `capitalize`, `uppercase`,
+`lowercase`, `full-width`, `full-size-kana`, or `math-auto`. `label_tracking` is
+`normal`, `0`, or a length in `px`, `rem`, or `em`.
+
+A key of `[light]` or `[dark]` that the tables above do not name is ignored,
+whatever its value, and Settings lists it as a warning on the theme, so that a theme
+file may carry further colours and a misspelt key still shows.
+
+A theme is invalid when its file is not UTF-8 or not TOML, its file name is not an
+ID or is `default.toml`, it has no `name` or neither appearance table, a table lacks
+a required colour, a value of a named key is not of its form, or it has a top-level
+key, a table, or a `[style]` key that this section does not name. Settings lists an
+invalid theme, disabled, with each reason, and the web app never applies it.
+
+### Choosing a theme
+
+Two keys of config.toml set the themes:
+
+- `[appearance] theme`, default `"default"`: the ID of the theme that applies while
+  the selection file names none.
+- `[appearance] themes_dir`, default `$XDG_CONFIG_HOME/beets-manager/themes`
+  (`~/.config/beets-manager/themes` while `XDG_CONFIG_HOME` is unset): the themes
+  folder, in which a leading `~/` is the home directory. A missing folder has no
+  custom themes.
+
+The selection file, `$XDG_STATE_HOME/beets-manager/appearance.toml`
+(`~/.local/state/beets-manager/appearance.toml` while `XDG_STATE_HOME` is unset),
+sets the theme and the mode:
+
+```toml
+theme = "ID"
+mode = "system" # or "light" or "dark"
+```
+
+Settings → Appearance writes it at each change of its Mode or Selected theme, and
+another program may write it too. A write keeps the file's other keys and comments,
+and replaces the file by renaming a temporary file over it. A file that cannot be
+read selects nothing, and a key whose value is invalid is read as absent. The file
+is in the state directory, so a config.toml kept in version control does not change
+when the theme does.
+
+The theme that applies is the selection file's `theme`, or `appearance.theme` when
+the file names none; a theme that no file defines, or that is invalid, gives way to
+`default`. The mode is the selection file's `mode`, or `system` when the file names
+none; `system` follows the operating system's colour preference. Each page reads the
+appearance again when its window gains the focus and every 30 seconds, and loads the
+theme's stylesheet again when its ETag changes, so that a change of the selection
+file or of a theme file reaches an open page without a reload.
+
+### Routes
+
+- `GET /api/appearance` answers the theme that applies, the mode, and each theme,
+  the default first:
+  `{"theme": "ID", "mode": "system", "themes": [{"id": "default", "name": "Default", "appearances": ["light", "dark"], "valid": true, "error": null, "warnings": []}]}`.
+  An invalid theme has `"valid": false`, its reasons in `error`, and no appearances;
+  `warnings` lists each ignored key of a valid theme.
+- `PUT /api/appearance` with `{"theme": "ID"}`, `{"mode": "dark"}`, or both writes
+  them to the selection file and answers as `GET` does. It refuses a theme that no
+  file defines, or that is invalid, with 422, and writes nothing.
+- `GET /api/appearance/theme.css` answers the theme that applies as CSS custom
+  properties: the `[style]` values on `:root`, and the colours of each appearance on
+  `:root[data-appearance='light']` and `:root[data-appearance='dark']`. It carries
+  `Cache-Control: no-cache` and an ETag, and answers 304 to a request whose
+  If-None-Match names the ETag.
+
+### Example theme
+
+This theme, `liner-notes.toml`, sets paper colours, square corners, a serif for
+headings, and labels in spaced capitals:
+
+```toml
+name = "Liner notes"
+
+[light]
+bg = "oklch(0.955 0.014 85)"
+surface = "oklch(0.972 0.012 85)"
+surface_2 = "oklch(0.935 0.016 85)"
+surface_3 = "oklch(0.905 0.02 85)"
+line = "oklch(0.85 0.018 80)"
+line_strong = "oklch(0.3 0.02 60)"
+text = "oklch(0.24 0.02 55)"
+text_2 = "oklch(0.4 0.02 55)"
+text_3 = "oklch(0.47 0.02 55)"
+accent = "oklch(0.45 0.13 262)"
+accent_text = "oklch(0.98 0.01 85)"
+accent_ink = "oklch(0.43 0.13 262)"
+accent_weak = "oklch(0.91 0.03 262)"
+ok = "oklch(0.44 0.09 145)"
+ok_weak = "oklch(0.92 0.03 140)"
+warn = "oklch(0.47 0.1 65)"
+warn_weak = "oklch(0.92 0.045 85)"
+danger = "oklch(0.47 0.16 27)"
+danger_weak = "oklch(0.92 0.035 30)"
+focus = "oklch(0.45 0.13 262)"
+shadow = "oklch(0.3 0.03 60 / 0.1)"
+control_line = "oklch(0.55 0.02 60)"
+meter_fill = "oklch(0.3 0.02 60)"
+
+[dark]
+bg = "oklch(0.2 0.012 60)"
+surface = "oklch(0.225 0.012 60)"
+surface_2 = "oklch(0.255 0.013 60)"
+surface_3 = "oklch(0.285 0.014 60)"
+line = "oklch(0.33 0.012 60)"
+line_strong = "oklch(0.8 0.015 85)"
+text = "oklch(0.92 0.015 85)"
+text_2 = "oklch(0.79 0.015 80)"
+text_3 = "oklch(0.71 0.015 80)"
+accent = "oklch(0.74 0.1 262)"
+accent_text = "oklch(0.18 0.02 262)"
+accent_ink = "oklch(0.79 0.09 262)"
+accent_weak = "oklch(0.32 0.05 262)"
+ok = "oklch(0.79 0.1 145)"
+ok_weak = "oklch(0.3 0.04 145)"
+warn = "oklch(0.82 0.11 80)"
+warn_weak = "oklch(0.31 0.04 80)"
+danger = "oklch(0.76 0.12 27)"
+danger_weak = "oklch(0.31 0.05 27)"
+focus = "oklch(0.79 0.09 262)"
+shadow = "oklch(0 0 0 / 0.4)"
+control_line = "oklch(0.6 0.015 80)"
+meter_fill = "oklch(0.88 0.015 85)"
+
+[style]
+font_display = "'Newsreader Variable', 'Iowan Old Style', Georgia, serif"
+radius_1 = "0"
+radius_2 = "0"
+label_case = "uppercase"
+label_tracking = "0.12em"
+```
+
 ## Disc verification
 
 When `check.transcode_disc_verification` is `true`, the default, each release that
@@ -1257,6 +1473,8 @@ requests start at least 0.5 seconds apart, as CUETools spaces them.
 | Measurement cache                | `~/.cache/beets-manager/checks.sqlite3`              |
 | Share rules, per target          | `~/.local/share/beets-manager/share/TARGET.toml`     |
 | Link record, per hardlink target | `~/.local/share/beets-manager/share/TARGET.links`    |
+| Custom themes                    | `~/.config/beets-manager/themes/ID.toml`             |
+| Selected theme and mode          | `~/.local/state/beets-manager/appearance.toml`       |
 
 Each run logs one `perf` record with its timings.
 

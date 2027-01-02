@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from beets_manager.core.albums.proposals import Relation
 from beets_manager.core.checks.checks import Severity
-from beets_manager.core.config.model import Appearance, Theme
 from beets_manager.core.config.store import EditValue
+from beets_manager.interfaces.web.appearance.selection import AppearanceMode
 
 type FolderState = Literal[
     "accepted", "failed", "stale", "pending", "skipped", "rejected"
@@ -906,6 +906,29 @@ class PrimedGenres(BaseModel):
     added: list[str]
 
 
+class ThemeView(BaseModel):
+    """A theme: its ID, name, and appearances, and its reasons and warnings.
+
+    ``error`` says why an invalid theme is invalid; ``warnings`` names each key of
+    an appearance table that a valid theme ignores.
+    """
+
+    id: str
+    name: str
+    appearances: list[Literal["light", "dark"]]
+    valid: bool
+    error: str | None
+    warnings: list[str]
+
+
 class AppearanceView(BaseModel):
-    theme: Theme
-    appearance: Appearance
+    """The theme that applies, the mode, and every theme, the default first."""
+
+    theme: str
+    mode: AppearanceMode
+    themes: list[ThemeView]
+
+
+class AppearanceUpdate(Request):
+    theme: str | None = None
+    mode: AppearanceMode | None = None

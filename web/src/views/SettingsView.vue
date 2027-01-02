@@ -4,6 +4,7 @@ import { computed, provide, ref, shallowRef } from 'vue'
 
 import { ApiError } from '../api/client'
 import { postKnownGenres, putSettings } from '../api/generated/sdk.gen'
+import AppearancePicker from '../components/settings/AppearancePicker.vue'
 import { SETTINGS_FORM } from '../components/settings/form'
 import { sectionLabel } from '../components/settings/labels'
 import { refusedProblems } from '../components/settings/problems'
@@ -217,6 +218,7 @@ function withValue(table: TomlTable, path: string[], value: EditValue | null): T
                         :description="descriptions[table] ?? ''"
                         :restarts="RESTARTS.has(table)"
                     >
+                        <AppearancePicker v-if="table === 'appearance'" />
                         <div v-if="table === 'vocabulary'" class="section-actions">
                             <button
                                 type="button"

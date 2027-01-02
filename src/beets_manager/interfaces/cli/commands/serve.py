@@ -10,6 +10,7 @@ from music_manager_runtime.priority import worker_count
 import beets_manager.interfaces.web
 from beets_manager.core.config.store import SettingsStore
 from beets_manager.interfaces.web.app import create_app
+from beets_manager.interfaces.web.appearance.selection import SelectionFile
 from beets_manager.interfaces.web.contexts import live_contexts
 from beets_manager.interfaces.web.queue.io import QueueDependencies
 from beets_manager.interfaces.web.queue.manager import ImportQueue
@@ -118,6 +119,8 @@ def serve_from(ctx: AppContext, static: Path, port: int | None) -> ExitCode:
         queue=queue,
         settings=settings,
         port=ctx.settings.web.port if port is None else port,
+        selection=SelectionFile(ctx.dirs.appearance_selection),
+        themes=ctx.dirs.themes,
     )
     host = ctx.settings.web.host
     web = create_app(

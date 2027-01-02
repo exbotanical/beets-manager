@@ -8,7 +8,6 @@ export type Shortcut =
     | 'previous'
     | 'select-matching'
     | 'select-range'
-    | 'toggle-appearance'
     | 'toggle-select'
 
 /** The shortcut of each `KeyboardEvent.key`. */
@@ -23,7 +22,6 @@ export const SHORTCUTS: Readonly<Partial<Record<string, Shortcut>>> = {
     'A': 'select-matching',
     'i': 'import-selected',
     'I': 'import-all',
-    'D': 'toggle-appearance',
 }
 
 const TOGGLES: ReadonlySet<string> = new Set(['checkbox', 'radio'])

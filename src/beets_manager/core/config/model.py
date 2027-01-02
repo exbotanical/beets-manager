@@ -102,20 +102,12 @@ class LinkKind(StrEnum):
     HARDLINK = "hardlink"
 
 
-class Theme(StrEnum):
-    STUDIO = "studio"
-    LINER_NOTES = "liner_notes"
-    INSTRUMENT_PANEL = "instrument_panel"
-
-
-class Appearance(StrEnum):
-    LIGHT = "light"
-    DARK = "dark"
-    SYSTEM_DEFAULT = "system_default"
-
-
 # A target's name is the stem of its rules file.
 type TargetName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
+
+# A theme's ID is the stem of its file in the themes folder.
+THEME_ID_PATTERN = r"^[a-z0-9][a-z0-9_-]*$"
+type ThemeId = Annotated[str, Field(pattern=THEME_ID_PATTERN)]
 
 # A lowercase DNS name (RFC 1123): dot-separated labels of letters, digits, and
 # inner hyphens, each of at most 63 characters.
@@ -388,15 +380,29 @@ class WebSettings(FrozenModel):
             ),
         ),
     ]
-    theme: Theme
-    appearance: Annotated[
-        Appearance,
+
+
+class AppearanceSettings(FrozenModel):
+    theme: Annotated[
+        ThemeId,
         Field(
             description=(
-                "System default follows the operating system's colour preference."
+                "The theme of the web app while the selection file, which Settings"
+                " writes, names none: default, or the ID of a custom theme, the name"
+                " of its file without .toml."
             )
         ),
     ]
+    themes_dir: Annotated[
+        AbsolutePath | None,
+        Field(
+            description=(
+                "The folder of the custom themes, one TOML file each; when not set,"
+                " the themes folder of the configuration directory,"
+                " $XDG_CONFIG_HOME/beets-manager/themes."
+            )
+        ),
+    ] = None
 
 
 class Settings(FrozenModel):
@@ -460,10 +466,14 @@ class Settings(FrozenModel):
     ]
     web: Annotated[
         WebSettings,
+        Field(description=("The home view's folder, the port, and the host name.")),
+    ]
+    appearance: Annotated[
+        AppearanceSettings,
         Field(
             description=(
-                "The home view's folder, the port, the host name, the theme, and the"
-                " appearance."
+                "The web app's theme while the selection file names none, and the"
+                " folder of the custom themes."
             )
         ),
     ]

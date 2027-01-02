@@ -32,12 +32,10 @@ describe('sectionLabel', () => {
 
 describe('optionLabel', () => {
     it.each([
-        ['web.theme', 'liner_notes', 'Liner notes'],
-        ['web.appearance', 'system_default', 'System default'],
         ['resources.io_class', 'best-effort', 'Best effort'],
         ['logging.level', 'WARNING', 'Warning'],
         ['share.targets.*.links', 'hardlink', 'Hard link'],
-        ['web.theme', 'unlabelled', 'unlabelled'],
+        ['logging.level', 'unlabelled', 'unlabelled'],
     ])('labels %s = %s as %s', (key, option, label) => {
         expect(optionLabel(key, option)).toBe(label)
     })

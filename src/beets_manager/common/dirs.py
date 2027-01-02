@@ -47,6 +47,14 @@ class BeetsManagerDirs(AppDirs):
     def journals(self) -> Path:
         return self.state / "journal"
 
+    @property
+    def themes(self) -> Path:
+        return self.config / "themes"
+
+    @property
+    def appearance_selection(self) -> Path:
+        return self.state / "appearance.toml"
+
     def share_rules(self, target: str) -> Path:
         return self.data / "share" / f"{target}.toml"
 
